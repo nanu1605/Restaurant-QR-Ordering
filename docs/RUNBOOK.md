@@ -608,7 +608,7 @@ and restore (VPS).
 
 From the move, both web apps and production's Supabase run on one shared server, a Hostinger KVM 4
 in Mumbai, as the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and
-Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-160 for the kit). The server team's
+Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-161 for the kit). The server team's
 host scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays
@@ -2289,6 +2289,17 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   - `the replay reached the end of the WAL it was given before the first transaction past <point> (…)`,
     to a point: the WAL doesn't reach it, for the reason in brackets (a cut chain, as above, the
     end of the bucket's WAL, or a WAL file a late shipper sent more than 30 minutes past it);
+  - `the replay stopped before it ended (see above)`: Postgres stopped during the replay, for the
+    reason in its own lines above (`pitr: | FATAL:  …`), and after them come
+    `pitr: the replay's own log: N WAL files restored from the bucket, N restartpoints done of N begun, which removed N WAL files`
+    and
+    `pitr: the data folder as the replay stopped, N s after it began: N MiB used of N MiB, N WAL files in pg_wal`.
+    A WAL file that `could not be decrypted and decompressed` has a second `wal-fetch:` line. One
+    that `decrypts and decompresses whole into a pipe` points to writing it into `pg_wal` as what
+    failed, and with the data folder near full and dozens of WAL files there, the replay outgrew
+    the drill's tmpfs, a fault of the kit's (docs/DECISIONS.md VPS-159, VPS-161); one that
+    `does not decrypt and decompress whole even into a pipe` is signed by the backup's key, as the
+    drill takes no other, yet the key given does not decrypt and decompress it whole;
   - `the history file of the timeline X holds a line Postgres does not write` or
     `names its timelines out of order`: a history file signed by the backup's key that Postgres
     never wrote: take the signing key for stolen (A stolen or leaked bucket token (VPS), step 5);
@@ -3231,9 +3242,11 @@ Supabase stack is only ever read.
   a recovery to `latest` refuse each in turn before they write, each seal kept aside, until the
   night before recovers across the fork, a point before the rewind's point and one on its timeline
   are reached from that night, one on the stretch the rewind abandoned only to the rewind's point,
-  and with the seals back before a night of the new timeline both refuse again; last, a drill over
-  more WAL than its tmpfs holds, 85 WAL files of rows with a checkpoint after every fifth, which
-  must keep the tmpfs under half full (VPS-159). And, as before: a
+  and with the seals back before a night of the new timeline both refuse again; last, two drills
+  over more WAL than the drill's tmpfs holds, each 85 WAL files with a checkpoint after every
+  fifth: the first of rows (VPS-159), the second of quiet WAL, a logical message a file and no
+  block reference, as production writes in its idle minutes (VPS-161); each must keep the tmpfs
+  under half full. And, as before: a
   night whose settings archive is stale, then the month's copy in `monthly/` past names planted
   there and a whole-looking copy with its record, both another key's, refused at its seal, no
   second copy, and a 1st's copy (stamped by a stand-in `date`); a night whose id someone else
