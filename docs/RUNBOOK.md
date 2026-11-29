@@ -608,7 +608,7 @@ and restore (VPS).
 
 From the move, both web apps and production's Supabase run on one shared server, a Hostinger KVM 4
 in Mumbai, as the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and
-Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-158 for the kit). The server team's
+Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-159 for the kit). The server team's
 host scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays
@@ -3194,7 +3194,9 @@ Supabase stack is only ever read.
   a recovery to `latest` refuse each in turn before they write, each seal kept aside, until the
   night before recovers across the fork, a point before the rewind's point and one on its timeline
   are reached from that night, one on the stretch the rewind abandoned only to the rewind's point,
-  and with the seals back before a night of the new timeline both refuse again. And, as before: a
+  and with the seals back before a night of the new timeline both refuse again; last, a drill over
+  more WAL than its tmpfs holds, 85 WAL files of rows with a checkpoint after every fifth, which
+  must keep the tmpfs under half full (VPS-159). And, as before: a
   night whose settings archive is stale, then the month's copy in `monthly/` past names planted
   there and a whole-looking copy with its record, both another key's, refused at its seal, no
   second copy, and a 1st's copy (stamped by a stand-in `date`); a night whose id someone else

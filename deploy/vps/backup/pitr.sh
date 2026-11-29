@@ -700,7 +700,14 @@ echo "pitr: the base backup of $night unpacked: $(($(gosu postgres du -sk "$data
 # after a restartpoint, and no SSL with its passphrase command), so none of the night's code runs.
 # A drill keeps nothing of the WAL; a recovery keeps what it writes as WAL waiting to be archived
 # (archive_mode on, nothing to archive it with), so db's basic_archive sends the new timeline's
-# history file and segments to the spool once it starts.
+# history file and segments to the spool once it starts. While the replay runs, each WAL file
+# restored from the bucket stays in pg_wal until a restartpoint removes it, and a restartpoint is
+# made only at a checkpoint the source wrote. On the default max_wal_size of 1GB the replay asks
+# for one only after about 33 WAL files and paces it over up to as many again, so pg_wal can grow
+# to about the drill's whole tmpfs (VPS-159). At 256MB, restore-db's value too, it asks after about
+# 8 and makes it at the latest checkpoint the source wrote, so pg_wal holds near 256 MiB plus the
+# source's checkpoint distance however many files it reads, in a drill and a recovery alike: a
+# restartpoint never comes more often than the source's checkpoints, so sparser ones keep more.
 : >"$work/postgresql.conf"
 printf 'local all all trust\n' >"$work/pg_hba.conf"
 : >"$work/pg_ident.conf"
@@ -731,6 +738,7 @@ set -- \
   -c log_timezone=UTC \
   -c timezone=UTC \
   -c log_checkpoints=off \
+  -c max_wal_size=256MB \
   -c wal_recycle=off \
   -c "restore_command=/usr/local/bin/wal-fetch.sh $wal $key %f %p" \
   -c recovery_end_command= \
