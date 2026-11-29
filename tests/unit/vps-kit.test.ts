@@ -3500,7 +3500,9 @@ const TODAYS_CUT_INSTEAD = [
  * (Stop C’s re-review, finding M1). A recovery to a point that a cut chain stops short of is told
  * that a recovery to latest, should it be cut there too, ends there only with PITR_ACCEPT_CUT; the
  * drill, which never reads it, is not told of it (finding T1). The base's timeline is found in the
- * lineage as text, as positions are compared, never as the number awk would read.
+ * lineage as text, as positions are compared, never as the number awk would read. The replay runs
+ * on max_wal_size=256MB, not the default 1GB, under which the WAL files it restored, kept in pg_wal
+ * until a restartpoint, filled the drill's tmpfs on the first drill on production (VPS-159).
  */
 const REPLAY_FLAGS = [
   '-c shared_preload_libraries= ',
@@ -3511,6 +3513,7 @@ const REPLAY_FLAGS = [
   '-c listen_addresses= ',
   '-c port=5432 ',
   '-c ssl=off ',
+  '-c max_wal_size=256MB ',
   '-c "restore_command=/usr/local/bin/wal-fetch.sh $wal $key %f %p" ',
   '-c recovery_end_command= ',
   '-c archive_cleanup_command= ',
@@ -5202,6 +5205,11 @@ describe('the migrate and backup images', () => {
       pitrRules,
       swap(pitrSh, '  -c shared_preload_libraries= \\\n', ''),
       'without -c shared_preload_libraries=',
+    );
+    refuses(
+      pitrRules,
+      swap(pitrSh, '  -c max_wal_size=256MB \\\n', ''),
+      'without -c max_wal_size=256MB',
     );
     refuses(
       pitrRules,

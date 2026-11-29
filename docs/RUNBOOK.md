@@ -608,7 +608,7 @@ and restore (VPS).
 
 From the move, both web apps and production's Supabase run on one shared server, a Hostinger KVM 4
 in Mumbai, as the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and
-Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-158 for the kit). The server team's
+Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-160 for the kit). The server team's
 host scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays
@@ -2142,23 +2142,56 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   (A stolen or leaked bucket token (VPS)). Nights sealed and then failed at the end, their
   settings archive missing or stale or their base failed, are never the month's copy: mend what
   their alerts name, and the next whole night copies itself. Then the test. The private key goes
-  on a ramfs, which is never swapped and is gone at unmount:
+  on a ramfs, which is never swapped and is gone at unmount, in MenuMesh's own folder,
+  `/run/age-menumesh`: every app on the shared server has its own (`/run/age-<app>`), so one app's
+  sitting can't hide or remove another's key, and the container still sees the key at
+  `/run/age/identity.txt`. Run the lines one at a time and stop at any of the three checks that
+  fails (If a check fails, below); the `read` line takes everything pasted until Ctrl-D and shows
+  none of it:
 
   ```sh
-  sudo install -d -m 700 /run/age
-  sudo mount -t ramfs -o mode=700 ramfs /run/age
-  sudo tee /run/age/identity.txt >/dev/null     # paste the private key, then Ctrl-D
-  sudo chmod 600 /run/age/identity.txt
-  sudo app-compose menumesh --profile restore-test run --rm -v /run/age:/run/age:ro restore-test
+  test -e /run/age-menumesh && echo STOP    # must print nothing
+  sudo install -d -m 700 /run/age-menumesh
+  sudo mount -t ramfs -o mode=700 ramfs /run/age-menumesh
+  findmnt -no FSTYPE /run/age-menumesh    # must print ramfs
+  IFS= read -rsd $'\004' -p 'Paste the private key, then Ctrl-D: ' K; echo    # shows nothing
+  printf '%s\n' "$K" | grep -o 'AGE-SECRET-KEY-1[0-9A-Z]*' | sudo tee /run/age-menumesh/identity.txt >/dev/null; unset K
+  sudo chmod 600 /run/age-menumesh/identity.txt
+  sudo app-compose menumesh --profile restore-test run --rm -v /run/age-menumesh:/run/age:ro restore-test
   sudo app-compose menumesh --profile restore-test rm -sf restore-db
-  sudo rm /run/age/identity.txt && sudo umount /run/age
+  sudo rm -f /run/age-menumesh/identity.txt; sudo umount /run/age-menumesh
+  sudo rmdir /run/age-menumesh    # must print nothing
   ```
 
-  It checks the night's seal first, then restores the night into a throwaway database in memory,
-  compares it with the manifest, lists the Storage archive and the settings archive's file names,
-  and ends with `restore test passed: the night of <id>, from <folder>/`. After the seal it prints
-  `its seal is signed by the backup's key, and the <n> parts read match it (<bytes> bytes)`. It
-  downloads the whole logical night (not the base) into the container's own files first, so the
+  **If a check fails**: the folder exists only during a sitting. If the first line prints `STOP`,
+  `findmnt` doesn't print `ramfs`, or `rmdir` prints an error, something is left in
+  `/run/age-menumesh`: a mount from an earlier sitting, which a new mount would hide (the closing
+  `umount` would take down only the new one, and the old key would stay in memory), or a key
+  written into the plain folder on `/run`, a tmpfs that can be swapped, because the mount failed.
+  Stop there, before the key goes in if it hasn't yet, and repeat this line until `rmdir` prints
+  nothing (each time takes down one mount), then start again from the top, or, after the closing
+  `rmdir`, go on from there:
+
+  ```sh
+  sudo rm -f /run/age-menumesh/identity.txt; sudo umount /run/age-menumesh; sudo rmdir /run/age-menumesh
+  ```
+
+  If the session drops once the key is in (during a run or between lines), reconnect and remove the
+  key at once (`sudo rm -f /run/age-menumesh/identity.txt`): a restore test still reading parts then
+  fails, as `restore.sh` reads the key for each part, and so does a drill that hasn't printed
+  `pitr: replaying`, while one replaying has its own copy on its tmpfs. A run's container keeps the
+  ramfs mounted inside it until it ends, so wait until `sudo docker ps` lists no
+  `menumesh-restore-test-run-…` or `menumesh-pitr-test-run-…` container, then run the closing
+  lines from `rm -sf restore-db`.
+
+  A restore test or drill that fails ends the sitting the same way: run the closing lines from
+  `rm -sf restore-db`, then look into what it printed.
+
+  The test checks the night's seal first, then restores the night into a throwaway database in
+  memory, compares it with the manifest, lists the Storage archive and the settings archive's file
+  names, and ends with `restore test passed: the night of <id>, from <folder>/`. After the seal it
+  prints `its seal is signed by the backup's key, and the <n> parts read match it (<bytes> bytes)`.
+  It downloads the whole logical night (not the base) into the container's own files first, so the
   server's disk needs that plus 1 GiB free, or it is refused at once with the sizes
   (`the parts of <id> need N MiB in this container's files ... and M MiB are free`). Counts that
   moved during the night are listed; only a missing table, an empty one or missing Storage files
@@ -2213,11 +2246,11 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   night and the result.
 
 - **The monthly point-in-time drill**, right after the restore test has ended, in the same
-  terminal, and with the same key on its ramfs (after `rm -sf restore-db`, before the `rm` and
-  `umount` of the key), as the memory rule refuses the two together:
+  terminal, and with the same key on its ramfs (after `rm -sf restore-db`, before the closing
+  `rm`, `umount` and `rmdir`), as the memory rule refuses the two together:
 
   ```sh
-  sudo app-compose menumesh --profile pitr-test run --rm -v /run/age:/run/age:ro pitr-test
+  sudo app-compose menumesh --profile pitr-test run --rm -v /run/age-menumesh:/run/age:ro pitr-test
   ```
 
   It takes the newest sealed night with a base, checks and unpacks the base, takes the WAL after
@@ -2376,15 +2409,16 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
         older key leaves the kept list for the stolen key's file, as that section's step 5 says.
 
      3. **Unpack** it on the server, once that one file is copied to `~/incoming` and the private
-        key is on a ramfs (as above): `sha256sum` must print the sha256 the pass named, or nothing
-        is unpacked. Then the archive is listed, only `.env`, `images.env`, `env/`, `config/` and
-        `deploys.log`, each entry a file (`-`) or a folder (`d`), and unpacked into
-        `/srv/menumesh`; `.env` and `env/` come back root's, 0600:
+        key is in `/run/age-menumesh/identity.txt`, put there with the restore test's lines from
+        the first check to `sudo chmod 600`, and no further (above): `sha256sum` must print the
+        sha256 the pass named, or nothing is unpacked. Then the archive is listed, only `.env`,
+        `images.env`, `env/`, `config/` and `deploys.log`, each entry a file (`-`) or a folder
+        (`d`), and unpacked into `/srv/menumesh`; `.env` and `env/` come back root's, 0600:
 
         ```sh
         sha256sum ~/incoming/config-<id>.tar.age
-        sudo age --decrypt --identity /run/age/identity.txt ~/incoming/config-<id>.tar.age | tar -tv
-        sudo age --decrypt --identity /run/age/identity.txt ~/incoming/config-<id>.tar.age | sudo tar -x -C /srv/menumesh
+        sudo age --decrypt --identity /run/age-menumesh/identity.txt ~/incoming/config-<id>.tar.age | tar -tv
+        sudo age --decrypt --identity /run/age-menumesh/identity.txt ~/incoming/config-<id>.tar.age | sudo tar -x -C /srv/menumesh
         ```
 
      4. **The key list and the signing key**, since a restore trusts the list it is given:
@@ -2494,13 +2528,15 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
      `db` and `backup` removed (`storage-data` and `db-config` stay: Storage's files and the
      image's settings are not in the WAL; the rehearsal proves this order). If the old server
      still runs, let `backup` ship what waits first (`ls /wal-spool` as in WAL shipping): the
-     spool goes with the volume.
+     spool goes with the volume. On a new server the key is in `/run/age-menumesh/identity.txt`
+     since 2.3; on the same server it goes there first, with the restore test's lines from the
+     first check to `sudo chmod 600`. It comes off at step 9.
 
      ```sh
      sudo app-compose menumesh stop
      sudo app-compose menumesh rm -sf db backup
      sudo docker volume rm menumesh_db-data menumesh_wal-spool
-     sudo app-compose menumesh --profile recover run --rm -e PITR_TARGET=latest -v /run/age:/run/age:ro recover-pitr
+     sudo app-compose menumesh --profile recover run --rm -e PITR_TARGET=latest -v /run/age-menumesh:/run/age:ro recover-pitr
      ```
 
      It takes 5 seconds or so on the rehearsal, more on the real size. It refuses a `db-data` that
@@ -2609,7 +2645,7 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
      Then, on either server:
 
      ```sh
-     sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -v /run/age:/run/age:ro recover
+     sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -v /run/age-menumesh:/run/age:ro recover
      sudo app-compose menumesh --profile recover rm -sf recover-db
      ```
 
@@ -2621,7 +2657,7 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
      night takes the same two `-e`:
 
      ```sh
-     sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e "BACKUP_SIGNING_PUBLIC_KEY=<the stolen key's file's list>" -v /run/age:/run/age:ro recover
+     sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e "BACKUP_SIGNING_PUBLIC_KEY=<the stolen key's file's list>" -v /run/age-menumesh:/run/age:ro recover
      sudo app-compose menumesh --profile recover rm -sf recover-db
      ```
 
@@ -2734,8 +2770,9 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
      and its commit. Then the site file from this repository, the leak test, and DNS to the new
      address. The origin pulls' CA and client certificate stay as they were, the client pair at
      Cloudflare too.
-  9. The key off the ramfs, then a settings archive and `backup.sh` run once by hand, so that a
-     night of the new state exists, its base and its archive sealed (Last night's backup):
+  9. The key off the ramfs, with the restore test's closing lines (`rm -f` and `umount`, then
+     `rmdir` printing nothing), then a settings archive and `backup.sh` run once by hand, so that
+     a night of the new state exists, its base and its archive sealed (Last night's backup):
 
      ```sh
      sudo systemctl start app-config-archive@menumesh.service
@@ -2977,7 +3014,7 @@ restore lists nothing.
       list given for that one run, quoted as it may hold several keys, and never put back in `.env`:
 
       ```sh
-      sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e "BACKUP_SIGNING_PUBLIC_KEY=<the stolen key's file's list>" -v /run/age:/run/age:ro recover
+      sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e "BACKUP_SIGNING_PUBLIC_KEY=<the stolen key's file's list>" -v /run/age-menumesh:/run/age:ro recover
       ```
 
       Its restore test, in step 4, takes the same two `-e`. That file is for such nights alone:
@@ -3194,7 +3231,9 @@ Supabase stack is only ever read.
   a recovery to `latest` refuse each in turn before they write, each seal kept aside, until the
   night before recovers across the fork, a point before the rewind's point and one on its timeline
   are reached from that night, one on the stretch the rewind abandoned only to the rewind's point,
-  and with the seals back before a night of the new timeline both refuse again. And, as before: a
+  and with the seals back before a night of the new timeline both refuse again; last, a drill over
+  more WAL than its tmpfs holds, 85 WAL files of rows with a checkpoint after every fifth, which
+  must keep the tmpfs under half full (VPS-159). And, as before: a
   night whose settings archive is stale, then the month's copy in `monthly/` past names planted
   there and a whole-looking copy with its record, both another key's, refused at its seal, no
   second copy, and a 1st's copy (stamped by a stand-in `date`); a night whose id someone else

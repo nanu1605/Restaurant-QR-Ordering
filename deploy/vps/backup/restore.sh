@@ -95,7 +95,7 @@ for name in PGHOST PGUSER PGPASSWORD BACKUP_BUCKET AGE_IDENTITY_FILE BACKUP_SIGN
   [ -n "$1" ] || die "$name is not set"
 done
 [ -r "$AGE_IDENTITY_FILE" ] ||
-  die "no age key at $AGE_IDENTITY_FILE: mount the owner's key on a ramfs (-v /run/age:/run/age:ro)"
+  die "no age key at $AGE_IDENTITY_FILE: mount the owner's key on a ramfs (-v /run/age-menumesh:/run/age:ro)"
 case $PGUSER in '' | *[!a-z0-9_]*) die 'PGUSER must be a plain role name' ;; esac
 # The seal's rules and the signature checks (seal_open, seal_part, seal_max).
 # shellcheck source=/dev/null

@@ -8303,9 +8303,11 @@ how far back a rewind goes, what proves a backup is ours, and how often the serv
   48 GiB a part, the base the largest (3.6 MB here; true of the dumps since Stop B).
 - While a base runs (at most 2 hours) its slot keeps WAL in `db`'s `pg_wal`, capped at 4 GB; idle
   that is about a 16 MiB file a minute.
-- `pitr-test`'s 1g tmpfs holds the cluster and the WAL replayed since the last restartpoint (up
-  to the source's checkpoint distance): 65 MiB here. A larger or busier production may need a
-  bigger tmpfs (counted in the memory limit) or a drill on disk.
+- `pitr-test`'s 1g tmpfs holds the cluster and the WAL replayed since the last restartpoint: up to
+  about 256 MiB of it, the replay's `max_wal_size` since VPS-159 (on the default 1GB the first
+  drill on production filled the tmpfs), plus the source's checkpoint distance; 65 MiB in all here,
+  over 5 WAL files. A larger or busier production may need a bigger tmpfs (counted in the memory
+  limit) or a drill on disk.
 - The month's-copy check tries at most 5 candidates, since VPS-77 only seals that have a record in
   `monthly/`: five planted pairs, a well-named seal and record under each of five ids stamped
   earlier in the month, can still hide the real copy, and each later whole night that month
@@ -13603,6 +13605,203 @@ entries below.
   production, nor `pnpm vps:check` or `pnpm vps:edge`, which read none of this. `pnpm lint`,
   `pnpm typecheck` and `pnpm format:check` clean; the unit tests 1,373 in 74 files (`vps-runbook`
   74, six new).
+
+- **VPS-159 · The replay on `max_wal_size=256MB`, as the first drill on production filled its
+  tmpfs (2026-11-29):** the first point-in-time drill on production, on 2026-11-29 to
+  `2026-11-29T03:00:00Z`, took the night of `2026-11-28T2030Z-1513ae32`, whose base backup of the
+  cluster `7712855369233989669` ended at 20:30:15 UTC, from `000000010000000700000012`, and the 420
+  WAL files after it (477,573 bytes, through `0000000100000008000000B5`, none passed over). The base
+  unpacked as 47 MiB, with WAL segments of 16 MiB, and the replay stopped within its first minute,
+  before any `still replaying` line:
+  `wal-fetch: 00000001000000070000004F could not be decrypted and decompressed, so the replay stops before it`,
+  then `FATAL:  could not restore file "00000001000000070000004F" from archive: command not executable`
+  (Postgres's words for `wal-fetch.sh`'s exit 126) and `the replay stopped before it ended`. The
+  kernel log has no OOM kill in that hour.
+
+  The tmpfs filled. Postgres keeps each WAL file it restores from the archive in `pg_wal` until a
+  restartpoint removes it, and makes a restartpoint only at a checkpoint record the source wrote.
+  The replay ran on the default `max_wal_size` of 1GB, as none of the cluster's settings reach it,
+  so it asked for a restartpoint only once about 33 WAL files had been replayed since the last
+  (1 GB / 16 MiB / (1 + `checkpoint_completion_target` 0.9)) and paced it over up to as many again,
+  letting `pg_wal` approach 1 GB. The base's 47 MiB and the 60 WAL files of 16 MiB after its first
+  (`…13` to `…4E`) are 1,007 MiB, beside what the replay wrote into the cluster, and `wal-fetch.sh`
+  decompresses into `pg_wal`: `…4F` did not fit in the 1g tmpfs. That was reasoned first from
+  Postgres's rules and the drill's numbers, as the replay logs no checkpoints
+  (`log_checkpoints=off`) and `wal-fetch.sh`'s line names no cause (whatever `age` or `zstd` printed
+  stays in the replay's own log, of which `pitr.sh` shows only the `FATAL` and `wal-fetch:` lines);
+  the rehearsal below then failed the same way, at the same file. Production's `db` runs on
+  `checkpoint_timeout` 5min,
+  `max_wal_size` 1GB and `archive_timeout` 60, about one WAL file a minute as the scheduler writes
+  every minute, its last checkpoint 4 minutes before the check. The rehearsal never met it, its
+  drill reading about 5 WAL files (65 MiB of its tmpfs, VPS-44), and Left open (Stop C) gave the
+  tmpfs the WAL since the last restartpoint "up to the source's checkpoint distance", which missed
+  the replay's own `max_wal_size`.
+
+  The replay's command line, in both modes, now has `-c max_wal_size=256MB`, the value
+  `restore-db`'s cluster in memory runs on (`bare-postgres.sh --throwaway`). It asks for a
+  restartpoint after about 8 WAL files (256 MiB / 16 MiB / 1.9) and makes it at the source's last
+  checkpoint replayed, or the next, so `pg_wal` stays near 256 MiB plus the source's checkpoint
+  distance however many files the drill reads, as recovery passes `max_wal_size` by up to one
+  checkpoint cycle's WAL (Postgres's documentation, WAL configuration). On production, a
+  checkpoint every 5 minutes and a WAL file a minute, that distance is about 5 files. A
+  restartpoint never comes more often than the source's checkpoints, and frees only the WAL before
+  the start of the one it is made at, so the bound follows the source: production's checkpoints
+  are spread over about 4.5 of their 5 minutes (`checkpoint_completion_target` 0.9), each record
+  some 4 or 5 WAL files past its start, and a source that checkpointed by WAL volume instead, about
+  every 33 files on its own 1GB, would keep about that many more. Only the replay's own `pg_wal`
+  changes: `db`'s settings are not touched, a recovery (`--into`) puts the
+  base's `postgresql.auto.conf` back for `db` as before, and its replay onto `db-data`'s disk takes
+  restartpoints as often. `pitr.sh`'s comment above the replay's settings says why; the note in
+  Left open (Stop C) now says what the tmpfs holds, and still that a larger or busier production
+  may need a bigger tmpfs or a drill on disk.
+
+  Measured on the rehearsal (Docker Desktop, 15.18 GiB), brought up by `pnpm vps:rehearse` (47
+  checks, 0 failed) and removed after by `pnpm vps:down` (3 of 3): `pnpm vps:backup-test` now ends
+  with a drill over more WAL than the tmpfs holds (`longDrillProof` in `scripts/vps-kit.mts`).
+  After a night, `db` writes 85 WAL files of 1,000 rows (a few pages) and a switch each, a
+  checkpoint after every fifth, as production checkpoints every 5 minutes at a WAL file a minute,
+  then a point T and a row past it in one file more; once the bucket holds all 86, `pitr-test` to T
+  replays them from the night. In the full run, 133 checks, 0 failed, in 2,095 s, the drill to T
+  read 88 WAL files of 16 MiB from the bucket, 1,408 MiB through the 1g tmpfs, in a replay of 2 s,
+  and passed in 9.9 s, its memory at most 399 MiB of its 1536m, the tmpfs at most 286 MiB as the
+  kit reads it (`df` about every 0.6 s), the base's 49 MiB among them, and the 85,000 rows before T
+  there; the scenario takes about 2 minutes, 51 s of it the shipper's. Run alone on a fresh
+  rehearsal, through a copy of the kit whose entry is that scenario: with the fix, 87 WAL files in
+  9.9 s, the tmpfs at most 323 MiB, and again with the tmpfs and `pg_wal` read every 50 ms, as in
+  the runs after it, in 12.2 s, the tmpfs at most 371 MiB, `pg_wal` between 12 and 19 WAL files as
+  the restartpoints came. The rehearsal's `checkpoint;` is immediate, its record beside its start,
+  where production's records come some 4 or 5 WAL files after theirs, so a drill on production may
+  hold about that many WAL files more than these, some 80 MiB, an estimate, still well inside the
+  1g. Without the line, the image rebuilt from that `pitr.sh`, it failed as
+  production did: from the base's `…60`, `pg_wal` grew to 61 WAL files with no restartpoint
+  ending, the tmpfs reached 1,024 MiB, and the replay stopped at the 61st WAL file past the base's
+  first, as on production,
+  `wal-fetch: 00000001000000000000009D could not be decrypted and decompressed, so the replay stops before it`,
+  then `FATAL:  could not restore file "00000001000000000000009D" from archive: command not executable`
+  (exit 1 in 10.2 s, memory at most 723 MiB). With a row a file instead, still without the line,
+  the drill passed, `pg_wal` at most 46 WAL files and the tmpfs 771 MiB: a restartpoint with next to
+  nothing to write ends early, and it is the rows, pages for each restartpoint to write and pace
+  over the WAL, that make the rehearsal's replay production's. The line put back,
+  `git diff origin/main -- deploy/vps/backup/pitr.sh` is this entry's change again, and the copy
+  of the kit was deleted.
+
+  `tests/unit/vps-kit.test.ts`: `REPLAY_FLAGS` holds `-c max_wal_size=256MB`, so `pitrRules`
+  reports `the replay runs without -c max_wal_size=256MB` on a `pitr.sh` without the line, which a
+  new refusal checks; the comment above them names VPS-159. With the flag out of `REPLAY_FLAGS` the
+  refusal fails, and on a `pitr.sh` with `max_wal_size=1GB` the rule reports that one problem, each
+  tried in place and undone.
+
+  The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-159;
+  `compose.yml`'s and `tests/unit/vps-kit.test.ts`'s headers still cite VPS-31 to VPS-146. The
+  RUNBOOK's and the README's accounts of what `pnpm vps:backup-test` runs end with the long drill.
+  The RUNBOOK's drill stays, its throwaway tmpfs and its 5 seconds on the rehearsal still true, and so
+  does the cut-over's intro, as no step of it changed. Nothing was run against the server, the
+  bucket or production, nor `pnpm vps:check`, which shellchecks `pitr.sh`. Prettier on the changed
+  files, ESLint on the test and on `scripts/vps-kit.mts`, and `tsc` clean; the unit tests 1,373 in
+  74 files (`vps-kit` 123, none new).
+
+- **VPS-160 · MenuMesh's key in its own folder, `/run/age-menumesh`, as the server team's is
+  (2026-11-29):** the monthly restore test and drill, and the recoveries, put the owner's age
+  private key on a ramfs at `/run/age`, the folder the server team's restore test used too, so on
+  the shared server both apps' sittings took one host folder. A second app's mount there would
+  hide the first's key, and the first's closing `umount`, taking down only the top mount, would
+  leave it in memory; either app's closing `rm` would remove the other's key. On 2026-11-29 the
+  server team ran their restore test on the server about 9 minutes after MenuMesh's step 21
+  sitting ended: the server's sudo log, as they read it, has MenuMesh's key removal at 07:19:08Z
+  and theirs from 07:27:57 to 07:31:26Z, on a fresh ramfs. Nothing collided, but nothing kept the
+  two apart. At their `521411e` every app has its own folder, `/run/age-<app>` (Jainav's is
+  `/run/age-jainav`), mounted into the container as `-v /run/age-<app>:/run/age:ro`, so that the
+  container's path and `AGE_IDENTITY_FILE` stay (their `docs/runbooks/backups.md`, Monthly restore
+  test, If a check fails and Restore for real; their `docs/decisions.md`, One key folder per app).
+
+  The restore test's block now takes MenuMesh's `/run/age-menumesh`, with the server team's checks,
+  its lines run one at a time: `test -e … && echo STOP` first, as the folder exists only during a
+  sitting, so a folder an earlier sitting left stops it before anything is mounted; `findmnt`
+  printing `ramfs` before the key goes in, which catches a mount that failed, after which the key
+  would go into the plain folder on `/run`, a tmpfs that can be swapped; the closing `rm -f` and
+  `umount` joined by `;`, where `&&` left the ramfs mounted whenever the `rm` failed; and `rmdir`
+  last, which prints an error while anything is left, a mount under the one taken down or a file.
+  The key goes in by the hidden paste, as step 21's sitting ran it on the server: bash's `read -s`
+  up to Ctrl-D (`$'\004'`) shows nothing, `printf` is bash's own, so the key is in no command's
+  arguments, `grep -o 'AGE-SECRET-KEY-1[0-9A-Z]*'` keeps only the key from a paste that may hold
+  the file's comments, one line a key, so that Rotation's two keys for a change of the backup key
+  go in by one paste, and `unset K` drops it from the shell. After the block comes the server
+  team's If a check fails, for MenuMesh's folder: what each check finds left, and their line,
+  `rm -f`, `umount` and `rmdir` joined by `;`, repeated until `rmdir` prints nothing, a mount each
+  time, then the sitting again from the top. Then a dropped session once the key is in, during a run
+  or between lines (the server team's text names a drop during the run alone, but between lines the
+  key waits on the ramfs too, until a later sitting's first check finds it): the key removed at once
+  on reconnecting, which stops a restore test still reading parts (`restore.sh` reads
+  `AGE_IDENTITY_FILE` for each part) and a drill that hasn't printed `pitr: replaying` (`pitr.sh`
+  reads it for the night's manifest and base and any history file, then copies it to its tmpfs,
+  `/run/pitr`, for the replay), while a drill already replaying goes on with its copy; and the
+  closing lines from `rm -sf restore-db` only once `sudo docker ps` lists no
+  `menumesh-restore-test-run-…` or `menumesh-pitr-test-run-…` container, as a run's container keeps
+  the ramfs mounted inside it until it ends. A restore test or drill that fails ends the sitting the
+  same way, the closing lines first and only then a look into what it printed, as its failure lines
+  send the reader on (to a stolen token, among others) and say nothing of the key; and the lead-in
+  stops the lines at the block's three checks alone, as If a check fails, taken for a failed run,
+  would leave `restore-db` running and start the sitting again from the top. After the closing
+  `rmdir`, If a check fails goes on from there instead, as the runs are done.
+
+  The drill's lead-in puts it after `rm -sf restore-db` and before the closing `rm`, `umount` and
+  `rmdir`, its line with `-v /run/age-menumesh:/run/age:ro`. Disaster recovery's 2.3 has the key
+  put in `/run/age-menumesh/identity.txt` with the restore test's lines from the first check to
+  `sudo chmod 600`, and no further, as the server team's Restore for real has it, and its two
+  `age --decrypt` lines, which run on the host, read it there; step 5 puts it there the same way on
+  the same server, where 2.3 doesn't run, and says it comes off at step 9; its `recover-pitr` and
+  `recover` lines, and the two `recover` lines with the stolen key's file (the fallback's, and the
+  stolen-token section's sub-step 4), mount it as the restore test does; and step 9 takes it off
+  with the restore test's closing lines, `rmdir` printing nothing. The hint that `restore.sh` and
+  `pitr.sh` print when no key is mounted now names `-v /run/age-menumesh:/run/age:ro`; it reaches
+  the server with the next backup image, the one VPS-159's `pitr.sh` needs too, and no test or
+  script reads it.
+
+  Not changed: the container's path and `AGE_IDENTITY_FILE` (`/run/age/identity.txt`), so
+  `compose.yml` and the images' settings are as they were. The comments above `compose.yml`'s four
+  one-offs (`restore-test`, `pitr-test`, `recover`, `recover-pitr`) still show
+  `-v /run/age:/run/age:ro` and change with the kit's next change to `compose.yml`: the server runs
+  the file `app-apply` installed, pinned by its sha256, and a change to its comments alone would
+  make the repository's copy differ from it until then; the server team left their compose file's
+  comment for the same reason. The RUNBOOK's lines are the ones to run. Rotation's "both
+  private keys in `identity.txt`" is the container's file and stays, and the stolen-token section's
+  ramfs names no folder. The rehearsal's one-offs (`scripts/vps-kit.mts`) mount its throwaway key
+  from the mirror at `/run/age`, as before. The server team's clipboard line after the paste is not
+  copied, as VPS-145 decided. Their vendored files (`deploy/vps/test/vendor/jainav-infotech`, at
+  `0c23a8f`) did not change up to `521411e`, so nothing was copied again.
+
+  `tests/unit/vps-runbook.test.ts` has a new rule, `keyFolder`, and a new place, `unpack` (2.3).
+  Every command line of the RUNBOOK that mounts something at the container's `/run/age`, by `-v`,
+  `--volume` or `--mount`, must mount `/run/age-menumesh:/run/age:ro` by `-v`, and none may name the
+  shared `/run/age` on the host outside a mount's target, each such line a problem by name; then
+  one problem each for the restore test's block, its eleven lines exactly, with its words on the
+  folder; the repeated line, in a block of its own, with the failed check's words; the dropped
+  session's words and a failed run's; the drill's line and its place before the closing lines;
+  2.3's words and its two `age` lines; step 5's words on the same server; and step 9's closing
+  lines. `STOLEN_RECOVER` and its swapped variant take the new mount. On `c48b36c`'s RUNBOOK the
+  re-wrap test's 51 rules report 22 problems, `keyFolder`'s 20 (13 lines by name and 7 places) and
+  `oneRunKey`'s 2 (its pin of the stolen key's recovery line, which now mounts the new folder), and
+  none on the fix. The bites, the restore test, the drill, 2.3 and step 9 as `c48b36c` had them,
+  step 5's sentence taken out and each of the four old mounts put back, are each refused with their
+  problems alone, and together, with the range, give back `c48b36c`'s RUNBOOK exactly. 76 more
+  cases, each a line of the block taken out, two lines in each other's place, a line added or
+  changed, the block cut in two, a phrase taken out, the stop at any check or the drop during a run
+  alone again, or another mount or a line naming the shared folder put in, are each refused with
+  their one problem alone. Each of 18 mutations of the rule (a check removed, `--volume` taken for
+  `-v`, `--mount` or `/run/age/` never read, the block read as a run of lines, the repeated line
+  taken in prose, the shared folder read in the mounts, matched in MenuMesh's folder or never
+  matched) fails the new test, and each of 10 of the RUNBOOK (a check, a line or a phrase taken out,
+  the closing `;` made `&&` again, the shared folder put back) fails it and the re-wrap test, as do
+  3 more (the failed run's sentence taken out, the stop at any check and the drop during a run
+  alone again), each made in place and written back after. The re-wrap test wraps 448 phrases, not
+  430, and runs `keyFolder` too; the new title and comments name VPS-160.
+
+  The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-160;
+  `compose.yml`'s and `tests/unit/vps-kit.test.ts`'s headers still cite VPS-31 to VPS-146. The
+  cut-over's intro stays, as no step of it changed. Nothing was run against the server, the bucket,
+  staging or production, and no Docker command, so not `pnpm vps:check`, which shellchecks the two
+  scripts; `sh -n` passes on both. Prettier on the changed files, ESLint on the test and `tsc`
+  clean; the unit tests 1,374 in 74 files (`vps-runbook` 75, one new).
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
