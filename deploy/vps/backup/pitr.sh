@@ -139,7 +139,7 @@ for name in BACKUP_BUCKET RCLONE_CONFIG_BACKUPS_TYPE AGE_IDENTITY_FILE BACKUP_SI
 done
 [ "$(id -u)" = 0 ] || die 'run it as root, the image user: it hands the data folder to postgres'
 [ -r "$AGE_IDENTITY_FILE" ] ||
-  die "no age key at $AGE_IDENTITY_FILE: mount the owner's key on a ramfs (-v /run/age:/run/age:ro)"
+  die "no age key at $AGE_IDENTITY_FILE: mount the owner's key on a ramfs (-v /run/age-menumesh:/run/age:ro)"
 [ -d /run/pitr ] || die 'no tmpfs at /run/pitr for the copy of the age key the replay reads'
 # The seal's rules and the signature checks (seal_open, seal_part, seal_verify, seal_max).
 # shellcheck source=/dev/null

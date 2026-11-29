@@ -152,7 +152,11 @@ import { CADDY, SIGNING_PAIR_CHECK } from '../../scripts/vps-kit.mts';
  * notify.sh before the first night, the production night's Before it names production's monitors
  * and what on means for each, and merges the release's changes before or after the staging night,
  * never during it, and Razorpay live switch and Launching the website set production up on the
- * server, saying what holds only while Vercel serves production, which part 6 retires.
+ * server, saying what holds only while Vercel serves production, which part 6 retires. Since
+ * VPS-160 the restore test puts the owner's key in MenuMesh's own folder, /run/age-menumesh, with
+ * the server team's checks, the steps for a failed check, a dropped session and a failed run after
+ * it; the drill runs before its closing lines; disaster recovery takes the key on and off with its
+ * lines; and every mount of the key in the RUNBOOK is that folder's, read-only.
  */
 
 const RUNBOOK = readFileSync(join('docs', 'RUNBOOK.md'), 'utf8');
@@ -226,6 +230,8 @@ const PLACES = {
   newServer: ['1. A new server:', "2. The night's id"],
   download: ['1. **Download**', '2. **Check**'],
   check: ['2. **Check**', '3. **Unpack**'],
+  // Disaster recovery's 2.3, which reads the key in MenuMesh's own folder (VPS-160).
+  unpack: ['3. **Unpack**', '4. **The key list'],
   keyList: ['4. **The key list', '\n  3. `sudo app-apply menumesh compose'],
   backupImage: ['\n  4. The backup image that `images.env` names', '\n  5. The recovery'],
   fallback: ["**The fallback, a night's logical recovery**", '\n  6. `wal-spool` must be new'],
@@ -553,7 +559,7 @@ const theftOrder = (runbook: string) =>
   });
 
 /** The logical recovery of a night from before a theft, with the stolen key's file's list. */
-const STOLEN_RECOVER = `sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e "BACKUP_SIGNING_PUBLIC_KEY=<the stolen key's file's list>" -v /run/age:/run/age:ro recover`;
+const STOLEN_RECOVER = `sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e "BACKUP_SIGNING_PUBLIC_KEY=<the stolen key's file's list>" -v /run/age-menumesh:/run/age:ro recover`;
 
 /**
  * Step 2.2 checked the night from before a theft "once" with the stolen key's file, and step 5's
@@ -4327,6 +4333,241 @@ const serverLaunch = (runbook: string) =>
     ],
   );
 
+/** MenuMesh's own folder on the shared server for the owner's age key, on its ramfs (VPS-160). */
+const KEY_FOLDER = '/run/age-menumesh';
+/**
+ * The one mount of the key the RUNBOOK's one-offs take (VPS-160): MenuMesh's folder, read-only, as
+ * the container's /run/age, where AGE_IDENTITY_FILE (/run/age/identity.txt) stays.
+ */
+const KEY_VOLUME = `${KEY_FOLDER}:/run/age:ro`;
+/**
+ * The restore test's block (VPS-160), the server team's lines at their 521411e for MenuMesh's
+ * folder: the folder absent first, the mount checked as a ramfs before the key goes in, the key by
+ * the hidden paste as step 21's sitting ran it, the closing rm and umount joined by `;`, so that
+ * the umount runs even when the rm fails, and rmdir last, which fails while anything is left.
+ */
+const KEY_LINES = [
+  `test -e ${KEY_FOLDER} && echo STOP    # must print nothing`,
+  `sudo install -d -m 700 ${KEY_FOLDER}`,
+  `sudo mount -t ramfs -o mode=700 ramfs ${KEY_FOLDER}`,
+  `findmnt -no FSTYPE ${KEY_FOLDER}    # must print ramfs`,
+  String.raw`IFS= read -rsd $'\004' -p 'Paste the private key, then Ctrl-D: ' K; echo    # shows nothing`,
+  String.raw`printf '%s\n' "$K" | grep -o 'AGE-SECRET-KEY-1[0-9A-Z]*' | sudo tee ${KEY_FOLDER}/identity.txt >/dev/null; unset K`,
+  `sudo chmod 600 ${KEY_FOLDER}/identity.txt`,
+  `sudo app-compose menumesh --profile restore-test run --rm -v ${KEY_VOLUME} restore-test`,
+  'sudo app-compose menumesh --profile restore-test rm -sf restore-db',
+  `sudo rm -f ${KEY_FOLDER}/identity.txt; sudo umount ${KEY_FOLDER}`,
+  `sudo rmdir ${KEY_FOLDER}    # must print nothing`,
+];
+/** The line run after a failed check until rmdir prints nothing, a mount each time (VPS-160). */
+const KEY_REPEAT = `sudo rm -f ${KEY_FOLDER}/identity.txt; sudo umount ${KEY_FOLDER}; sudo rmdir ${KEY_FOLDER}`;
+/** The drill's line, with the restore test's key still on its ramfs (VPS-160). */
+const DRILL_LINE = `sudo app-compose menumesh --profile pitr-test run --rm -v ${KEY_VOLUME} pitr-test`;
+/**
+ * The restore test's words on its folder (VPS-160): MenuMesh's own, as every app on the server has
+ * its own, the container's path as it was; the lines one at a time, stopped by the block's three
+ * checks alone, not by a failed run; and the paste, which shows nothing.
+ */
+const FOLDER_WORDS = [
+  "in MenuMesh's own folder, `/run/age-menumesh`: every app on the shared server has its own (`/run/age-<app>`), so one app's sitting can't hide or remove another's key, and the container still sees the key at `/run/age/identity.txt`",
+  'Run the lines one at a time and stop at any of the three checks that fails (If a check fails, below)',
+  'the `read` line takes everything pasted until Ctrl-D and shows none of it',
+];
+/**
+ * Its words on a failed check (VPS-160), the server team's: what each check finds left, a mount
+ * that a new one would hide or a key on /run's tmpfs, and the line repeated until rmdir prints
+ * nothing, then the sitting again from the top, or on from there after the closing rmdir.
+ */
+const FAILED_WORDS = [
+  '**If a check fails**: the folder exists only during a sitting',
+  "If the first line prints `STOP`, `findmnt` doesn't print `ramfs`, or `rmdir` prints an error, something is left in `/run/age-menumesh`",
+  'a mount from an earlier sitting, which a new mount would hide (the closing `umount` would take down only the new one, and the old key would stay in memory)',
+  'or a key written into the plain folder on `/run`, a tmpfs that can be swapped, because the mount failed',
+  "Stop there, before the key goes in if it hasn't yet, and repeat this line until `rmdir` prints nothing (each time takes down one mount), then start again from the top, or, after the closing `rmdir`, go on from there",
+];
+/**
+ * Its words on a dropped session (VPS-160), once the key is in, during a run or between lines: the
+ * key out at once, which stops a restore test still reading parts and a drill not yet replaying,
+ * and the closing lines only once a run's container, which keeps the ramfs mounted, has ended; and
+ * a restore test or drill that fails, closed the same way before what it printed is looked into.
+ */
+const DROPPED_WORDS = [
+  'If the session drops once the key is in (during a run or between lines), reconnect and remove the key at once (`sudo rm -f /run/age-menumesh/identity.txt`)',
+  'a restore test still reading parts then fails, as `restore.sh` reads the key for each part',
+  "and so does a drill that hasn't printed `pitr: replaying`, while one replaying has its own copy on its tmpfs",
+  "A run's container keeps the ramfs mounted inside it until it ends, so wait until `sudo docker ps` lists no `menumesh-restore-test-run-…` or `menumesh-pitr-test-run-…` container, then run the closing lines from `rm -sf restore-db`",
+  'A restore test or drill that fails ends the sitting the same way: run the closing lines from `rm -sf restore-db`, then look into what it printed',
+];
+/** The drill's place in the sitting (VPS-160): before the restore test's closing lines. */
+const DRILL_PLACE = 'after `rm -sf restore-db`, before the closing `rm`, `umount` and `rmdir`';
+/**
+ * Disaster recovery's 2.3, step 5 and step 9 on the key (VPS-160): on with the restore test's
+ * lines, off with its closing ones.
+ */
+const UNPACK_KEY =
+  "key is in `/run/age-menumesh/identity.txt`, put there with the restore test's lines from the first check to `sudo chmod 600`, and no further";
+const SAME_SERVER_KEY =
+  "on the same server it goes there first, with the restore test's lines from the first check to `sudo chmod 600`. It comes off at step 9";
+const KEY_OFF =
+  "The key off the ramfs, with the restore test's closing lines (`rm -f` and `umount`, then `rmdir` printing nothing)";
+/** A word of a command line that mounts something at the container's /run/age, by -v or --mount. */
+const KEY_TARGET = /:\/run\/age\/?(?::|$)|\b(?:target|dst|destination)=\/run\/age\/?(?:,|$)/;
+/** The shared /run/age itself, or a file in it, as a path on the server: not another folder. */
+const SHARED_FOLDER = /(?<![\w:./-])\/run\/age(?![\w-])/;
+
+/** The command blocks of `text`, each its lines, trimmed, without their fences. */
+function commandBlocks(text: string): string[][] {
+  const blocks: string[][] = [];
+  let block: string[] | undefined;
+  for (const line of text.split('\n').map((each) => each.trim())) {
+    if (!line.startsWith('```')) block?.push(line);
+    else if (block) {
+      blocks.push(block);
+      block = undefined;
+    } else block = [];
+  }
+  return blocks;
+}
+
+/**
+ * MenuMesh's own folder for the owner's key (VPS-160). The restore test, the drill and the
+ * recoveries put the key on a ramfs at /run/age, the folder the server team's restore test used
+ * too: a second app's mount there would hide the first's key, which the first's closing umount,
+ * taking down only the top mount, would leave in memory, and either app's closing rm would remove
+ * the other's. Since their 521411e every app has its own, /run/age-<app>. So the restore test's
+ * block is KEY_LINES, line for line, with its words on the folder; after it come the server team's
+ * steps for a failed check, KEY_REPEAT in a block of its own, and for a dropped session, whose
+ * closing lines end a failed test or drill too; the drill runs DRILL_LINE before the closing lines;
+ * disaster recovery's 2.3 and step 5 put the key there with the restore test's lines, 2.3's two age
+ * lines reading it there, and step 9 takes it off with its closing lines. Every command line of the
+ * RUNBOOK that mounts something at the container's /run/age mounts KEY_VOLUME by -v, and none names
+ * the shared /run/age on the server, each such line a problem by name; otherwise one problem a
+ * place.
+ */
+const keyFolder = (runbook: string) => [
+  ...blockLines(runbook).flatMap((line) => {
+    const words = line.split(/\s+/);
+    return [
+      ...(words.every(
+        (word, at) => !KEY_TARGET.test(word) || (word === KEY_VOLUME && words[at - 1] === '-v'),
+      )
+        ? []
+        : [
+            `the RUNBOOK mounts something other than MenuMesh’s own folder, read-only, at the container’s /run/age: ${line}`,
+          ]),
+      ...(SHARED_FOLDER.test(words.filter((word) => !KEY_TARGET.test(word)).join(' '))
+        ? [
+            `the RUNBOOK names the shared /run/age on the server, not MenuMesh’s ${KEY_FOLDER}: ${line}`,
+          ]
+        : []),
+    ];
+  }),
+  ...inPlaces(
+    runbook,
+    ['restoreTest', 'drill', 'unpack', 'recovery', 'rerun'],
+    ({ restoreTest, drill, unpack, recovery, rerun }) => [
+      ...(commandBlocks(restoreTest).some((lines) => lines.join('\n') === KEY_LINES.join('\n')) &&
+      FOLDER_WORDS.every((words) => has(restoreTest, words))
+        ? []
+        : [
+            'the restore test doesn’t put the key in MenuMesh’s own folder, /run/age-menumesh, with the server team’s checks, line by line, run one at a time',
+          ]),
+      ...(blockLines(restoreTest).includes(KEY_REPEAT) &&
+      FAILED_WORDS.every((words) => has(restoreTest, words))
+        ? []
+        : [
+            'the restore test doesn’t say what a failed check leaves, nor repeat the line that takes it down until rmdir prints nothing',
+          ]),
+      ...(DROPPED_WORDS.every((words) => has(restoreTest, words))
+        ? []
+        : [
+            'the restore test doesn’t take the key out at once after a dropped session, nor close only once the run’s container has ended, nor close a failed test or drill the same way',
+          ]),
+      ...(blockLines(drill).includes(DRILL_LINE) && has(drill, DRILL_PLACE)
+        ? []
+        : [
+            'the drill doesn’t run with MenuMesh’s folder after rm -sf restore-db, before the closing rm, umount and rmdir',
+          ]),
+      ...(has(unpack, UNPACK_KEY) &&
+      blockLines(unpack).filter((line) =>
+        line.startsWith(`sudo age --decrypt --identity ${KEY_FOLDER}/identity.txt `),
+      ).length === 2
+        ? []
+        : [
+            'disaster recovery’s 2.3 doesn’t read the key in /run/age-menumesh, put there with the restore test’s lines from the first check to sudo chmod 600',
+          ]),
+      ...(has(recovery, SAME_SERVER_KEY)
+        ? []
+        : [
+            'disaster recovery’s step 5 doesn’t put the key in /run/age-menumesh with the restore test’s lines on the same server',
+          ]),
+      ...(has(rerun, KEY_OFF)
+        ? []
+        : [
+            'disaster recovery’s step 9 doesn’t take the key off with the restore test’s closing lines, rmdir printing nothing',
+          ]),
+    ],
+  ),
+];
+
+/**
+ * The restore test's key at c48b36c (VPS-160), from the lead-in's last words to the fifth line of
+ * what the test does: the shared /run/age, no check, the key by tee, the closing rm and umount
+ * joined by &&, and no step for a failed check or a dropped session.
+ */
+const KEY_STEP_C48B36C = [
+  ' The private key goes',
+  '  on a ramfs, which is never swapped and is gone at unmount:',
+  '',
+  '  ```sh',
+  '  sudo install -d -m 700 /run/age',
+  '  sudo mount -t ramfs -o mode=700 ramfs /run/age',
+  '  sudo tee /run/age/identity.txt >/dev/null     # paste the private key, then Ctrl-D',
+  '  sudo chmod 600 /run/age/identity.txt',
+  '  sudo app-compose menumesh --profile restore-test run --rm -v /run/age:/run/age:ro restore-test',
+  '  sudo app-compose menumesh --profile restore-test rm -sf restore-db',
+  '  sudo rm /run/age/identity.txt && sudo umount /run/age',
+  '  ```',
+  '',
+  "  It checks the night's seal first, then restores the night into a throwaway database in memory,",
+  "  compares it with the manifest, lists the Storage archive and the settings archive's file names,",
+  '  and ends with `restore test passed: the night of <id>, from <folder>/`. After the seal it prints',
+  "  `its seal is signed by the backup's key, and the <n> parts read match it (<bytes> bytes)`. It",
+  "  downloads the whole logical night (not the base) into the container's own files first, so the",
+].join('\n');
+/** The drill's place and line at c48b36c (VPS-160): before the rm and umount, the shared folder. */
+const DRILL_C48B36C = [
+  '  terminal, and with the same key on its ramfs (after `rm -sf restore-db`, before the `rm` and',
+  '  `umount` of the key), as the memory rule refuses the two together:',
+  '',
+  '  ```sh',
+  '  sudo app-compose menumesh --profile pitr-test run --rm -v /run/age:/run/age:ro pitr-test',
+].join('\n');
+/** Disaster recovery's 2.3 at c48b36c (VPS-160): the key "on a ramfs (as above)", in /run/age. */
+const UNPACK_C48B36C = [
+  '     3. **Unpack** it on the server, once that one file is copied to `~/incoming` and the private',
+  '        key is on a ramfs (as above): `sha256sum` must print the sha256 the pass named, or nothing',
+  '        is unpacked. Then the archive is listed, only `.env`, `images.env`, `env/`, `config/` and',
+  '        `deploys.log`, each entry a file (`-`) or a folder (`d`), and unpacked into',
+  "        `/srv/menumesh`; `.env` and `env/` come back root's, 0600:",
+  '',
+  '        ```sh',
+  '        sha256sum ~/incoming/config-<id>.tar.age',
+  '        sudo age --decrypt --identity /run/age/identity.txt ~/incoming/config-<id>.tar.age | tar -tv',
+  '        sudo age --decrypt --identity /run/age/identity.txt ~/incoming/config-<id>.tar.age | sudo tar -x -C /srv/menumesh',
+].join('\n');
+/** Disaster recovery's step 5 on the key since VPS-160, which c48b36c didn't have. */
+const KEY_ON_SENTENCE = [
+  ' On a new server the key is in `/run/age-menumesh/identity.txt`',
+  "     since 2.3; on the same server it goes there first, with the restore test's lines from the",
+  '     first check to `sudo chmod 600`. It comes off at step 9.',
+].join('\n');
+/** Disaster recovery's step 9 at c48b36c (VPS-160): the key off the ramfs, by no line. */
+const KEY_OFF_C48B36C = [
+  '  9. The key off the ramfs, then a settings archive and `backup.sh` run once by hand, so that a',
+  "     night of the new state exists, its base and its archive sealed (Last night's backup)",
+].join('\n');
+
 /**
  * The leak test's container (the server team's review, Q8; VPS-137). The RUNBOOK named neither an
  * image nor a command, so the container could have been anything, pinned or not. It is
@@ -5656,6 +5897,26 @@ const REWRAPPED = [
   '**After the release:**',
   'the Vercel lines of Razorpay live switch',
   'the Vercel lines of Launching the website',
+  // Read by the rule of MenuMesh's own key folder (VPS-160): a piece of each phrase that stands on
+  // one line, none holding a place's first words (step 9's among them).
+  'every app on the shared server has its own',
+  'Run the lines one at a time',
+  'the `read` line takes everything pasted',
+  'the folder exists only during a sitting',
+  '`rmdir` prints an error, something is left in',
+  'a mount from an earlier sitting, which a new mount would hide',
+  'a tmpfs that can be swapped, because the mount failed',
+  "before the key goes in if it hasn't yet",
+  '`rmdir`, go on from there',
+  'If the session drops once the key is in',
+  'a restore test still reading parts',
+  'while one replaying has its own copy on its tmpfs',
+  '`menumesh-restore-test-run-…` or `menumesh-pitr-test-run-…` container',
+  'A restore test or drill that fails',
+  '`rm`, `umount` and `rmdir`',
+  "put there with the restore test's lines from",
+  'on the same server it goes there first',
+  "with the restore test's closing lines",
 ];
 
 describe('the RUNBOOK’s VPS steps that no script runs', () => {
@@ -5951,7 +6212,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       swap(
         RUNBOOK,
         `\n      ${STOLEN_RECOVER}`,
-        '\n      sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e BACKUP_SIGNING_PUBLIC_KEY=<the old public key> -v /run/age:/run/age:ro recover',
+        '\n      sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -e BACKUP_SIGNING_PUBLIC_KEY=<the old public key> -v /run/age-menumesh:/run/age:ro recover',
       ),
       'the theft’s step 5 doesn’t give the stolen key’s file’s list, quoted, for that one run',
     );
@@ -10381,6 +10642,249 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     }
   });
 
+  it('puts the owner’s key in MenuMesh’s own folder, /run/age-menumesh, with the server team’s checks and their steps for a failed check and a dropped session, runs the drill before the closing lines, takes the key on and off in disaster recovery with the restore test’s lines, and mounts no other folder at the container’s /run/age (VPS-160)', () => {
+    expect(keyFolder(RUNBOOK)).toEqual([]);
+    const unkeyed =
+      'the restore test doesn’t put the key in MenuMesh’s own folder, /run/age-menumesh, with the server team’s checks, line by line, run one at a time';
+    const unfailed =
+      'the restore test doesn’t say what a failed check leaves, nor repeat the line that takes it down until rmdir prints nothing';
+    const undropped =
+      'the restore test doesn’t take the key out at once after a dropped session, nor close only once the run’s container has ended, nor close a failed test or drill the same way';
+    const undrilled =
+      'the drill doesn’t run with MenuMesh’s folder after rm -sf restore-db, before the closing rm, umount and rmdir';
+    const unpacked =
+      'disaster recovery’s 2.3 doesn’t read the key in /run/age-menumesh, put there with the restore test’s lines from the first check to sudo chmod 600';
+    const sameServer =
+      'disaster recovery’s step 5 doesn’t put the key in /run/age-menumesh with the restore test’s lines on the same server';
+    const keyOff =
+      'disaster recovery’s step 9 doesn’t take the key off with the restore test’s closing lines, rmdir printing nothing';
+    const mounted = (line: string) =>
+      `the RUNBOOK mounts something other than MenuMesh’s own folder, read-only, at the container’s /run/age: ${line}`;
+    const shared = (line: string) =>
+      `the RUNBOOK names the shared /run/age on the server, not MenuMesh’s /run/age-menumesh: ${line}`;
+    // c48b36c's restore test: each line of the shared folder by name, its run line's mount, and the
+    // three problems of its words: the checks, a failed check and a dropped session.
+    const keyStep = cut(
+      RUNBOOK,
+      ' The private key goes\n',
+      "\n  server's disk needs that plus 1 GiB free",
+    );
+    expect(keyFolder(swap(RUNBOOK, keyStep, KEY_STEP_C48B36C))).toEqual([
+      shared('sudo install -d -m 700 /run/age'),
+      shared('sudo mount -t ramfs -o mode=700 ramfs /run/age'),
+      shared('sudo tee /run/age/identity.txt >/dev/null     # paste the private key, then Ctrl-D'),
+      shared('sudo chmod 600 /run/age/identity.txt'),
+      mounted(
+        'sudo app-compose menumesh --profile restore-test run --rm -v /run/age:/run/age:ro restore-test',
+      ),
+      shared('sudo rm /run/age/identity.txt && sudo umount /run/age'),
+      unkeyed,
+      unfailed,
+      undropped,
+    ]);
+    // c48b36c's drill, before the rm and umount of the key, with the shared folder's mount.
+    const drill = cut(
+      RUNBOOK,
+      '  terminal, and with the same key on its ramfs',
+      '\n  ```\n\n  It takes the newest sealed night',
+    );
+    expect(keyFolder(swap(RUNBOOK, drill, DRILL_C48B36C))).toEqual([
+      mounted(
+        'sudo app-compose menumesh --profile pitr-test run --rm -v /run/age:/run/age:ro pitr-test',
+      ),
+      undrilled,
+    ]);
+    // c48b36c's 2.3, the key "on a ramfs (as above)" and read in the shared folder; its step 5,
+    // which said nothing of the key on the same server; and its step 9, the key off by no line.
+    const unpack = cut(
+      RUNBOOK,
+      '     3. **Unpack** it on the server',
+      '\n        ```\n\n     4. **The key list',
+    );
+    expect(keyFolder(swap(RUNBOOK, unpack, UNPACK_C48B36C))).toEqual([
+      shared(
+        'sudo age --decrypt --identity /run/age/identity.txt ~/incoming/config-<id>.tar.age | tar -tv',
+      ),
+      shared(
+        'sudo age --decrypt --identity /run/age/identity.txt ~/incoming/config-<id>.tar.age | sudo tar -x -C /srv/menumesh',
+      ),
+      unpacked,
+    ]);
+    expect(keyFolder(swap(RUNBOOK, KEY_ON_SENTENCE, ''))).toEqual([sameServer]);
+    const keyOffStep = cut(RUNBOOK, '  9. The key off the ramfs', ':\n\n     ```sh');
+    expect(keyFolder(swap(RUNBOOK, keyOffStep, KEY_OFF_C48B36C))).toEqual([keyOff]);
+    // c48b36c's mounts of the shared folder in recover-pitr, recover and the two recoveries with
+    // the stolen key's file (the fallback's, then the theft's): that line by name.
+    for (const [indent, line] of [
+      [
+        '     ',
+        `sudo app-compose menumesh --profile recover run --rm -e PITR_TARGET=latest -v ${KEY_VOLUME} recover-pitr`,
+      ],
+      [
+        '     ',
+        `sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -v ${KEY_VOLUME} recover`,
+      ],
+      ['     ', STOLEN_RECOVER],
+      ['      ', STOLEN_RECOVER],
+    ]) {
+      const old = line.replace(`-v ${KEY_VOLUME}`, '-v /run/age:/run/age:ro');
+      expect(keyFolder(swap(RUNBOOK, `\n${indent}${line}\n`, `\n${indent}${old}\n`))).toEqual([
+        mounted(old),
+      ]);
+    }
+    // Each line of the block taken out alone, and each two lines next to each other in each other's
+    // place: the block's one problem.
+    const blockOf = (lines: string[]) => lines.map((line) => `  ${line}\n`).join('');
+    const block = blockOf(KEY_LINES);
+    for (const at of KEY_LINES.keys()) {
+      const without = KEY_LINES.filter((_, other) => other !== at);
+      expect(keyFolder(swap(RUNBOOK, block, blockOf(without)))).toEqual([unkeyed]);
+      if (at === 0) continue;
+      const turned = [...KEY_LINES];
+      [turned[at - 1], turned[at]] = [turned[at], turned[at - 1]];
+      expect(keyFolder(swap(RUNBOOK, block, blockOf(turned)))).toEqual([unkeyed]);
+    }
+    // A line more after the block's last, or the block cut in two with words between: its lines in
+    // order still, but not the block.
+    const split = [
+      ...KEY_LINES.slice(0, 7),
+      '```',
+      '',
+      'Then:',
+      '',
+      '```sh',
+      ...KEY_LINES.slice(7),
+    ];
+    for (const lines of [[...KEY_LINES, `sudo cat ${KEY_FOLDER}/identity.txt`], split]) {
+      expect(keyFolder(swap(RUNBOOK, block, blockOf(lines)))).toEqual([unkeyed]);
+    }
+    // A line changed: the paste shown, its key kept as pasted or left set, the ramfs without its
+    // mode, no check of its type, the closing rm and umount joined by && again.
+    for (const [from, to] of [
+      ['IFS= read -rsd', 'IFS= read -rd'],
+      [" | grep -o 'AGE-SECRET-KEY-1[0-9A-Z]*' | sudo tee", ' | sudo tee'],
+      ['>/dev/null; unset K', '>/dev/null'],
+      ['-t ramfs -o mode=700 ramfs', '-t ramfs ramfs'],
+      [`  findmnt -no FSTYPE ${KEY_FOLDER}    # must print ramfs\n`, ''],
+      [`; sudo umount ${KEY_FOLDER}\n`, ` && sudo umount ${KEY_FOLDER}\n`],
+      // Its words: MenuMesh's own folder, as every app has its own; the container's path; the
+      // lines one at a time, the stop at the three checks alone, not at any, and the failed check
+      // named; the paste that shows nothing.
+      [", so one app's\n  sitting can't hide or remove another's key", ''],
+      [', and the container still sees the key at\n  `/run/age/identity.txt`', ''],
+      ['Run the lines one at a time and stop', 'Stop'],
+      [' any of the three checks that\n  fails', ' any check that fails'],
+      [' (If a check fails, below)', ''],
+      [' and shows\n  none of it', ''],
+    ]) {
+      expect(keyFolder(swap(RUNBOOK, from, to))).toEqual([unkeyed]);
+    }
+    // The repeated line taken out, given in prose, or without its rmdir, and each of the failed
+    // check's words taken out alone: what is left, why it matters, and the way out.
+    const repeat = `\n  \`\`\`sh\n  ${KEY_REPEAT}\n  \`\`\`\n`;
+    for (const [from, to] of [
+      [repeat, '\n'],
+      [repeat, `\n  \`${KEY_REPEAT}\`\n`],
+      [`; sudo rmdir ${KEY_FOLDER}\n`, '\n'],
+      [' the folder exists only during a sitting.', ''],
+      [', or `rmdir` prints an error', ''],
+      [
+        ' (the closing\n  `umount` would take down only the new one, and the old key would stay in memory)',
+        '',
+      ],
+      [', a tmpfs that can be swapped', ''],
+      [", before the key goes in if it hasn't yet,", ','],
+      [' (each time takes down one mount)', ''],
+      [', then start again from the top', ''],
+      [', or, after the closing\n  `rmdir`, go on from there', ''],
+    ]) {
+      expect(keyFolder(swap(RUNBOOK, from, to))).toEqual([unfailed]);
+    }
+    // Each of the dropped session's words taken out alone, or the drop a run's alone again: the key
+    // out at once, what that stops, the drill's own copy, the container that keeps the ramfs, the
+    // closing lines after it, and a failed test or drill closed the same way.
+    for (const [from, to] of [
+      [
+        ', reconnect and remove the\n  key at once (`sudo rm -f /run/age-menumesh/identity.txt`)',
+        '',
+      ],
+      [' once the key is in (during a run or between lines)', ' during a run'],
+      [', as `restore.sh` reads the key for each part', ''],
+      [", and so does a drill that hasn't printed\n  `pitr: replaying`", ''],
+      [', while one replaying has its own copy on its tmpfs', ''],
+      [" A run's container keeps the\n  ramfs mounted inside it until it ends, so wait", ' Wait'],
+      [' or `menumesh-pitr-test-run-…`', ''],
+      [', then run the closing\n  lines from `rm -sf restore-db`', ''],
+      [
+        '  A restore test or drill that fails ends the sitting the same way: run the closing lines from\n  `rm -sf restore-db`, then look into what it printed.\n\n',
+        '',
+      ],
+    ]) {
+      expect(keyFolder(swap(RUNBOOK, from, to))).toEqual([undropped]);
+    }
+    // The drill before the rm and umount alone, or with no place in the sitting, or its line
+    // without the key's mount; 2.3, step 5 and step 9 each without a part of their words, and 2.3
+    // reading the key elsewhere.
+    for (const [from, to, problem] of [
+      [
+        'before the closing\n  `rm`, `umount` and `rmdir`',
+        'before the closing\n  `rm` and `umount`',
+        undrilled,
+      ],
+      ['(after `rm -sf restore-db`, before', '(before', undrilled],
+      [DRILL_LINE, 'sudo app-compose menumesh --profile pitr-test run --rm pitr-test', undrilled],
+      [', and no further (above)', ' (above)', unpacked],
+      [
+        "put there with the restore test's lines from\n        the first check",
+        'put there with the first check',
+        unpacked,
+      ],
+      [
+        `sudo age --decrypt --identity ${KEY_FOLDER}/identity.txt ~/incoming/config-<id>.tar.age | tar -tv`,
+        'sudo age --decrypt --identity ~/key.txt ~/incoming/config-<id>.tar.age | tar -tv',
+        unpacked,
+      ],
+      ['. It comes off at step 9.', '.', sameServer],
+      [
+        "on the same server it goes there first, with the restore test's lines from the",
+        'on the same server it goes there first, with the',
+        sameServer,
+      ],
+      [', then\n     `rmdir` printing nothing', '', keyOff],
+      [", with the restore test's closing lines", '', keyOff],
+    ]) {
+      expect(keyFolder(swap(RUNBOOK, from, to))).toEqual([problem]);
+    }
+    // Any other mount at the container's /run/age, by --volume, read-write, at /run/age/, from the
+    // server team's folder, quoted, by --mount, or beside the right one: that line by name, and
+    // nothing else.
+    const plain = `sudo app-compose menumesh --profile recover run --rm -e RESTORE_STAMP=<id> -v ${KEY_VOLUME} recover`;
+    for (const mount of [
+      `--volume ${KEY_VOLUME}`,
+      `-v ${KEY_FOLDER}:/run/age`,
+      `-v ${KEY_FOLDER}:/run/age:rw`,
+      `-v ${KEY_FOLDER}:/run/age/:ro`,
+      '-v /run/age-jainav:/run/age:ro',
+      `-v "${KEY_VOLUME}"`,
+      `--mount type=bind,src=${KEY_FOLDER},dst=/run/age,readonly`,
+      `-v ${KEY_VOLUME} -v /run/age:/run/age:ro`,
+    ]) {
+      const line = plain.replace(`-v ${KEY_VOLUME}`, mount);
+      expect(keyFolder(swap(RUNBOOK, `\n     ${plain}\n`, `\n     ${line}\n`))).toEqual([
+        mounted(line),
+      ]);
+    }
+    // The shared folder named on the server outside a mount: that line by name, and nothing else.
+    const volumes = '\n     sudo docker volume rm menumesh_db-data menumesh_wal-spool\n';
+    for (const line of [
+      'sudo umount /run/age',
+      'sudo cat /run/age/identity.txt',
+      'sudo rm -f "/run/age/identity.txt"',
+    ]) {
+      expect(keyFolder(swap(RUNBOOK, volumes, `${volumes}     ${line}\n`))).toEqual([shared(line)]);
+    }
+  });
+
   it('reads every sentence the same however the RUNBOOK wraps it (theft-docs design note 2)', () => {
     let rewrapped = RUNBOOK;
     for (const phrase of REWRAPPED) {
@@ -10438,5 +10942,6 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     expect(monitorsOn(rewrapped)).toEqual([]);
     expect(releaseTimed(rewrapped)).toEqual([]);
     expect(serverLaunch(rewrapped)).toEqual([]);
+    expect(keyFolder(rewrapped)).toEqual([]);
   });
 });
