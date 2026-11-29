@@ -3,7 +3,7 @@
 Everything MenuMesh needs on the shared server, and nothing the server team owns. The server runs
 their host scripts (`app-apply`, `app-compose`, `app-deploy`, `hostwatch`); this folder mirrors
 `/srv/menumesh/` and holds the files those scripts check and run. Why each piece is the way it is:
-`docs/DECISIONS.md` VPS-31 to VPS-160. Every step in detail: `docs/RUNBOOK.md`, "The shared server
+`docs/DECISIONS.md` VPS-31 to VPS-161. Every step in detail: `docs/RUNBOOK.md`, "The shared server
 (VPS)".
 
 ## What goes where
@@ -224,7 +224,9 @@ must not fill, and a rewind that leaves two nights behind it, one whose base it 
 drill and a recovery to the latest refuse each in turn, each seal kept aside, until the night before
 recovers across the fork, a point on the stretch the rewind abandoned reaching from it only the
 rewind's point, and with the seals back before a night of the new timeline they refuse again.
-Last, a drill over more WAL than its tmpfs holds, which must keep it under half full (VPS-159).
+Last, two drills over more WAL than the drill's tmpfs holds, which must each keep it under half
+full: one of WAL dense with rows (VPS-159), and one of quiet WAL with no block reference, as
+production writes in its idle minutes (VPS-161).
 `pnpm vps:down` removes the project (its images too with `--images`), and nothing else.
 
 ## Where the borrowed files come from

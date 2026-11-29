@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -3501,8 +3503,11 @@ const TODAYS_CUT_INSTEAD = [
  * that a recovery to latest, should it be cut there too, ends there only with PITR_ACCEPT_CUT; the
  * drill, which never reads it, is not told of it (finding T1). The base's timeline is found in the
  * lineage as text, as positions are compared, never as the number awk would read. The replay runs
- * on max_wal_size=256MB, not the default 1GB, under which the WAL files it restored, kept in pg_wal
- * until a restartpoint, filled the drill's tmpfs on the first drill on production (VPS-159).
+ * on max_wal_size=256MB, not the default 1GB, which bounds the WAL files restartpoints keep in
+ * pg_wal over WAL dense with rows (VPS-159), and with recovery_prefetch off: Postgres's read-ahead,
+ * which counts only block references, restored file after file ahead of the replay over quiet WAL
+ * and filled the drill's tmpfs on both drills on production, on 256MB too (VPS-161). Its
+ * log_checkpoints is on, for the summary of its log after it ends.
  */
 const REPLAY_FLAGS = [
   '-c shared_preload_libraries= ',
@@ -3513,12 +3518,100 @@ const REPLAY_FLAGS = [
   '-c listen_addresses= ',
   '-c port=5432 ',
   '-c ssl=off ',
+  '-c log_checkpoints=on ',
   '-c max_wal_size=256MB ',
+  '-c recovery_prefetch=off ',
   '-c "restore_command=/usr/local/bin/wal-fetch.sh $wal $key %f %p" ',
   '-c recovery_end_command= ',
   '-c archive_cleanup_command= ',
   '-c recovery_target_action=promote',
 ];
+/**
+ * The summary of the replay's own log (VPS-161), in Postgres 17's words with no line prefix: the
+ * WAL files restored from the bucket, each once, and the restartpoints done and begun, with the
+ * WAL files the ones done removed from pg_wal.
+ */
+const REPLAY_SUMMARY = [
+  'replay_summary() {',
+  String.raw`  restores=$(sed -n 's/^LOG:  restored log file "\([0-9A-F]\{24\}\)" from archive$/\1/p' "$work/replay.log" | sort -u | grep -c . || true)`,
+  `  begun=$(grep -c '^LOG:  restartpoint starting:' "$work/replay.log" || true)`,
+  `  restartpoints=$(grep -c '^LOG:  restartpoint complete: ' "$work/replay.log" || true)`,
+  String.raw`  removed=$(sed -n 's/^LOG:  restartpoint complete: wrote [0-9]* buffers ([0-9.]*%); [0-9]* WAL file(s) added, \([0-9]*\) removed, [0-9]* recycled; .*$/\1/p'` +
+    ' \\',
+  `    "$work/replay.log" | awk '{ n += $1 } END { print n + 0 }')`,
+  `  echo "pitr: the replay's own log: $restores WAL files restored from the bucket, $restartpoints restartpoints done of $begun begun, which removed $removed WAL files"`,
+  '}',
+  '',
+].join('\n');
+/**
+ * A replay that did not end (VPS-161): after Postgres's lines, the summary of its log, and the data
+ * folder as it was left, its use against its size and the WAL files in its pg_wal.
+ */
+const FAILED_REPLAY = [
+  `  grep -E '^((FATAL|PANIC|ERROR):  |wal-fetch: )' "$work/replay.log" | sed -n '1,5s/^/pitr: | /p' || true`,
+  '  replay_summary',
+  `  data_use=$(df -Pk "$data" | awk 'NR == 2 { printf "%d MiB used of %d MiB", $3 / 1024, $2 / 1024 }') ||`,
+  "    data_use='its use unread'",
+  `  in_pg_wal=$(gosu postgres ls "$data/pg_wal" 2>/dev/null | grep -cE '^[0-9A-F]{24}$' || true)`,
+  '  echo "pitr: the data folder as the replay stopped, $(($(date -u +%s) - replayed)) s after it began: $data_use, $in_pg_wal WAL files in pg_wal"',
+  '',
+].join('\n');
+/** A replay that ended: its line, kept as it was, and the summary of its log after it (VPS-161). */
+const ENDED_REPLAY = [
+  `echo "pitr: the replay ended in $(($(date -u +%s) - replayed)) s, $(printf '%s' "$from_archive" | grep -c . || true) WAL files read from the bucket, the cluster promoted to timeline \${timeline:-?}: $(($(gosu postgres du -sk "$data" | cut -f 1) / 1024)) MiB in $data"`,
+  'replay_summary',
+  '',
+].join('\n');
+/**
+ * Lines of the replay's own log in Postgres 17's words (REL_17_STABLE: RestoreArchivedFile in
+ * xlogarchive.c, LogCheckpointStart and LogCheckpointEnd in xlog.c), with no line prefix, as the
+ * replay runs on log_line_prefix= and log_checkpoints=on: a file restored from the archive, and a
+ * restartpoint or a checkpoint begun and done, with the WAL files it added and removed.
+ */
+const PG17 = {
+  restored: (file: string) => `LOG:  restored log file "${file}" from archive`,
+  starting: (kind: 'restartpoint' | 'checkpoint', flags: string) =>
+    `LOG:  ${kind} starting: ${flags}`,
+  complete: (kind: 'restartpoint' | 'checkpoint', added: number, removed: number) =>
+    `LOG:  ${kind} complete: wrote 3 buffers (0.0%); ${added} WAL file(s) added, ${removed} removed, 0 recycled; write=0.002 s, sync=0.001 s, total=0.011 s; sync files=2, longest=0.001 s, average=0.001 s; distance=81920 kB, estimate=81920 kB; lsn=7/16000060, redo lsn=7/16000028`,
+};
+/** The WAL file at position `n` of the log 7 of timeline 1, as the drills on production read it. */
+const walFile = (n: number) => `0000000100000007${n.toString(16).toUpperCase().padStart(8, '0')}`;
+let shell: string | undefined;
+/**
+ * A POSIX sh: the one on PATH, or on Windows Git for Windows' own, beside the git that holds this
+ * repository, by its bin/sh.exe, which puts Git's tools first on PATH, as no sh is on PATH outside
+ * Git Bash and C:\Windows\System32 has a sort of its own.
+ */
+const posixSh = () =>
+  (shell ??=
+    process.platform === 'win32'
+      ? join(
+          execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(),
+          '../../../bin/sh.exe',
+        )
+      : 'sh');
+/**
+ * What replay_summary, as `script` holds it, prints of a replay's log of `lines`: read from stdin by
+ * a POSIX sh under set -eu, with pipefail where that sh has it, as BusyBox ash, the image's, does,
+ * in a folder of its own that holds the log, removed after.
+ */
+function replaySummary(script: string, lines: string[]): string {
+  const start = script.indexOf('\nreplay_summary() {\n');
+  const end = script.indexOf('\n}\n', start);
+  if (start < 0 || end < 0) throw new Error('the script has no replay_summary');
+  const folder = mkdtempSync(join(tmpdir(), 'menumesh-replay-'));
+  try {
+    writeFileSync(join(folder, 'replay.log'), `${lines.join('\n')}\n`);
+    return execFileSync(posixSh(), [], {
+      cwd: folder,
+      encoding: 'utf8',
+      input: `(set -o pipefail) 2>/dev/null && set -o pipefail\nset -eu\nwork=.\n${script.slice(start + 1, end + 3)}replay_summary\n`,
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
 const pitrRules = (script: string) => {
   const sealed = script.indexOf('if ! seal_open "$work/seal" "$candidate"; then');
   const base = script.indexOf('get "base-$night.tar.zst.age"');
@@ -3669,14 +3762,44 @@ const pitrRules = (script: string) => {
     cutBranch.startsWith('      [ "$mode" = --test ] ||\n')
       ? []
       : ['the drill names PITR_ACCEPT_CUT, which it never reads']),
+    ...(script.includes(
+      `\n${REPLAY_SUMMARY}if [ -z "$ready" ]; then\n  replay_lines\n${FAILED_REPLAY}`,
+    ) && script.includes(`\n${ENDED_REPLAY}`)
+      ? []
+      : [
+          'the replay’s own log is not summed up once the replay ended, pass or fail, with the data folder as a replay that did not end left it',
+        ]),
   ];
 };
+
+/**
+ * What wal-fetch.sh prints of a WAL file it could not put in place (VPS-161): the line production's
+ * drills printed, as it was; then the file decrypted and decompressed once more into a pipe alone,
+ * which writes nothing, to tell a whole file, whose write failed, from a broken one, with the WAL
+ * files in the destination's folder and the room left there; and exit 126.
+ */
+const WAL_FETCH_FAILED = [
+  'rm -f "$partial"',
+  'echo "wal-fetch: $name could not be decrypted and decompressed, so the replay stops before it" >&2',
+  'place=$(dirname "$destination")',
+  '# shellcheck disable=SC2010 # the names Postgres gives the files in pg_wal: no line break among them',
+  `held=$(ls "$place" 2>/dev/null | grep -cE '^[0-9A-F]{24}$' || true)`,
+  `free=$(df -Pk "$place" 2>/dev/null | awk 'NR == 2 { print $4 }' || true)`,
+  'if age --decrypt --identity "$key" <"$folder/$name.zst.age" 2>/dev/null | zstd -tq 2>/dev/null; then',
+  '  echo "wal-fetch: $name decrypts and decompresses whole into a pipe, so writing it to $destination failed: $held WAL files in $place, ${free:-?} KiB free there" >&2',
+  'else',
+  '  echo "wal-fetch: $name does not decrypt and decompress whole even into a pipe, so the file or the key is at fault: $held WAL files in $place, ${free:-?} KiB free there" >&2',
+  'fi',
+  'exit 126',
+  '',
+].join('\n');
 
 /**
  * wal-fetch.sh, the replay's restore_command (VPS-43): only a WAL file's or a history file's name;
  * one the folder lacks ends the WAL (exit 1); one it has is decrypted and decompressed whole beside
  * the destination before it goes there, so the replay holds one WAL file decrypted at a time, and
- * one that fails to stops the replay (exit 126, fatal to Postgres) instead of passing for the end.
+ * one that fails to stops the replay (exit 126, fatal to Postgres) instead of passing for the end,
+ * saying whether the file was whole, from a second read that keeps nothing (VPS-161).
  */
 const walFetch = (script: string) => [
   ...(script.includes(String.raw`grep -qE '^([0-9A-F]{24}|[0-9A-F]{8}\.history)$' || exit 1`)
@@ -3691,6 +3814,11 @@ const walFetch = (script: string) => [
     ? []
     : ['a WAL file is not whole before it is in place']),
   ...(script.endsWith('\nexit 126\n') ? [] : ['a WAL file that fails to decrypt ends the WAL']),
+  ...(script.endsWith(`\n${WAL_FETCH_FAILED}`)
+    ? []
+    : [
+        'a WAL file it could not put in place is not told whole or broken by a read into a pipe alone, with the WAL files in pg_wal and the room there',
+      ]),
 ];
 
 describe('the migrate and backup images', () => {
@@ -5213,6 +5341,16 @@ describe('the migrate and backup images', () => {
     );
     refuses(
       pitrRules,
+      swap(pitrSh, '  -c recovery_prefetch=off \\\n', ''),
+      'without -c recovery_prefetch=off',
+    );
+    refuses(
+      pitrRules,
+      swap(pitrSh, '  -c log_checkpoints=on \\\n', '  -c log_checkpoints=off \\\n'),
+      'without -c log_checkpoints=on',
+    );
+    refuses(
+      pitrRules,
       swap(
         pitrSh,
         '[ "$point" -ge $((seconds - 14 * 86400)) ] ||',
@@ -5432,6 +5570,126 @@ describe('the migrate and backup images', () => {
     );
   });
 
+  it('sums up the replay’s own log once it ended, pass or fail, and the data folder a failed one left (VPS-161)', () => {
+    const problem = 'the replay’s own log is not summed up once the replay ended';
+    // Today's script: none of it, nor the restartpoints in the log.
+    const today = swap(
+      swap(
+        swap(swap(pitrSh, REPLAY_SUMMARY, ''), FAILED_REPLAY, FAILED_REPLAY.split('\n')[0] + '\n'),
+        ENDED_REPLAY,
+        ENDED_REPLAY.split('\n')[0] + '\n',
+      ),
+      '  -c log_checkpoints=on \\\n',
+      '  -c log_checkpoints=off \\\n',
+    );
+    refuses(pitrRules, today, problem);
+    refuses(pitrRules, today, 'without -c log_checkpoints=on');
+    // The summary left out of either way the replay ends, or the data folder's line of a failure.
+    refuses(pitrRules, swap(pitrSh, "/p' || true\n  replay_summary\n", "/p' || true\n"), problem);
+    refuses(
+      pitrRules,
+      swap(pitrSh, ' MiB in $data"\nreplay_summary\n', ' MiB in $data"\n'),
+      problem,
+    );
+    refuses(
+      pitrRules,
+      swap(pitrSh, '$data_use, $in_pg_wal WAL files in pg_wal"\n', '$data_use"\n'),
+      problem,
+    );
+    // Checkpoints counted for restartpoints, every restore counted rather than each WAL file once,
+    // or a recycled file taken for a removed one.
+    refuses(
+      pitrRules,
+      swap(
+        pitrSh,
+        `restartpoints=$(grep -c '^LOG:  restartpoint complete: '`,
+        `restartpoints=$(grep -c 'checkpoint complete: '`,
+      ),
+      problem,
+    );
+    refuses(
+      pitrRules,
+      swap(
+        pitrSh,
+        `begun=$(grep -c '^LOG:  restartpoint starting:'`,
+        `begun=$(grep -c '^LOG:  restartpoint complete:'`,
+      ),
+      problem,
+    );
+    refuses(
+      pitrRules,
+      swap(pitrSh, '"$work/replay.log" | sort -u | grep -c .', '"$work/replay.log" | grep -c .'),
+      problem,
+    );
+    refuses(
+      pitrRules,
+      swap(
+        pitrSh,
+        ' added, \\([0-9]*\\) removed, [0-9]* recycled; ',
+        ' added, [0-9]* removed, \\([0-9]*\\) recycled; ',
+      ),
+      problem,
+    );
+    // The lines that stay as they were: what production's drills printed, and the replay's end.
+    expect(pitrSh).toContain('  die "the replay stopped before it ended (see above)"\n');
+    expect(pitrSh).toContain(
+      `  grep -E '^LOG:  (starting point-in-time recovery|starting archive recovery|recovery stopping|redo done at|last completed transaction|selected new timeline ID|archive recovery complete)' \\\n`,
+    );
+  });
+
+  // Three runs of a sh, on Windows through Git for Windows' wrapper: well under a second alone, but
+  // the other test files run beside it, so it gets more than the 5 s a test has by default.
+  it('sums up a replay’s own log as Postgres 17 writes it: each WAL file once, the restartpoints done of those begun, and what the ones done removed (VPS-161)', () => {
+    // The rules above pin replay_summary's words; this runs them on Postgres's lines, so a pattern
+    // that no longer matches what Postgres 17 writes fails here too.
+    const said = (files: number, done: number, begun: number, removed: number) =>
+      `pitr: the replay's own log: ${files} WAL files restored from the bucket, ${done} restartpoints done of ${begun} begun, which removed ${removed} WAL files\n`;
+    const restored = (from: number, count: number) =>
+      Array.from({ length: count }, (_, n) => PG17.restored(walFile(from + n)));
+    // A replay that ended: the base's first WAL file restored twice and a history file, which is
+    // no WAL file; two restartpoints, which removed 5 and 2; and the checkpoint at the end of the
+    // recovery, whose 3 are not a restartpoint's.
+    expect(
+      replaySummary(pitrSh, [
+        'LOG:  starting point-in-time recovery to 2026-11-29 03:00:00+00',
+        PG17.restored('00000002.history'),
+        PG17.restored(walFile(0x12)),
+        ...restored(0x12, 6),
+        PG17.starting('restartpoint', 'wal'),
+        PG17.complete('restartpoint', 1, 5),
+        'LOG:  recovery restart point at 7/16000028',
+        'DETAIL:  Last completed transaction was at log time 2026-11-29 02:56:01.123456+00.',
+        ...restored(0x18, 4),
+        PG17.starting('restartpoint', 'wal'),
+        PG17.complete('restartpoint', 0, 2),
+        'LOG:  selected new timeline ID: 2',
+        'LOG:  archive recovery complete',
+        PG17.starting('checkpoint', 'end-of-recovery immediate wait'),
+        PG17.complete('checkpoint', 0, 3),
+        'LOG:  database system is ready to accept connections',
+      ]),
+    ).toBe(said(10, 2, 2, 7));
+    // One the read-ahead stopped, as production's drills and the rehearsal's runs without the flag
+    // did: 61 WAL files restored, and no checkpoint applied, so no restartpoint begun.
+    expect(
+      replaySummary(pitrSh, [
+        'LOG:  starting point-in-time recovery to 2026-11-29 03:00:00+00',
+        ...restored(0x12, 61),
+        'wal-fetch: 00000001000000070000004F could not be decrypted and decompressed, so the replay stops before it',
+        'FATAL:  could not restore file "00000001000000070000004F" from archive: command not executable',
+        'LOG:  startup process (PID 42) exited with exit code 1',
+      ]),
+    ).toBe(said(61, 0, 0, 0));
+    // One the pacing stopped, as the dense control did on 1GB: a restartpoint begun and not done.
+    expect(
+      replaySummary(pitrSh, [
+        ...restored(0x12, 61),
+        PG17.starting('restartpoint', 'wal'),
+        'FATAL:  could not restore file "00000001000000070000004F" from archive: command not executable',
+      ]),
+    ).toBe(said(61, 0, 1, 0));
+  }, 20_000);
+
   it('hands the replay one WAL file at a time, and a file that fails to decrypt stops it', () => {
     expect(walFetch(walFetchSh)).toEqual([]);
     refuses(walFetch, swap(walFetchSh, '\nexit 126\n', '\nexit 1\n'), 'ends the WAL');
@@ -5449,6 +5707,49 @@ describe('the migrate and backup images', () => {
       swap(walFetchSh, 'zstd -dcq >"$partial" &&', 'zstd -dcq >"$destination" &&'),
       'not whole before it is in place',
     );
+  });
+
+  it('tells a WAL file it could not put in place whole or broken, from a read that keeps nothing (VPS-161)', () => {
+    const problem = 'is not told whole or broken by a read into a pipe alone';
+    // Today's script: the one line, then exit 126.
+    const today = swap(
+      walFetchSh,
+      WAL_FETCH_FAILED,
+      [
+        'rm -f "$partial"',
+        'echo "wal-fetch: $name could not be decrypted and decompressed, so the replay stops before it" >&2',
+        'exit 126',
+        '',
+      ].join('\n'),
+    );
+    refuses(walFetch, today, problem);
+    expect(walFetch(today)).toHaveLength(1);
+    // The second read written down, beside the destination or in its place: decrypted WAL on the
+    // tmpfs, which may be full, where the read was to keep nothing.
+    for (const to of [
+      '| zstd -dcq >"$partial" 2>/dev/null; then',
+      '| zstd -dcq >"$destination" 2>/dev/null; then',
+      '| zstd -dcq 2>/dev/null | tee "$partial" >/dev/null; then',
+    ]) {
+      refuses(walFetch, swap(walFetchSh, '| zstd -tq 2>/dev/null; then', to), problem);
+    }
+    // The line production's drills printed, changed; the counts or the room left out; a broken
+    // file said to be whole; exit 1, which passes for the end of the WAL.
+    for (const [from, to] of [
+      ['could not be decrypted and decompressed, so the replay stops before it', 'failed'],
+      [': $held WAL files in $place, ${free:-?} KiB free there" >&2\nelse', '" >&2\nelse'],
+      [
+        'so the file or the key is at fault: $held WAL files in $place, ${free:-?} KiB free there',
+        'so the file or the key is at fault',
+      ],
+      [
+        '\nelse\n  echo "wal-fetch: $name does not',
+        '\nelse\n  echo "wal-fetch: $name is whole; it does not',
+      ],
+      ['\nfi\nexit 126\n', '\nfi\nexit 1\n'],
+    ]) {
+      refuses(walFetch, swap(walFetchSh, from, to), problem);
+    }
   });
 });
 

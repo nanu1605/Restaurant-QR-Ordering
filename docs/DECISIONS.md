@@ -8304,10 +8304,13 @@ how far back a rewind goes, what proves a backup is ours, and how often the serv
 - While a base runs (at most 2 hours) its slot keeps WAL in `db`'s `pg_wal`, capped at 4 GB; idle
   that is about a 16 MiB file a minute.
 - `pitr-test`'s 1g tmpfs holds the cluster and the WAL replayed since the last restartpoint: up to
-  about 256 MiB of it, the replay's `max_wal_size` since VPS-159 (on the default 1GB the first
-  drill on production filled the tmpfs), plus the source's checkpoint distance; 65 MiB in all here,
-  over 5 WAL files. A larger or busier production may need a bigger tmpfs (counted in the memory
-  limit) or a drill on disk.
+  about 256 MiB of WAL, the replay's `max_wal_size` since VPS-159, plus the source's checkpoint
+  distance; 65 MiB in all here, over 5 WAL files. In VPS-161's drills over 85 WAL files, the
+  read-ahead off, `pg_wal` held at most 5 to 8 WAL files of quiet WAL and 16 to 21 of WAL dense
+  with rows, as read about every 0.6 s or 50 ms. Before VPS-161 Postgres's read-ahead restored WAL
+  files ahead of the replay too, which over production's quiet WAL filled the tmpfs on its first
+  two drills, on 1GB and on 256MB. A larger or busier production may need a bigger tmpfs (counted
+  in the memory limit) or a drill on disk.
 - The month's-copy check tries at most 5 candidates, since VPS-77 only seals that have a record in
   `monthly/`: five planted pairs, a well-named seal and record under each of five ids stamped
   earlier in the month, can still hide the real copy, and each later whole night that month
@@ -13618,8 +13621,10 @@ entries below.
   (Postgres's words for `wal-fetch.sh`'s exit 126) and `the replay stopped before it ended`. The
   kernel log has no OOM kill in that hour.
 
-  The tmpfs filled. Postgres keeps each WAL file it restores from the archive in `pg_wal` until a
-  restartpoint removes it, and makes a restartpoint only at a checkpoint record the source wrote.
+  The tmpfs filled (on production for another reason, Postgres's read-ahead over WAL with no block
+  reference, which the second drill met on this entry's fix too: VPS-161; what follows holds for
+  WAL dense with rows). Postgres keeps each WAL file it restores from the archive in `pg_wal` until
+  a restartpoint removes it, and makes a restartpoint only at a checkpoint record the source wrote.
   The replay ran on the default `max_wal_size` of 1GB, as none of the cluster's settings reach it,
   so it asked for a restartpoint only once about 33 WAL files had been replayed since the last
   (1 GB / 16 MiB / (1 + `checkpoint_completion_target` 0.9)) and paced it over up to as many again,
@@ -13647,7 +13652,8 @@ entries below.
   restartpoint never comes more often than the source's checkpoints, and frees only the WAL before
   the start of the one it is made at, so the bound follows the source: production's checkpoints
   are spread over about 4.5 of their 5 minutes (`checkpoint_completion_target` 0.9), each record
-  some 4 or 5 WAL files past its start, and a source that checkpointed by WAL volume instead, about
+  some 4 or 5 WAL files past its start (in fact 0.5, and a checkpoint of a few buffers ends in the
+  WAL file it began in: VPS-161), and a source that checkpointed by WAL volume instead, about
   every 33 files on its own 1GB, would keep about that many more. Only the replay's own `pg_wal`
   changes: `db`'s settings are not touched, a recovery (`--into`) puts the
   base's `postgresql.auto.conf` back for `db` as before, and its replay onto `db-data`'s disk takes
@@ -13681,7 +13687,9 @@ entries below.
   (exit 1 in 10.2 s, memory at most 723 MiB). With a row a file instead, still without the line,
   the drill passed, `pg_wal` at most 46 WAL files and the tmpfs 771 MiB: a restartpoint with next to
   nothing to write ends early, and it is the rows, pages for each restartpoint to write and pace
-  over the WAL, that make the rehearsal's replay production's. The line put back,
+  over the WAL, that make the rehearsal's replay production's (they do not: production's WAL
+  between the app's runs has no block reference, and about 40 of those 46 were the read-ahead's,
+  a block reference a file, VPS-161). The line put back,
   `git diff origin/main -- deploy/vps/backup/pitr.sh` is this entry's change again, and the copy
   of the kit was deleted.
 
@@ -13802,6 +13810,185 @@ entries below.
   staging or production, and no Docker command, so not `pnpm vps:check`, which shellchecks the two
   scripts; `sh -n` passes on both. Prettier on the changed files, ESLint on the test and `tsc`
   clean; the unit tests 1,374 in 74 files (`vps-runbook` 75, one new).
+
+- **VPS-161 · The replay without Postgres's read-ahead, as it filled the tmpfs on both drills on
+  production (2026-11-29):** step 21's sitting on 2026-11-29 ran the monthly restore test, which
+  passed, and the drill to `2026-11-29T03:00:00Z` twice, which failed the same way both times. The
+  first, in the morning, ran on the backup image `da46268`, on the default `max_wal_size` of 1GB
+  (VPS-159). The image `a0419b5`, with VPS-159's `-c max_wal_size=256MB`, went live on the server
+  at 13:44:45 UTC, and the second ran on it at about 14:10 UTC, as the journal's `IMAGE_NAME` for
+  the drill's container shows. Both took the night of `2026-11-28T2030Z-1513ae32`, its base from
+  `000000010000000700000012`, 47 MiB unpacked, and the 420 WAL files checked after it, and both
+  printed, within the first minute and before any `still replaying` line,
+  `wal-fetch: 00000001000000070000004F could not be decrypted and decompressed, so the replay stops before it`,
+  then `FATAL:  could not restore file "00000001000000070000004F" from archive: command not executable`
+  and `the replay stopped before it ended (see above)`. `…4F` is the 61st WAL file past the base's
+  first: the base's 47 MiB, that first file among them, and the 60 restored after it are 1,007
+  MiB, and the next did not fit. That is where the 1g tmpfs fills if no WAL file restored is ever
+  removed, on 256MB as on 1GB.
+
+  Production, read on 2026-11-29 at 16:46 UTC (read-only): `db` runs on `checkpoint_timeout` 300s,
+  `checkpoint_completion_target` 0.5, `max_wal_size` 1024MB, `min_wal_size` 80MB, `wal_keep_size`
+  0, `archive_timeout` 60 and `wal_level` logical, and checkpoints every 5 minutes: 604 timed
+  since 2026-11-27 14:18 UTC, 1,563 buffers written in all, about 2.6 each, the last 49 s before
+  the check. An idle minute's WAL file, `000000010000000B000000D0` read by `pg_waldump`, holds 19
+  records, a switch, a `CHECKPOINT_ONLINE` and a `CHECKPOINT_REDO` among them, and no block
+  reference. In the bucket, `…10` to `…5F` of `wal/7712855369233989669/00000007/` are about 1.1 KB
+  each, about 90 bytes more every fifth file (the checkpoints), and none is larger for a full-page
+  image; `…4E` is 2,920 bytes, the app's daily run at 03:00 IST (21:30 UTC), and `…4F` 1,117
+  bytes, as the rest; `…12` has two objects, the segment and the base's `.backup` history file. So
+  the drill replayed quiet WAL, a file a minute without a block reference, but for `…4E`.
+
+  Why, from Postgres 17's source (`REL_17_STABLE`): `recovery_prefetch` defaults to `try`, on
+  wherever the platform can prefetch, and `pitr.sh`'s empty settings file left it so. The replay
+  reads ahead in `XLogPrefetcherNextBlock` (`xlogprefetcher.c`), which calls `XLogReadAhead` in
+  nonblocking mode and counts only block references against how far ahead it may read:
+  `maintenance_io_concurrency` (10) times `XLOGPREFETCHER_DISTANCE_MULTIPLIER` (4), 40 of them. A
+  record without one takes no place, so over WAL without block references it reads on until the
+  decode buffer (`wal_decode_buffer_size`, 512kB) is full, which at 19 small records a file holds
+  the records of far more files than the tmpfs does. Nonblocking as it is,
+  `WaitForWALToBecomeAvailable` (`xlogrecovery.c`) still restores each archive file it comes to,
+  at once (`XLogFileReadAnyTLI`, then `RestoreArchivedFile`, which runs `restore_command`), and
+  `KeepFileRestoredFromArchive` keeps it in `pg_wal`. So the startup process restored file after
+  file before it applied the first checkpoint after the base. A restartpoint is made only at a
+  checkpoint the replay applied, so none could be, the ones it asked for (`XLogCheckpointNeeded`)
+  were skipped, nothing was removed, and the tmpfs filled at the 61st file. `max_wal_size`, which
+  says only when to ask for a restartpoint, never came into play. With `recovery_prefetch=off`,
+  `XLogPrefetcherReadRecord` sets the distance to 1, and `XLogPrefetcherNextBlock` returns after
+  decoding a single record.
+
+  VPS-159 took the first failure for the restartpoints' pacing on 1GB, which its rehearsal bore
+  out: `longDrillProof` writes 1,000 rows a file, so many block references that the read-ahead
+  stays within about a file, and there it is the pacing, a restartpoint's pages written over about
+  as many WAL files again as it waited for, that fills `pg_wal`. Production's WAL between the
+  app's runs has no block reference, which no rehearsal wrote: of the 46 WAL files at most in
+  `pg_wal` of the run with a row a file, which passed on 1GB, about 40 were the read-ahead's, a
+  block reference each, and about 5 the source's checkpoint distance. What stays is
+  `-c max_wal_size=256MB`, for WAL dense with rows, as a busy production would write: the control
+  below, on 1GB with the read-ahead off, filled the tmpfs at the 61st file with its first
+  restartpoint begun and not done. VPS-159's text now points here where it gives production's
+  failure that cause and where it calls the rows what make the rehearsal's replay production's;
+  the note in Left open (Stop C) now names the read-ahead, with the most WAL files `pg_wal` held
+  in the drills below.
+
+  The replay's command line, in both modes, now has `-c recovery_prefetch=off` beside
+  `-c max_wal_size=256MB`: it reads one record ahead of the one it applies, so it applies each
+  checkpoint as it comes to it, and the restartpoints remove the WAL before them. A recovery
+  (`--into`) takes it too, as its replay onto `db-data`'s disk would have kept the files there the
+  same way. What that costs a recovery was not measured, and is taken for a bounded `pg_wal` and a
+  drill that replays as a recovery does: a page not in the replay's buffers is now read when the
+  record that needs it is applied, where the read-ahead would have asked the kernel for it before
+  (`posix_fadvise`), and production's cluster, 47 MiB unpacked on the night the drills took, fits
+  whole in the replay's `shared_buffers` of 128MB, so each of its pages is read once at most. The
+  rehearsal's drills replay on a tmpfs, which serves every read from memory, so they measure no
+  disk: the long drill's replay took 4 s with the read-ahead off, and 2 s with it on in VPS-159's
+  full run, each in whole seconds. `pitr.sh`'s comment above the replay's settings says why and
+  names VPS-161. A failed replay now says more, printing no value and keeping decrypted WAL in
+  memory only. `wal-fetch.sh`, when it can't put a file in place, decrypts and decompresses it once
+  more into a pipe alone (`age … | zstd -tq`), which writes nothing and keeps none of it, and adds
+  one `wal-fetch:` line saying whether that read found the file whole, with the WAL files in
+  `pg_wal` and the KiB free there once the partial file is gone. A whole file points to the write
+  as what failed, into the partial file or its rename into place, though a first read that failed
+  for a cause gone by the second would show the same; a broken one, to the file or the key. The
+  line production printed stays, and so does the exit 126. The replay runs with
+  `-c log_checkpoints=on`, and once it ends, pass or fail, `pitr.sh` prints
+  `pitr: the replay's own log: N WAL files restored from the bucket, N restartpoints done of N begun, which removed N WAL files`,
+  read from Postgres 17's `restored log file`, `restartpoint starting:` and
+  `restartpoint complete:` lines with no prefix: none begun means none could be, and one begun and
+  not done was still being paced. A replay that did not end adds
+  `pitr: the data folder as the replay stopped, N s after it began: N MiB used of N MiB, N WAL files in pg_wal`.
+  Every earlier `pitr:` line stays as it was. `db`'s own `log_checkpoints=off` in `compose.yml`
+  stays, its log errors only (VPS-34): the replay's log is a file of the run's own, which only
+  `pitr.sh` reads.
+
+  Measured on the rehearsal (Docker Desktop, 15.18 GiB), brought up by `pnpm vps:rehearse` (47
+  checks, 0 failed), through a copy of the kit whose entry is the new scenario (`quietDrillProof`
+  in `scripts/vps-kit.mts`), the backup image rebuilt from the working tree each run: after a
+  night, with web and the scheduler stopped, `db` writes 85 WAL files of a non-transactional
+  logical message and a switch each, no page touched, a checkpoint after every fifth, then a point
+  T and a row past it in one file more; once the bucket holds all 86, `pitr-test` to T replays them
+  from the night, 87 WAL files of 16 MiB, 1,392 MiB through the 1g tmpfs. The copy also read the
+  tmpfs and `pg_wal` about every 50 ms inside the drill's container, beside the kit's own reading.
+  (A), on `a0419b5`'s `pitr.sh`, failed as production did, twice, and so did two runs with this
+  entry's lines but without the flag: each at the 61st WAL file past the base's first (`…07` to
+  `…44`, `…BA` to `…F7`, `…71` to `…AE`, and on timeline 4 after `pnpm vps:backup-test`, `…CE` to
+  `…0B`), with production's three lines, about 3 s after `pitr: replaying`, exit 1 in 10 to
+  11.1 s, `pg_wal` at most 61 WAL files and the tmpfs 1,009 MiB, memory at most 940 to 1,053 MiB
+  of its 1536m. The last also printed
+  `wal-fetch: 00000004000000010000000B decrypts and decompresses whole into a pipe, so writing it to pg_wal/RECOVERYXLOG failed: 61 WAL files in pg_wal, 15248 KiB free there`,
+  `pitr: the replay's own log: 61 WAL files restored from the bucket, 0 restartpoints done of 0 begun, which removed 0 WAL files`
+  and `pitr: the data folder as the replay stopped, 2 s after it began: 1009 MiB used of 1024 MiB, 61 WAL files in pg_wal`:
+  none begun, as no checkpoint had been applied. (B), with `-c recovery_prefetch=off` alone added,
+  passed twice: a replay of 2 s, exit 0 in 10.1 s, and with the 50 ms reading 4 s and 12.5 s,
+  `pg_wal` at most 7 WAL files and the tmpfs 161 MiB, memory at most 189 MiB, the table there and
+  empty at T, the row past it not replayed. With the whole change, 16 restartpoints removed 81
+  WAL files, `pg_wal` at most 8 and the tmpfs 161 MiB. The dense control, `longDrillProof` with
+  the whole change: a replay of 4 s, 10 restartpoints that removed 86 WAL files, `pg_wal` at most
+  21 WAL files and the tmpfs 387 MiB, memory at most 417 MiB, the 85,000 rows before T there. On
+  1GB, the line of `max_wal_size` taken out and the read-ahead off, it failed twice at the 61st
+  file (`…7C` to `…B9`, `…D6` to `…13`), 2 s into the replay, the second time with
+  `61 WAL files restored from the bucket, 0 restartpoints done of 1 begun, which removed 0 WAL files`
+  and `1011 MiB used of 1024 MiB, 61 WAL files in pg_wal`: VPS-159's pacing, and its bound. The
+  lines put back, `git diff origin/main -- deploy/vps/backup/` is this entry's change again, and
+  the copy of the kit was deleted.
+
+  In the full `pnpm vps:backup-test` on the working tree, 135 checks, 0 failed, in about 36
+  minutes, the drills to a point and to latest still took 5.1 and 5 s. The long drill read 88 WAL
+  files of 16 MiB, 1,408 MiB, in a replay of 4 s and passed in 12.4 s, 10 restartpoints done of 10
+  begun, which removed 81 WAL files, `pg_wal` at most 16 WAL files and the tmpfs 291 MiB as the
+  kit reads them (about every 0.6 s), memory at most 399 MiB; the quiet drill read 88 in a replay
+  of 2 s and passed in 10.2 s, 16 restartpoints done of 16 begun, which removed 81, `pg_wal` at
+  most 5 and the tmpfs 129 MiB, memory at most 189 MiB, its WAL shipped within 26 s.
+  `pnpm vps:down` removed the rehearsal after (3 checks, 0 failed).
+
+  `tests/unit/vps-kit.test.ts`: `REPLAY_FLAGS` holds `-c log_checkpoints=on` and
+  `-c recovery_prefetch=off`, each refused when taken out (the first put back to `off`), as
+  `-c max_wal_size=256MB` is. `pitrRules` holds the summary's function, its call after Postgres's
+  lines of a replay that did not end, with the data folder's line, and its call after the line of
+  one that ended, which stays as it was; it refuses `a0419b5`'s script, any of them taken out,
+  checkpoints counted for restartpoints, ends counted for beginnings, every restore counted rather
+  than each WAL file once, and the recycled count read for the removed. `walFetch` holds the
+  failure's lines from `rm -f "$partial"` to `exit 126`, and refuses `a0419b5`'s script, the
+  second read written to a file (beside the destination, in its place or through `tee`), the
+  counts or the room left out, a broken file called whole, the line production printed changed,
+  and exit 1. Each of 8 mutations of the rules (a flag out of `REPLAY_FLAGS`, a rule that never
+  reports, the summary's rule without the replay that ended, the failed one's lines or the
+  function, the wal-fetch rule reading only the block's first two lines) fails the tests, each
+  made in a copy beside the test file, which was removed after. `backupTest` ends with the quiet
+  drill after the long one; the drill's reading of the tmpfs also counts the WAL files in
+  `pg_wal`, which both drills' check lines show with the summary's restartpoints, and both require
+  restartpoints that removed WAL files.
+
+  The text rules pin the summary's words, not what they match, so a new test runs `replay_summary`,
+  as `pitr.sh` holds it, in a POSIX sh under `set -eu`, with `pipefail` where that sh has it (on
+  Windows Git for Windows' `bin/sh.exe`, found from `git --exec-path`, as no sh is on the PATH
+  outside Git Bash), on lines in Postgres 17's words with no prefix (`REL_17_STABLE`'s
+  `RestoreArchivedFile`, `LogCheckpointStart` and `LogCheckpointEnd`). A replay that ended, its
+  base's first WAL file restored twice and a history file once, two restartpoints that removed 5
+  and 2 and the end-of-recovery checkpoint 3, gives
+  `10 WAL files restored from the bucket, 2 restartpoints done of 2 begun, which removed 7 WAL files`;
+  one the read-ahead stopped, 61 restored and no restartpoint, `0 restartpoints done of 0 begun`;
+  and one the pacing stopped, `0 restartpoints done of 1 begun`. Each of 11 mutations of the
+  function (every restore counted, a history file counted as a WAL file, ends for beginnings,
+  checkpoints for restartpoints, the recycled or the added count read for the removed, the
+  checkpoint's removals summed too, Postgres 18's words for the buffers, one space after `LOG:`, a
+  count's `|| true` taken off, the sum without `+ 0`) fails it, each in a copy beside the test
+  file, removed after.
+
+  The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-161;
+  `compose.yml`'s and `tests/unit/vps-kit.test.ts`'s headers still cite VPS-31 to VPS-146. The
+  RUNBOOK's and the README's accounts of what `pnpm vps:backup-test` runs, and the kit's header,
+  end with the two drills. The RUNBOOK's drill now lists
+  `the replay stopped before it ended (see above)` among its failure lines, which it did not name
+  before, with the two `pitr:` lines this entry adds after Postgres's and what the second
+  `wal-fetch:` line tells apart; the rest of the drill stays, its 5 seconds on the rehearsal still
+  true. Nothing was run against the server, the bucket, staging or production. Step 21's drill is
+  to run again once a backup image with this `pitr.sh` is live on the server. `pnpm vps:check` 55
+  checks, 0 failed, once `wal-fetch.sh`'s `ls | grep` had its `# shellcheck disable=SC2010` with
+  the reason, as `pitr.sh`'s `ls | sed` has; `pnpm format:check`, ESLint on the kit and the test,
+  and `tsc` clean; `pnpm audit --prod --audit-level=high` no finding at that level (2 moderate);
+  the unit tests 1,377 in 74 files (`vps-kit` 126, three new; `vps-runbook` 75), the new summary
+  test passing from Git Bash and from PowerShell.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

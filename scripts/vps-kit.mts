@@ -59,8 +59,9 @@
  *                    the replay across it, and a rewind to a point while the newest night's base
  *                    ran, whose base is then refused with the night after it, each seal kept aside
  *                    in turn until the night before recovers across the fork, and a point on the
- *                    stretch the rewind abandoned reached at the rewind's point at most; last, a
- *                    drill over more WAL than its tmpfs holds.
+ *                    stretch the rewind abandoned reached at the rewind's point at most; last, two
+ *                    drills over more WAL than its tmpfs holds, one of WAL dense with rows and one
+ *                    of quiet WAL, with no block reference to bound Postgres's read-ahead.
  *   pnpm vps:down [--images]
  *                    removes the rehearsal's containers, networks and volumes (and its three images
  *                    with --images), and nothing else.
@@ -7191,6 +7192,7 @@ async function backupTest() {
     await recovery(checks, env, oldFirstId, source, files, age, linked);
     await pitrProof(checks, env, age);
     await longDrillProof(checks, env, age);
+    await quietDrillProof(checks, env, age);
   } finally {
     if (!handedOver) compose(['up', '-d', '--no-deps', 'web', 'scheduler', 'backup']);
   }
@@ -7600,26 +7602,39 @@ function standInArchive(env: Record<string, string>) {
 
 /**
  * The point-in-time one-offs as the server runs them, with the rehearsal's age key on /run/age:
- * the drill, pitr-test, measured, its tmpfs's use read as it runs; and the recovery, recover-pitr,
- * with PITR_ACCEPT_CUT when one is given. And how many entries the db-data volume holds, to show a
- * refused recovery wrote nothing: the volume is the one compose makes for recover-pitr, so after
- * `docker volume rm` a refused run remakes it empty.
+ * the drill, pitr-test, measured, its tmpfs's use and the WAL files in its pg_wal read as it runs
+ * (VPS-161); and the recovery, recover-pitr, with PITR_ACCEPT_CUT when one is given. And how many
+ * entries the db-data volume holds, to show a refused recovery wrote nothing: the volume is the one
+ * compose makes for recover-pitr, so after `docker volume rm` a refused run remakes it empty.
  */
 function pitrRuns(age: string[]) {
   const drill = async (target: string) => {
     const name = `${PROJECT}-pitr-test-${process.pid}`;
     let tmpfsKib = 0;
+    let walFiles = 0;
     const run = await measured(
       name,
       ['-T', '-e', `PITR_TARGET=${target}`, ...age, 'pitr-test'],
       'pitr-test',
       () => {
-        const df = docker(['exec', name, 'df', '-Pk', '/var/lib/postgresql/data']);
-        const used = Number(lines(df.stdout)[1]?.split(/\s+/)[2]);
+        // As the image's postgres, who owns the data folder once the base is in it: until then
+        // pg_wal can't be read, and only df answers.
+        const read = docker([
+          'exec',
+          '--user',
+          'postgres',
+          name,
+          'sh',
+          '-c',
+          'df -Pk /var/lib/postgresql/data; ls /var/lib/postgresql/data/pg_wal 2>/dev/null',
+        ]);
+        const [, df, ...names] = lines(read.stdout);
+        const used = Number(df?.split(/\s+/)[2]);
         if (Number.isFinite(used)) tmpfsKib = Math.max(tmpfsKib, used);
+        walFiles = Math.max(walFiles, names.filter((file) => /^[0-9A-F]{24}$/.test(file)).length);
       },
     );
-    return { ...run, tmpfsMib: Math.round(tmpfsKib / 1024) };
+    return { ...run, tmpfsMib: Math.round(tmpfsKib / 1024), walFiles };
   };
   const recoverPitr = (target: string, acceptCut?: string) =>
     measured(
@@ -8943,17 +8958,21 @@ async function forkInBaseProof(checks: Checks, env: Record<string, string>, age:
 
 /**
  * VPS-159, on the rehearsal forkInBaseProof leaves whole: a drill over more WAL than its tmpfs
- * holds. The replay keeps each WAL file it restores from the bucket in pg_wal until a restartpoint
- * removes it, and makes one only at a checkpoint the source wrote: on the default max_wal_size of
- * 1GB the first drill on production filled its 1g tmpfs at the 61st WAL file past its base's
- * first. After a night, db writes 85 WAL files of 1,000 rows and a switch each, a checkpoint after
- * every fifth, as production checkpoints every 5 minutes at a WAL file a minute; then a point
- * after the last of them, and a row past it in one file more. The rows, a few pages a file, give
- * each restartpoint pages to write, which it paces over the WAL it replays, as on production: with
- * a row a file a restartpoint has next to nothing to write and ends early, and the rehearsal's
- * drill passed even on 1GB. Once the bucket holds every file, pitr-test to the point replays them
- * all from the night, more WAL than its tmpfs holds: the rows before the point are there, and the
- * tmpfs, read as it runs, stays under half full.
+ * holds, of WAL dense with rows. The replay keeps each WAL file it restores from the bucket in
+ * pg_wal until a restartpoint removes it, and makes one only at a checkpoint the source wrote: on
+ * the default max_wal_size of 1GB it asked for one after about 33 WAL files and paced it over about
+ * as many again, and filled its 1g tmpfs here at the 61st WAL file past its base's first.
+ * Production's drills stopped there for another reason, the read-ahead over quiet WAL
+ * (quietDrillProof, VPS-161). After a night, db writes 85 WAL files of 1,000 rows and a switch
+ * each, a checkpoint after every fifth, as production checkpoints every 5 minutes at a WAL file a
+ * minute; then a point after the last of them, and a row past it in one file more. The rows, a few
+ * pages a file, give each restartpoint pages to write, which it paces over the WAL it replays:
+ * with a row a file a restartpoint has next to nothing to write and ends early, and the drill
+ * passed even on 1GB, pg_wal at most 46 WAL files, about 40 of them the read-ahead's at a block
+ * reference a file. Once the bucket holds every file, pitr-test to the point replays them all from
+ * the night, more WAL than its tmpfs holds: the rows before the point are there, the replay's log
+ * names restartpoints that removed WAL files, and the tmpfs, read as it runs, stays under half
+ * full.
  */
 async function longDrillProof(checks: Checks, env: Record<string, string>, age: string[]) {
   const { drill } = pitrRuns(age);
@@ -9030,15 +9049,18 @@ async function longDrillProof(checks: Checks, env: Record<string, string>, age: 
   );
   const restored = Number(replay?.[2] ?? 0);
   const segment = Number(base?.[2] ?? 0);
+  const log = replayLog(run.stdout);
   const there = pitrCounts(run.stdout).find((line) =>
     line.startsWith('table public.rehearsal_pitr_long '),
   );
   checks.expect(
-    `pitr-test to T (${point}) over the long drill's WAL: exit ${run.status} in ${usage(run, 'pitr-test')}, its tmpfs at most ${run.tmpfsMib} MiB of ${size[1]}${size[2]}; from the night ${night}, its base ${base?.[1] ?? '?'} MiB, then ${restored} WAL files of ${segment} MiB read from the bucket (${restored * segment} MiB) in a replay of ${replay?.[1] ?? '?'} s; ${there ?? 'no rows'}, the rows before T; "${tail(run.stdout, 1)}"`,
+    `pitr-test to T (${point}) over the long drill's WAL: exit ${run.status} in ${usage(run, 'pitr-test')}, its tmpfs at most ${run.tmpfsMib} MiB of ${size[1]}${size[2]} and its pg_wal ${run.walFiles} WAL files; from the night ${night}, its base ${base?.[1] ?? '?'} MiB, then ${restored} WAL files of ${segment} MiB read from the bucket (${restored * segment} MiB) in a replay of ${replay?.[1] ?? '?'} s, ${log.said}; ${there ?? 'no rows'}, the rows before T; "${tail(run.stdout, 1)}"`,
     run.status === 0 &&
       run.stdout.includes(`pitr: to ${point}, from the night of ${night}: `) &&
       restored > count &&
       restored * segment > tmpfsMib &&
+      log.restartpoints > 0 &&
+      log.removed > 0 &&
       there === `table public.rehearsal_pitr_long ${count * rows}` &&
       run.tmpfsMib > 0 &&
       run.tmpfsMib < tmpfsMib / 2 &&
@@ -9048,6 +9070,151 @@ async function longDrillProof(checks: Checks, env: Record<string, string>, age: 
     `${tail(run.stdout, 30)}\n${run.stderr}`,
   );
   dbSql('drop table public.rehearsal_pitr_long;');
+}
+
+/**
+ * What a drill's summary of the replay's own log says (pitr.sh, VPS-161): the WAL files restored
+ * from the bucket, the restartpoints done and begun, and the WAL files the ones done removed, -1
+ * each without the line; and the words for a check line.
+ */
+const replayLog = (stdout: string) => {
+  const line =
+    /^pitr: the replay's own log: (\d+) WAL files restored from the bucket, (\d+) restartpoints done of (\d+) begun, which removed (\d+) WAL files$/m.exec(
+      stdout,
+    );
+  const [restored, restartpoints, begun, removed] = [1, 2, 3, 4].map((n) =>
+    Number(line?.[n] ?? -1),
+  );
+  return {
+    restored,
+    restartpoints,
+    begun,
+    removed,
+    said: line
+      ? `its log ${restartpoints} restartpoints done of ${begun} begun, which removed ${removed} WAL files`
+      : "no summary of the replay's log",
+  };
+};
+
+/**
+ * VPS-161, after longDrillProof: a drill over quiet WAL, as production writes it between the app's
+ * runs, a WAL file a minute that holds no block reference. Postgres's read-ahead in recovery
+ * (recovery_prefetch, on by default) counts only block references against how far ahead it reads,
+ * and in its nonblocking mode still restores each archive file it reaches, which Postgres keeps in
+ * pg_wal: over such WAL it read file after file ahead of the replay, which never reached a
+ * checkpoint to make a restartpoint at, and the second drill on production, on max_wal_size=256MB,
+ * filled its 1g tmpfs at the 61st WAL file past its base's first, as the first had. After a night,
+ * with web and the scheduler stopped, db writes 85 WAL files of a logical message and a switch
+ * each, no page touched, a checkpoint after every fifth; then a point after the last of them, and a
+ * row past it in one file more. Once the bucket holds every file, pitr-test to the point replays
+ * them all from the night, more WAL than its tmpfs holds, reading one record ahead
+ * (recovery_prefetch=off): the table is there and empty, as it was at the point, the replay's log
+ * names restartpoints that removed WAL files, and the tmpfs and pg_wal, read as it runs, stay under
+ * half of it.
+ */
+async function quietDrillProof(checks: Checks, env: Record<string, string>, age: string[]) {
+  const { drill } = pitrRuns(age);
+  const cluster = clusterId();
+  // The WAL files the drill writes.
+  const count = 85;
+  const mounts = serviceKey(composeServices(read('compose.yml')).get('pitr-test') ?? [], 'tmpfs');
+  const size = /\/var\/lib\/postgresql\/data:size=(\d+)([mg]),/.exec((mounts ?? []).join('\n'));
+  if (!size) fail("compose.yml's pitr-test has no tmpfs at /var/lib/postgresql/data");
+  const tmpfsMib = Number(size[1]) * (size[2] === 'g' ? 1024 : 1);
+  standInArchive(env);
+  dbSql(
+    'drop table if exists public.rehearsal_pitr_quiet;\ncreate table public.rehearsal_pitr_quiet (n int);',
+  );
+  // The night sorts after every other, as a night's id begins with its minute: the drill takes the
+  // newest whose base ended before the point.
+  const seals = inBackup(
+    `rclone lsf --files-only --include 'seal-*.txt' "backups:$BACKUP_BUCKET/daily/"`,
+  );
+  const newest = lines(seals.stdout).sort().at(-1)?.slice(5, 21);
+  while (stampOf(daemonNow()) === newest) await sleep(1000);
+  const nightRun = await measured(`${PROJECT}-backup-${process.pid}`, [
+    '--no-deps',
+    '-T',
+    'backup',
+    '/usr/local/bin/backup.sh',
+  ]);
+  const night = nightSaid(nightRun.stdout).night;
+  if (nightRun.status !== 0 || !NIGHT_ID.test(night))
+    fail(`The quiet drill's night failed:\n${tail(`${nightRun.stdout}${nightRun.stderr}`)}`);
+
+  // Each WAL file's message, its name, and the switch, with nothing else writing; then T, a second
+  // past db's clock with a pause on each side, and the row past it in a file of its own.
+  compose(['stop', 'web', 'scheduler']);
+  let said: string[];
+  try {
+    said = dbSql(
+      [
+        ...Array.from({ length: count }, (_, n) => [
+          "select pg_logical_emit_message(false, 'menumesh-rehearsal', 'quiet') is not null;",
+          "select 'F ' || pg_walfile_name(pg_current_wal_lsn());",
+          'select pg_switch_wal() is not null;',
+          ...(n % 5 === 4 ? ['checkpoint;'] : []),
+        ]).flat(),
+        'select pg_sleep(1.2);',
+        `select 'T ' || to_char((date_trunc('second', clock_timestamp()) + interval '1 second') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');`,
+        'select pg_sleep(1.5);',
+        'insert into public.rehearsal_pitr_quiet values (0);',
+        "select 'P ' || pg_walfile_name(pg_current_wal_lsn());",
+        'select pg_switch_wal() is not null;',
+      ].join('\n'),
+    );
+  } finally {
+    compose(['up', '-d', '--no-deps', 'web', 'scheduler']);
+  }
+  const of = (label: string) =>
+    said.filter((line) => line.startsWith(`${label} `)).map((line) => line.slice(label.length + 1));
+  const files = of('F');
+  const [point = ''] = of('T');
+  const [past = ''] = of('P');
+  const shipped = await walShipped(cluster, [...files, past], 300);
+  checks.expect(
+    `the quiet drill (VPS-161), after the night ${night}: ${files.length} WAL files of a logical message and a switch each, no page touched, ${files[0] ?? '?'} to ${files.at(-1) ?? '?'}, a checkpoint after every fifth, web and the scheduler stopped; T ${point || '?'} after them, and a row past it in ${past || '?'}; ${shipped.took} s later the bucket holds ${shipped.found.filter((name) => name !== undefined).length} of those ${files.length + 1}`,
+    files.length === count &&
+      past !== '' &&
+      new Set([...files, past]).size === count + 1 &&
+      point !== '' &&
+      shipped.found.every((name) => name !== undefined),
+    said.slice(-8).join('\n'),
+  );
+
+  const run = await drill(point);
+  const base =
+    /^pitr: the base backup of \S+ unpacked: (\d+) MiB in \S+, WAL segments of (\d+) MiB$/m.exec(
+      run.stdout,
+    );
+  const replay = /^pitr: the replay ended in (\d+) s, (\d+) WAL files read from the bucket, /m.exec(
+    run.stdout,
+  );
+  const restored = Number(replay?.[2] ?? 0);
+  const segment = Number(base?.[2] ?? 0);
+  const log = replayLog(run.stdout);
+  const there = pitrCounts(run.stdout).find((line) =>
+    line.startsWith('table public.rehearsal_pitr_quiet '),
+  );
+  checks.expect(
+    `pitr-test to T (${point}) over the quiet drill's WAL, one record read ahead: exit ${run.status} in ${usage(run, 'pitr-test')}, its tmpfs at most ${run.tmpfsMib} MiB of ${size[1]}${size[2]} and its pg_wal ${run.walFiles} WAL files; from the night ${night}, its base ${base?.[1] ?? '?'} MiB, then ${restored} WAL files of ${segment} MiB read from the bucket (${restored * segment} MiB) in a replay of ${replay?.[1] ?? '?'} s, ${log.said}; ${there ?? 'no table'}, the table empty at T; "${tail(run.stdout, 1)}"`,
+    run.status === 0 &&
+      run.stdout.includes(`pitr: to ${point}, from the night of ${night}: `) &&
+      restored > count &&
+      restored * segment > tmpfsMib &&
+      log.restartpoints > 0 &&
+      log.removed > 0 &&
+      there === 'table public.rehearsal_pitr_quiet 0' &&
+      run.tmpfsMib > 0 &&
+      run.tmpfsMib < tmpfsMib / 2 &&
+      run.walFiles > 0 &&
+      run.walFiles * segment < tmpfsMib / 2 &&
+      run.stdout.includes(
+        `pitr test passed: the night of ${night} and the WAL after it, replayed to ${point}`,
+      ),
+    `${tail(run.stdout, 30)}\n${run.stderr}`,
+  );
+  dbSql('drop table public.rehearsal_pitr_quiet;');
 }
 
 // --- vps:down (J.4 step 13) ---
