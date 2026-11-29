@@ -12,7 +12,7 @@
 # Postgres expects when the archive lacks one: the end of the WAL, or a timeline that doesn't exist.
 # A file it has but can't decrypt or decompress stops the replay instead (exit 126, which Postgres
 # takes as fatal), so a broken file never passes for the end of the WAL. Nothing printed holds a
-# value: the one line of a failure goes to Postgres's log, which pitr.sh reads.
+# value: the lines of a failure go to Postgres's log, which pitr.sh reads.
 set -eu -o pipefail
 
 folder=${1-}
@@ -27,6 +27,19 @@ if age --decrypt --identity "$key" <"$folder/$name.zst.age" | zstd -dcq >"$parti
   mv -f "$partial" "$destination"; then
   exit 0
 fi
+# Which of the two it was (VPS-161): the file decrypted and decompressed once more into a pipe
+# alone, which writes nothing and keeps none of it, tells a whole file, whose write failed, from one
+# that is broken or not of this key. Beside it, the WAL files in the destination's folder (pg_wal)
+# and the room left there once the partial file is gone: the room this file had.
 rm -f "$partial"
 echo "wal-fetch: $name could not be decrypted and decompressed, so the replay stops before it" >&2
+place=$(dirname "$destination")
+# shellcheck disable=SC2010 # the names Postgres gives the files in pg_wal: no line break among them
+held=$(ls "$place" 2>/dev/null | grep -cE '^[0-9A-F]{24}$' || true)
+free=$(df -Pk "$place" 2>/dev/null | awk 'NR == 2 { print $4 }' || true)
+if age --decrypt --identity "$key" <"$folder/$name.zst.age" 2>/dev/null | zstd -tq 2>/dev/null; then
+  echo "wal-fetch: $name decrypts and decompresses whole into a pipe, so writing it to $destination failed: $held WAL files in $place, ${free:-?} KiB free there" >&2
+else
+  echo "wal-fetch: $name does not decrypt and decompress whole even into a pipe, so the file or the key is at fault: $held WAL files in $place, ${free:-?} KiB free there" >&2
+fi
 exit 126

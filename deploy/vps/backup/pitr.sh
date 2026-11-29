@@ -702,12 +702,18 @@ echo "pitr: the base backup of $night unpacked: $(($(gosu postgres du -sk "$data
 # (archive_mode on, nothing to archive it with), so db's basic_archive sends the new timeline's
 # history file and segments to the spool once it starts. While the replay runs, each WAL file
 # restored from the bucket stays in pg_wal until a restartpoint removes it, and a restartpoint is
-# made only at a checkpoint the source wrote. On the default max_wal_size of 1GB the replay asks
-# for one only after about 33 WAL files and paces it over up to as many again, so pg_wal can grow
-# to about the drill's whole tmpfs (VPS-159). At 256MB, restore-db's value too, it asks after about
-# 8 and makes it at the latest checkpoint the source wrote, so pg_wal holds near 256 MiB plus the
+# made only at a checkpoint the source wrote that the replay has applied. Postgres's read-ahead
+# (recovery_prefetch, on by default) restores WAL files before the replay reaches them, and counts
+# only block references against how far ahead it reads: over WAL with few of them, as production
+# writes between the app's runs, it held dozens of restored files in pg_wal before the replay came
+# to the next checkpoint, and the first two drills on production filled the 1g tmpfs at the 61st
+# WAL file past the base's first, on 256MB as on 1GB (VPS-161). Off, the replay reads one record
+# ahead of the one it applies. max_wal_size=256MB, restore-db's value too, still bounds what the
+# restartpoints keep of WAL dense with rows (VPS-159): the replay asks for one after about 8 WAL
+# files and makes it at the latest checkpoint it applied, so pg_wal holds near 256 MiB plus the
 # source's checkpoint distance however many files it reads, in a drill and a recovery alike: a
 # restartpoint never comes more often than the source's checkpoints, so sparser ones keep more.
+# log_checkpoints puts each restartpoint in the replay's log, which the lines after it sum up.
 : >"$work/postgresql.conf"
 printf 'local all all trust\n' >"$work/pg_hba.conf"
 : >"$work/pg_ident.conf"
@@ -737,8 +743,9 @@ set -- \
   -c log_line_prefix= \
   -c log_timezone=UTC \
   -c timezone=UTC \
-  -c log_checkpoints=off \
+  -c log_checkpoints=on \
   -c max_wal_size=256MB \
+  -c recovery_prefetch=off \
   -c wal_recycle=off \
   -c "restore_command=/usr/local/bin/wal-fetch.sh $wal $key %f %p" \
   -c recovery_end_command= \
@@ -790,9 +797,28 @@ replay_lines() {
   grep -E '^LOG:  (starting point-in-time recovery|starting archive recovery|recovery stopping|redo done at|last completed transaction|selected new timeline ID|archive recovery complete)' \
     "$work/replay.log" | sed 's/^LOG:  /pitr: | /' || true
 }
+# What the replay's own log says of its WAL once it ended, pass or fail (VPS-161), in Postgres 17's
+# words with no line prefix: the WAL files restored from the bucket, each once, and the
+# restartpoints done and begun, which log_checkpoints names, with the WAL files the ones done
+# removed from pg_wal: none begun means none could be, as no checkpoint had been applied, and one
+# begun but not done was still being paced. A replay that did not end also has its data folder
+# shown as it left it: how much of the tmpfs is used, and how many WAL files pg_wal holds.
+replay_summary() {
+  restores=$(sed -n 's/^LOG:  restored log file "\([0-9A-F]\{24\}\)" from archive$/\1/p' "$work/replay.log" | sort -u | grep -c . || true)
+  begun=$(grep -c '^LOG:  restartpoint starting:' "$work/replay.log" || true)
+  restartpoints=$(grep -c '^LOG:  restartpoint complete: ' "$work/replay.log" || true)
+  removed=$(sed -n 's/^LOG:  restartpoint complete: wrote [0-9]* buffers ([0-9.]*%); [0-9]* WAL file(s) added, \([0-9]*\) removed, [0-9]* recycled; .*$/\1/p' \
+    "$work/replay.log" | awk '{ n += $1 } END { print n + 0 }')
+  echo "pitr: the replay's own log: $restores WAL files restored from the bucket, $restartpoints restartpoints done of $begun begun, which removed $removed WAL files"
+}
 if [ -z "$ready" ]; then
   replay_lines
   grep -E '^((FATAL|PANIC|ERROR):  |wal-fetch: )' "$work/replay.log" | sed -n '1,5s/^/pitr: | /p' || true
+  replay_summary
+  data_use=$(df -Pk "$data" | awk 'NR == 2 { printf "%d MiB used of %d MiB", $3 / 1024, $2 / 1024 }') ||
+    data_use='its use unread'
+  in_pg_wal=$(gosu postgres ls "$data/pg_wal" 2>/dev/null | grep -cE '^[0-9A-F]{24}$' || true)
+  echo "pitr: the data folder as the replay stopped, $(($(date -u +%s) - replayed)) s after it began: $data_use, $in_pg_wal WAL files in pg_wal"
   [ -n "$(alive && echo yes)" ] || postmaster=
   if grep -q 'recovery ended before configured recovery target was reached' "$work/replay.log"; then
     # Why the WAL it was given ended there: a cut, the end of the bucket's WAL, or the first WAL
@@ -824,6 +850,7 @@ last_at=
 [ -z "$last_commit" ] || last_at="$(echo "$last_commit" | tr ' ' T)Z"
 timeline=$(sed -n 's/^LOG:  selected new timeline ID: \([0-9]\{1,10\}\)$/\1/p' "$work/replay.log" | tail -n 1)
 echo "pitr: the replay ended in $(($(date -u +%s) - replayed)) s, $(printf '%s' "$from_archive" | grep -c . || true) WAL files read from the bucket, the cluster promoted to timeline ${timeline:-?}: $(($(gosu postgres du -sk "$data" | cut -f 1) / 1024)) MiB in $data"
+replay_summary
 # To latest, the replay ends where the WAL it was given ends: the last WAL file it took from the
 # bucket is the chain's last from there, or it stopped short of WAL that the chain holds.
 if [ "$target" = latest ]; then
