@@ -2572,6 +2572,90 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
       specs. The tests check Devanagari and `lang`, not exact sentences, so copy edits don't
       break them.
 
+### The legal texts (2026-11-30)
+
+- **W-21 · The owner's policies and contact details:** the four policies hold the owner's texts,
+  fitted to what the app does: the Privacy Policy and the Terms of Service from the owner's docx
+  files, with their numbering, and the refund and shipping pages drawn from the Terms. The
+  placeholder banner (W-2) and the contact page's placeholder note are gone. The owner's
+  decisions (2026-11-30):
+  1. **Effective date:** the launch day, 2 December 2026, on all four policies.
+  2. **Analytics:** the app has no analytics setting, so the privacy page drops the docx's "[or by
+     using the analytics setting in their account]". It says what runs: the website's PostHog
+     without cookies or storage, off under Do Not Track or Global Privacy Control (W-13), and the
+     panels' PostHog whenever they are used, `/super` included (P10-4). Nobody is asked, so its
+     legal basis is the specified purpose (DPDP Act Section 7(a)), not the docx's consent (the owner
+     confirmed it on 2026-11-30): staff, owners and platform admins object by writing to support or
+     the Grievance Officer.
+  3. **The diner notice:** the privacy page keeps the docx's short notice (2.2, 2.3), and 2.1
+     says every menu ends with a summary of it. That is true only while the menu's line is live,
+     so the line and 2.1 ship in the same release, and change together.
+     - **Shipped, with the look the owner OK'd:** one small grey line at the foot of the menu
+       (`menu-view.tsx`), directly above the Terms and Privacy links, in the diner's language. Its
+       words, `legal.notice` in both dictionaries of `src/features/ordering/strings.ts`, sum up
+       Privacy 2.2 and 2.3. `LegalLinks` is untouched, so the login pages are unchanged. Privacy 2.1
+       is reworded to match: a short summary in the Diner's chosen language, above a link to the
+       full Policy. `legal.spec.ts` checks the line in English and Hindi. On 2026-11-30 the owner
+       asked that it not say "sign-up", since restaurants do sign up, so it starts "No account
+       needed to order"; and 2.4 now says every menu sums up the notice and links to it.
+  4. **Records after closing:** bills, payments and orders, with the menu, the tables and the
+     activity log without staff names, are kept for 8 years from the closing, then deleted. Bills
+     stay as issued, so each keeps the restaurant's phone and the waiter's name (SA-97); the
+     policies say so, as the owner chose on 2026-11-30. Nothing deletes them today (SA-98): **the
+     deletion after 8 years is to be built before 2034.**
+  5. **Setup fee:** as the app has it. Self-serve signups pay none (W-10). The team charges it by
+     payment link or records it by hand (§14.5), at the amount in `/super` → Platform settings
+     (§14.1). The Terms quote no amount: "shown on our pricing page or stated in the payment link
+     or Order Form". §14.1 no longer says it can come with the first payment as a Razorpay add-on:
+     nothing in the app does that.
+  6. **Regions and retention:** PostHog and Sentry in the EU (Frankfurt); Resend sends from Tokyo,
+     as the owner read in Resend → Domains on 2026-11-30 (the SPF record's sending addresses had
+     pointed to the USA); the privacy page also says Resend is a US company. Product analytics up to
+     12 months, error reports up to 90 days. The owner confirmed the same day that PostHog discards
+     client IPs and Sentry stores no IP addresses.
+  7. **GST invoices:** MenuMesh issues a GST tax invoice for every payment and emails it to the
+     restaurant's email after the payment. This supersedes §14.7's "custom GST invoice PDF ... out
+     of scope" and SA-93's "MenuMesh issues none of its own". The invoice feature is its own PR,
+     and §14.7 changes with it. It must be live before the first payment of any kind: a setup
+     fee by payment link or recorded by hand, as well as a trial's first charge. The refund
+     page's credit note waits on it too. Prices and the setup fee stay before GST; each payment
+     adds 18% (W-11).
+  8. **Where the data is kept:** the FAQ's answer, in English and Hindi, and the privacy page say
+     that the app and its database run in Mumbai and that the encrypted backups are kept with
+     Cloudflare (R2) in its Asia-Pacific region, which can be outside India (VPS-156). The
+     privacy page gives the journal's 180 to 187 days (VPS-24).
+  9. **Contact:** support@menumesh.in for support and billing; tanishqjain010@menumesh.in for
+     legal notices and the Grievance Officer; +91 92441 17127 for phone and WhatsApp, every day
+     from 10 am to 10 pm IST. They fill `contact.ways` in both dictionaries, the policies and the
+     Organization's structured data (W-12). The Grievance Officer keeps the docx's hours, Monday
+     to Saturday, 10:00 to 18:00 IST.
+  10. **QR codes:** the restaurant buys its own QR stands; MenuMesh provides printed QR codes,
+      handed over during onboarding, with the setup fee. The shipping page and Terms 6.3 say so,
+      and §14.1 no longer says the fee covers standees. The `/super` standee tracker (SA-84,
+      SA-85) is unchanged.
+  11. **Refunds:** the refund page is drawn from Terms 6.2 and 7.4 to 7.6.
+  12. **Trials:** 14 days free on the Growth plan, as the website says; nothing is charged during
+      the trial.
+
+  The company: JAINAV INFOTECH PRIVATE LIMITED, 8A Brejeshwary Annex, Near Bangali Square,
+  Indore, Madhya Pradesh 452016; CIN U62099MP2026PTC087972; GSTIN 23AAHCJ6800H1ZS. The `lang`
+  cookie lasts 1 year.
+
+  Where the app differs from the docx, the text follows the app: the providers after the move
+  (Hostinger in Mumbai and Cloudflare; Supabase and Vercel no longer named); backups (daily
+  copies 30 days, monthly 366, WAL 15); the sign-in system's IP records and log lines; the payer's
+  card and UPI details in Razorpay's notices (Privacy 3.7, Terms 6.5); the table instead of the
+  device ID, which the ordering page doesn't show (Privacy 9.2); self-serve signup (Terms 2.1,
+  3.5, 5.2); the cancel window the restaurant sets (4.4); support sessions the owner allows
+  (5.6); the plan chosen at payment setup (6.9); the 7-day grace only after a failed autopay
+  charge, up to 2 days otherwise (7.1); the branding as plain text on bills (10.4); the owner's
+  own data download (15.5); the zero-retention header sent to Command Code alone; the Hindi
+  names the menu reader writes for every dish and category (HN-5, Privacy 6.2, Terms 11.2); and
+  the language and theme cookies on the ordering pages (Privacy 5.1, Terms 4.9).
+  The policies name MenuMesh and menumesh.in in their text, so a rename changes them too.
+  `legal.spec.ts` checks the effective date and that no placeholder is left on the four
+  policies, and the contact details in both languages.
+
 ## Brand refresh (after launch, from 2026-10-03)
 
 The owner finalized the logo: a white "M" in an orange hexagon (`#FF6606`), with a wordmark
