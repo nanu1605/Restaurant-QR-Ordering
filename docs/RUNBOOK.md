@@ -608,7 +608,7 @@ and restore (VPS).
 
 From the move, both web apps and production's Supabase run on one shared server, a Hostinger KVM 4
 in Mumbai, as the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and
-Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-161 for the kit). The server team's
+Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-163 for the kit). The server team's
 host scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays
@@ -769,9 +769,11 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
    step 2), which refuses a file that holds the age key. The private half, `BACKUP_SIGNING_KEY`,
    goes into `.env` and the password manager like the other generated values, and is read by the
    `backup` service alone; it is never printed. `web-staging.env` then takes Vercel staging's own
-   `STAFF_EMAIL_DOMAIN` and `CUSTOMER_COOKIE_SECRET`, and each env file the secrets of its Razorpay
-   and Resend webhooks as Vercel has them (The server rehearsal and the cut-over, part 3);
-   production's generated `CUSTOMER_COOKIE_SECRET` suits its fresh start.
+   `STAFF_EMAIL_DOMAIN`, and each env file the secrets of its Razorpay and Resend webhooks as Vercel
+   has them where they can be read. Staging's `CUSTOMER_COOKIE_SECRET` stays the file's own, as
+   Vercel never shows a value it marks sensitive again: what Vercel's signed or keyed ends at the
+   staging night's switch (The server rehearsal and the cut-over, part 3, step 3). Production's
+   generated `CUSTOMER_COOKIE_SECRET` suits its fresh start.
 7. **The deploy key** for CI, whose public half goes to the admin and private half to GitHub
    (`VPS_SSH_KEY`), made on the owner's own machine (Git Bash on Windows, or a terminal on macOS or
    Linux): `ssh-keygen -t ed25519 -f gha-menumesh-staging -N '' -C gha-menumesh-staging`. On
@@ -857,9 +859,24 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
    the file is missing. It goes in before step 11's `edge.env` lines: from those until Caddy is
    recreated, `app-apply` refuses it (step 11). Until the settings archive's timer is enabled
    (step 13), the same run also warns `timers: not enabled: app-config-archive@menumesh.timer`,
-   which wants nothing then.
+   which wants nothing then. Until the env files and the compose file are in (steps 14 and 15),
+   it warns
+   `images: could not list the images of menumesh's compose file, so no unused image was removed`
+   too: that day's cleanup then removes the dangling images alone, and no unused tagged image of
+   any app (521411e:docker/host/hostwatch:1218-1245, the dangling ones at 1239). That wants nothing
+   either, and steps 14 and 15 end it.
 10. The deploy user with `gha-menumesh-staging.pub`, and the Access service token
-    `github-deploy-menumesh` for the tunnel. Step 17's **VPS ping** proves both.
+    `github-deploy-menumesh` for the tunnel. Step 17's **VPS ping** proves both. The deploy user is
+    the server team's `install.sh` run again from `/root/kit` with `--harden` once the conf is in,
+    and with `gha-menumesh-staging.pub` in the kit's `keys/`: their kit refresh
+    (521411e:docs/runbooks/server.md:918-951, its lines at 944-947). It makes `deploy-menumesh`, the
+    conf's `CI_USER`, and installs that key with its forced command, `app-deploy staging` alone
+    (521411e:docker/host/install.sh:251-276, 380-389, 411-434). Each later refresh of their kit
+    keeps that file in `keys/`. `install.sh` rewrites a deploy user's keys from the kit whenever the
+    kit holds a key of that user, a `gha-<app>-<env>.pub` of its app, so a MenuMesh key left out is
+    revoked once another `gha-menumesh-*.pub` is in `keys/`. With none, the installed keys stay as
+    they are, and `install.sh` warns `the kit has no keys for deploy-menumesh: …`
+    (521411e:docker/host/install.sh:411-434; 521411e:docs/runbooks/server.md:921-924).
 11. The edge: the Origin CA certificate for `menumesh.in` and `*.menumesh.in` from a CSR made on the
     server, then the server team's `snippets.caddy` with `tls_menumesh` in it, and authenticated
     origin pulls on, **before any MenuMesh container runs**: the CSR and the order are `edge.md`
@@ -1159,12 +1176,40 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     `PRODUCTION_SUPABASE_PUBLISHABLE_KEY` (the server's own) are set before the first **VPS
     release**, which builds them in. `VPS_DEPLOY_STAGING` waits for the staging night (The server
     rehearsal and the cut-over, part 3): it moves staging's deploys off Vercel.
-18. The backup image: Actions → **VPS backup image** → Run workflow on `main`, then, with a GitHub
-    token that can read packages typed at the prompt:
+18. The backup image: Actions → **VPS backup image** → Run workflow on `main`, only when no run
+    started by itself: while `VPS_IMAGES` is `true`, a merge to `main` that changes
+    `deploy/vps/backup/` starts one (.github/workflows/vps-backup-image.yml:9-13, 26), and a second
+    run builds the same image again, for billed minutes. The reference to deploy is on the run's
+    Summary, under **Backup image**: the one line in its box, `backup-<sha>@sha256:<digest>`. The
+    Summary's own line to install it, `sudo app-deploy menumesh backup <reference>`, gives no token:
+    run with the reference, it fails at the pull of an image not yet on the server and writes a
+    `FAILED` line in `deploys.log` (521411e:docker/host/app-deploy:89-94, 218-226, 256-263). The
+    line to run is this one, with a new GitHub token: a classic token (Settings → Developer
+    settings → Personal access tokens → Tokens (classic)) with `read:packages` alone and a short
+    expiry, 7 days at most, deleted on GitHub once the deploy is done, and after a failed one too.
+    The three lines go one at a time, each once the one before has ended:
 
     ```sh
-    read -rs PAT && printf '%s\n' "$PAT" | sudo app-deploy menumesh backup backup-<sha>@sha256:<digest>
+    sudo -v
+    read -rsp 'Paste the token, then Enter: ' PAT && echo && printf '%s\n' "$PAT" | sudo app-deploy menumesh backup backup-<sha>@sha256:<digest>
+    unset PAT
     ```
+
+    `sudo -v` asks for the password first, so that no sudo prompt meets the token, as the server
+    team's own deploys by hand begin (521411e:docs/runbooks/server.md:852-861). The second line
+    shows `Paste the token, then Enter: ` and waits: the token is pasted there and only there,
+    then Enter, and nothing of it shows. Without the prompt, a line break copied with the line or
+    an Enter too many looks just like the wait: `app-deploy` then runs with an empty token, and the
+    token pasted after it lands at bash's own prompt. `unset PAT` runs however the deploy ended. A
+    deploy that went through prints `deploying … to backup (menumesh backup)`,
+    `switching backup to …` and `backup is running backup-<sha>`, and its checks follow (Deploys on
+    the VPS, After a backup image deploy). A refused login prints
+    `app-deploy: ghcr.io refused the token` before any `deploying` line, with Docker's
+    `Get "https://ghcr.io/v2/": denied: denied` in the deploy's journal and a `FAILED` line in
+    `deploys.log` (521411e:docker/host/app-deploy:219-222): nothing was pulled or switched, and
+    `backup` runs as before. Then `unset PAT`, that token deleted, and the three lines again with a
+    new one. On 2026-11-29 the first two tries were refused so, the cause never found, and the third
+    went through.
 
     Then, before its first night (20:30 UTC), the backup's Telegram line (step 3), tried once from
     the server with the image's own `notify.sh`, through which a failed night's and the WAL's alerts
@@ -1188,21 +1233,28 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     sudo app-compose menumesh exec -T web node -e "fetch('http://127.0.0.1:3000/api/health').then(async (res) => console.log(res.status, await res.text()))"
     ```
 
-20. Production's scheduler: `sudo app-compose menumesh up -d scheduler`, healthy at its first
-    answered minute call. It runs on a fresh database: no restaurant to remind, no digest until the
-    first admin joins (it goes to joined admins only: The server rehearsal and the cut-over, part
-    4), and the rest cleans up or counts what is there. `scheduler-staging` starts only on the
-    staging night, once Vercel staging's cron jobs are disabled (part 3, step 5): until then those
-    run staging's `daily` and `digest` on the same hosted database at the same minutes, and
-    `web-staging` keeps the image deployed here by hand while each merge moves Vercel staging and
-    that database on. It stays without a container until then: `up -d` creates only the services
-    it names and what they depend on, nothing depends on `scheduler-staging`, and `app-deploy`
-    swaps one service with `--no-deps`. So leave it out of every command that names it until that
-    step (Secrets (VPS), Rotation; The scheduler (VPS), A call by hand and After a change; Backups
-    and restore (VPS), Disaster recovery, step 7), and never run `up -d` without service names.
-    hostwatch checks only the containers there are, so its absence raises nothing.
-21. A first restore test and point-in-time drill once a night has run and the WAL has been
-    shipping for an hour, before the first restaurant (Backups and restore (VPS)).
+20. Production's scheduler: `sudo app-compose menumesh up -d --no-deps scheduler`, as it ran on
+    2026-11-28, healthy at its first answered minute call. `--no-deps` starts it alone:
+    `app-compose` hands `up` and its flags to Compose as they are
+    (521411e:docker/host/app-compose:207-256), and without it Compose would also bring what
+    `scheduler` depends on, `web` and through it the gateway, the Supabase services and `db`
+    (compose.yml:444-445), up to date, recreating any whose settings changed since it was made
+    (Compose's own behaviour, UNVERIFIED here). It runs on a fresh database: no restaurant to
+    remind, no digest until the first admin joins (it goes to joined admins only: The server
+    rehearsal and the cut-over, part 4), and the rest cleans up or counts what is there.
+    `scheduler-staging` starts only on the staging night, once Vercel staging's cron jobs are
+    disabled (part 3, step 5): until then those run staging's `daily` and `digest` on the same
+    hosted database at the same minutes, and `web-staging` keeps the image deployed here by hand
+    while each merge moves Vercel staging and that database on. It stays without a container until
+    then: `up -d` creates only the services it names and what they depend on, nothing depends on
+    `scheduler-staging`, and `app-deploy` swaps one service with `--no-deps`. So leave it out of
+    every command that names it until that step (Secrets (VPS), Rotation; The scheduler (VPS), A
+    call by hand and After a change; Backups and restore (VPS), Disaster recovery, step 7), and
+    never run `up -d` without service names. hostwatch checks only the containers there are, so its
+    absence raises nothing.
+21. A first restore test and point-in-time drill, before the first restaurant (Backups and restore
+    (VPS)), once the first night after production's first deploy (step 19) has run, the first
+    night that holds the app's schema, and the WAL has been shipping for an hour.
 22. At the staging night (The server rehearsal and the cut-over, part 3):
     `sudo app-apply menumesh site ~/incoming/menumesh.caddy` (the redaction file is in since
     step 9), then the origin test of authenticated origin pulls for its four hosts (part 3, step 1);
@@ -1274,7 +1326,8 @@ recreates them; a `restart` keeps the old values.
 - A value in `env/web.env` or `env/web-staging.env`: the provider's step as in Rotating secrets, the
   edited file installed again and its copy in `~/incoming` shredded (First install, step 14), then
   `up -d web` (or `web-staging`). A new `CUSTOMER_COOKIE_SECRET` gives phones new device ids, as on
-  Vercel.
+  Vercel, and ends the signup and Forgot password codes and Team invite links given out before
+  (docs/DECISIONS.md VPS-163).
 - Production's `SUPABASE_SECRET_KEY`: a new key from a fresh `pnpm vps:secrets --out <new folder>`
   (that value only) in `.env`, then `up -d api-gw web` together; the old key stops working at once.
 - Hosted staging's pooler login (`STAGING_DB_*`): a new database password for hosted staging (its
@@ -1347,16 +1400,16 @@ rehearsed yet: rehearse it with `pnpm vps:rehearse` first.
 ### The server rehearsal and the cut-over
 
 The cut-over in six parts, in order (docs/DECISIONS.md VPS-109 to VPS-129, VPS-135 to VPS-137,
-VPS-139, VPS-142, VPS-143, VPS-147, VPS-148, VPS-152 to VPS-154, VPS-156 and VPS-158). Production
-starts fresh on the server: nothing is copied from hosted production, the first platform admin comes
-from a one-time link made on the server, and the settings edited by hand in `/super` are typed again
-(VPS-110). Staging moves on a night of its own before production's. For 14 days after production's
-night, Vercel and the paused hosted project stay the way back (part 5); then the Vercel parts go, in
-a stop of their own (part 6). The contract's order holds: rehearse with the limits and no site file,
-then install the site file, then change DNS last. Each step says what it must show and its way back.
-The server team's steps stay in their runbooks, named where they come: `edge.md` §3 (the Origin CA
-certificate from a CSR, authenticated origin pulls and their origin test), §5 (adding an app) and §6
-(the leak test), `launch.md` and `cloudflare.md`.
+VPS-139, VPS-142, VPS-143, VPS-147, VPS-148, VPS-152 to VPS-154, VPS-156, VPS-158 and VPS-163).
+Production starts fresh on the server: nothing is copied from hosted production, the first platform
+admin comes from a one-time link made on the server, and the settings edited by hand in `/super` are
+typed again (VPS-110). Staging moves on a night of its own before production's. For 14 days after
+production's night, Vercel and the paused hosted project stay the way back (part 5); then the Vercel
+parts go, in a stop of their own (part 6). The contract's order holds: rehearse with the limits and
+no site file, then install the site file, then change DNS last. Each step says what it must show and
+its way back. The server team's steps stay in their runbooks, named where they come: `edge.md` §3
+(the Origin CA certificate from a CSR, authenticated origin pulls and their origin test), §5 (adding
+an app) and §6 (the leak test), `launch.md` and `cloudflare.md`.
 
 #### 1. Before the server (any day, each step reversible)
 
@@ -1446,7 +1499,12 @@ public, and Vercel and hosted Supabase serve as before. Way back, for the whole 
    a commit whose **VPS build** ran on `main`, so that it reuses that run's migrate image; a version
    used here is never used again.
 2. On the server, each with what it must show:
-   - `sudo hostwatch check`: its last line is `hostwatch check: clean`.
+   - `sudo hostwatch check`: its last line is `hostwatch check: clean`. A lone
+     `WARN  throttled: steal N% right now; the flag is set after 2 runs above 10%`, the last line
+     then `hostwatch check: 1 problem(s)`, is the steal of the check's own 2 seconds, the flag not
+     set: only hostwatch's runs every 5 minutes set it, after 2 above 10%, and a set flag shows as
+     `CRIT  throttled: …` (521411e:docker/host/hostwatch:47, 521, 577-600, 1459-1466). It passes
+     when the check, run again a minute later, ends `hostwatch check: clean`.
    - `sudo app-compose menumesh ps --format '{{.Service}} {{.Status}}'`: every long-running service
      `Up … (healthy)` except `scheduler-staging`, which has no container until the staging night
      (First install, step 20).
@@ -1461,10 +1519,12 @@ public, and Vercel and hosted Supabase serve as before. Way back, for the whole 
      on the staging night, part 3, step 9):
 
      ```sh
-     sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=scheduler --since -1d -o cat
+     sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=scheduler --since -1d -o cat --no-pager
      ```
 
-   - The stops of `scheduler` and `backup`, about a second each with exit 143, never a kill:
+   - The stops of `scheduler` and `backup`, about a second each and never a kill (137): exit 143
+     for `scheduler`, and 130 for `backup`, whose stop signal is its Postgres image's `SIGINT`,
+     passed on to crond by `init` (compose.yml:509-510):
 
      ```sh
      time sudo app-compose menumesh stop scheduler
@@ -1506,12 +1566,35 @@ on the VPS, When to deploy), with no merge to `main` while it runs other than st
 
 - A day ahead, the TTL of Vercel's `staging` record set to 1 min (Cloudflare → DNS → the record), so
   that resolvers drop Vercel's answer within a minute of the change.
-- `web-staging.env` holds Vercel staging's own `STAFF_EMAIL_DOMAIN` (`staging.menumesh.in`) and
-  `CUSTOMER_COOKIE_SECRET`, from the password manager, so that the staff logins, codes, invite links
-  and device ids staging's database already holds keep working (a new secret only ends them), and
-  the `RAZORPAY_WEBHOOK_SECRET` and `RESEND_WEBHOOK_SECRET` of the Razorpay and Resend dashboards'
-  staging webhooks (First install, step 6). Where a value differs, the file is installed again,
-  then `up -d web-staging` (Rotation).
+- `web-staging.env` against Vercel staging's settings. `STAFF_EMAIL_DOMAIN`, which isn't secret,
+  must be Vercel staging's own, so that the staff logins staging's database holds keep working. The
+  secrets are compared by their names alone, as Vercel never shows a value it marks sensitive again.
+  The first line must print `STAFF_EMAIL_DOMAIN=staging.menumesh.in`; the second prints each
+  secret's name and how many lines of the file give it a value, never the value:
+
+  ```sh
+  sudo grep '^STAFF_EMAIL_DOMAIN=' /srv/menumesh/env/web-staging.env
+  for n in CUSTOMER_COOKIE_SECRET RAZORPAY_WEBHOOK_SECRET RESEND_WEBHOOK_SECRET; do printf '%s %s\n' "$n" "$(sudo grep -c "^$n=." /srv/menumesh/env/web-staging.env)"; done
+  ```
+
+  Each name Vercel staging has must count `1`: on 2026-11-30 the three counted `1`, `1` and `0`,
+  and Vercel staging has no `RESEND_WEBHOOK_SECRET` either. A `0` for a name it has, or a `2`, is
+  mended before the night: a `2` keeps one line, and a `0` takes a new value, as Vercel's can't be
+  read (step 3 then gives Razorpay's webhook the server's); the file is installed again, then
+  `up -d web-staging` (Rotation). No value can be compared, so the server's values stand
+  (docs/DECISIONS.md VPS-163): from step 3's switch staging takes nothing Vercel's
+  `CUSTOMER_COOKIE_SECRET` signed or keyed (step 3 says what that ends), and at step 3 Razorpay's
+  test-mode webhook for staging takes the server's `RAZORPAY_WEBHOOK_SECRET`. Without a
+  `RESEND_WEBHOOK_SECRET` the app answers Resend's webhook 503
+  (`src/app/api/webhooks/resend/route.ts:21-22`), which step 7's probe accepts: nothing is due
+  until a Resend webhook is set up.
+
+- The address staging's image is built with, the GitHub variable `STAGING_SUPABASE_URL`
+  (Settings → Secrets and variables → Actions → Variables), against Vercel staging's
+  `NEXT_PUBLIC_SUPABASE_URL`: both public, compared by eye. The app names the session's cookie
+  after the address's first label (`src/lib/supabase/cookie-name.ts:9-11`), so with the same
+  address staff and admins stay signed in at step 3's switch, and with another first label they
+  are signed out there, to sign in again (docs/DECISIONS.md VPS-163).
 - **The same day**, with no merge to `main` between it and step 6's, `web-staging` on the commit
   Vercel staging serves, `main`'s newest: a by-hand deploy as in First install, step 19, of the
   staging and migrate references of the **VPS build** run of that commit (so `VPS_IMAGES` is on
@@ -1649,7 +1732,16 @@ Then, in order:
    above, from wherever the test stopped.
 
 3. **The `staging` record**: Vercel's record replaced by an `A` record to the server's IPv4,
-   proxied. Way back: Vercel's written-down value again, DNS only.
+   proxied. Right after, the owner sets the secret of Razorpay's test-mode webhook for staging (the
+   Razorpay dashboard in Test Mode → Webhooks → the staging endpoint) to the server's
+   `RAZORPAY_WEBHOOK_SECRET`, from the password manager, so that its signatures match the server
+   from then on. From the switch staging takes nothing Vercel's `CUSTOMER_COOKIE_SECRET` signed or
+   keyed: phones get new device ids, so they can't cancel dishes ordered before, and a signup or
+   Forgot password code or a Team invite link given out before is refused, to be asked for or sent
+   again. That secret signs no session: staff and admins stay signed in if staging's image has
+   Vercel staging's Supabase address, and sign in again if not (Before it). Way back: Vercel's
+   written-down value again, DNS only, and the webhook's new secret in Vercel staging's
+   `RAZORPAY_WEBHOOK_SECRET`, then a deploy there (Rotating secrets).
 4. **GitHub's variables**: `VPS_IMAGES` `true` (it may be already), `VPS_DEPLOY_STAGING` `true` and
    `DEPLOY_STAGING` `false`. From now on each merge to `main` builds staging and deploys it on the
    server, about 8 to 10 billed minutes, and never on Vercel. Way back: the three as they were.
@@ -1711,7 +1803,8 @@ Then, in order:
 
 Way back, for the whole night: `scheduler-staging` stopped
 (`sudo app-compose menumesh stop scheduler-staging`); the `staging` record to Vercel's value, DNS
-only; the three variables as they were; then Vercel's staging cron jobs on.
+only, and the webhook's new secret in Vercel staging (step 3); the three variables as they were;
+then Vercel's staging cron jobs on.
 
 #### 4. The production night
 
@@ -1741,7 +1834,8 @@ daily runs, inside maintenance (01:00 to 07:00 IST), clear of the blackouts (02:
   and the WAL's (`backup`, from step 18) and `daily`, `digest` and `jobs` (`scheduler`, from
   step 20), each up in healthchecks.io and none paused, each one's alert tried with its test
   notification (step 3); and the uptime monitor on `https://menumesh.in/api/health` (One-time
-  setup per environment, step 6) up: it watches the address, which step 1 moves to the server.
+  setup per environment, step 6) up: it watches the address, which step 1 moves to the server. A
+  lone `WARN  throttled: steal N% right now; …` in the check is read as in part 2, step 2.
 
 Then, in order:
 
@@ -1882,24 +1976,38 @@ its own, with pgTAP 440, 660 and 680 changed with it (VPS-25, VPS-121).
 - **Production**, by the owner:
   1. Actions → **VPS release** → Run workflow: the version (`vX.Y.Z`, never one used before),
      optionally a commit of `main` whose CI passed, and `production` in the confirm box. Its summary
-     prints the line to run.
-  2. On the server, with a GitHub token that can read packages (a classic token with
-     `read:packages`), typed at the prompt and never on the command line:
+     prints the two references, `prod-vX.Y.Z@sha256:<digest>` and `migrate-<sha>@sha256:<digest>`,
+     then a `sudo app-deploy menumesh production …` line that gives no token: run as it is, it fails
+     at the pull of images not yet on the server and writes a `FAILED` line in `deploys.log`
+     (521411e:docker/host/app-deploy:89-94, 218-226, 256-263). The line to run is step 2's.
+  2. On the server, with a new GitHub token as in First install, step 18 (a classic token with
+     `read:packages` alone and a short expiry, 7 days at most, deleted on GitHub once the deploy is
+     done, and after a failed one too), pasted at the prompt and never on the command line. The
+     three commands go one at a time, each once the one before has ended, the deploy's two lines
+     together, and `unset PAT` however the deploy ended:
 
      ```sh
-     read -rs PAT && printf '%s\n' "$PAT" | sudo app-deploy menumesh production \
+     sudo -v
+     read -rsp 'Paste the token, then Enter: ' PAT && echo && printf '%s\n' "$PAT" | sudo app-deploy menumesh production \
        prod-vX.Y.Z@sha256:<digest> migrate-<sha>@sha256:<digest>
+     unset PAT
      ```
 
      It dumps the database first (age-encrypted, in `/srv/menumesh/predeploy/`, the newest three
      kept), runs `migrate` for at most 10 minutes (a failure switches nothing), switches `web` and
      waits up to 120 s for it to turn healthy. If it never does, `app-deploy` goes back to the
-     previous image by itself and alerts. Migrations that ran stay applied either way. Then note,
+     previous image by itself and alerts. A service's first deploy has no previous image (`:none`
+     in `images.env`), so a failed switch stops the service instead, puts `:none` back, alerts
+     `… failed on <image> and is stopped; there was no earlier image` and writes
+     `FAILED, stopped: there was no earlier image` in `deploys.log`
+     (521411e:docker/host/app-deploy:437-452), as at First install, steps 18 and 19. Migrations
+     that ran stay applied either way. Then note,
      off the server, the time the deploy began (UTC), read from its `deploying` line
-     (`sudo journalctl -t app-deploy --utc -o short-iso`) rather than from memory, the time it went
-     live, from its new line in `deploys.log` (`sudo tail -1 /srv/menumesh/deploys.log`), the
-     release and whether it stayed live: that is the owner's own note of the day, which a recovery
-     on a new server goes by (Backups and restore (VPS), Disaster recovery, steps 5 and 7).
+     (`sudo journalctl -t app-deploy --since -1h --utc -o short-iso --no-pager`) rather than from
+     memory, the time it went live, from its new line in `deploys.log`
+     (`sudo tail -1 /srv/menumesh/deploys.log`), the release and whether it stayed live: that is
+     the owner's own note of the day, which a recovery on a new server goes by (Backups and restore
+     (VPS), Disaster recovery, steps 5 and 7).
 
   3. From this machine: `SMOKE_URL=https://menumesh.in EXPECTED_VERSION=<commit> pnpm smoke`.
 
@@ -1911,7 +2019,10 @@ its own, with pgTAP 440, 660 and 680 changed with it (VPS-25, VPS-121).
   undone, which is why they stay backward-compatible for one release (Database migrations).
 - **When to deploy:** no deploys, and no merges to `main` (every merge deploys staging), from 02:55
   to 03:30 or from 08:40 to 08:50 IST: those are the daily run and the digest. Releases also avoid
-  12:00 to 15:30 and 19:00 to 23:30 IST, and maintenance runs 01:00 to 07:00 IST (VPS-24).
+  12:00 to 15:30 and 19:00 to 23:30 IST, and maintenance runs 01:00 to 07:00 IST (VPS-24). A
+  backup image deploy is a deploy, not a release, so the releases' hours don't bind it, but it
+  also keeps out of 01:50 to 03:00 IST (20:20 to 21:30 UTC): the settings archive and the night
+  run then, and recreating `backup` would cut the night short.
 - **`/srv/menumesh/deploys.log`** has one line per deploy (the time, the environment, the service,
   the old and new image, and who), and a failed or rolled-back one says what happened, for example
   that the migrations of a new image stay applied. It goes into the nightly settings archive.
@@ -1920,12 +2031,56 @@ its own, with pgTAP 440, 660 and 680 changed with it (VPS-25, VPS-121).
   under `config/` is installed by the admin, then `sudo app-compose menumesh restart <service>` for
   the services that mount it (the init SQL runs only on an empty volume); an env file is installed
   again, then `up -d` of the services that read it; an edge file goes through `app-apply` again and
-  Caddy reloads; the backup image through `app-deploy menumesh backup`.
-- **The journal:** a service's lines, and the deploys':
+  Caddy reloads; the backup image through `app-deploy menumesh backup` (First install, step 18),
+  then the checks below.
+- **After a backup image deploy**, these, each read-only, with WAL shipping's `failed_count`
+  noted before the deploy (Backups and restore (VPS), WAL shipping):
 
   ```sh
-  sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=web --since -1h -o cat
-  sudo journalctl -t app-deploy --since today
+  sudo journalctl -t app-deploy --since -1h --utc -o short-iso --no-pager
+  sudo tail -1 /srv/menumesh/deploys.log
+  sudo grep -cxF 'BACKUP_IMAGE=ghcr.io/nanu1605/menumesh:backup-<sha>@sha256:<digest>' /srv/menumesh/images.env
+  sudo docker ps --filter label=com.docker.compose.project=menumesh --filter label=com.docker.compose.service=backup --format '{{.Names}} {{.Label "org.opencontainers.image.version"}} {{.Status}}'
+  sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since -15min -o cat --no-pager
+  ```
+
+  - The deploy's journal, in this order: Docker's
+    `WARNING! Your credentials are stored unencrypted in '/run/app-deploy.<random>/config.json'.`,
+    its hint of a credential helper and `Login Succeeded`; `deploying … to backup (menumesh backup)`;
+    the pulled digest, `Removing login credentials for ghcr.io` and `switching backup to …`;
+    Compose's `Container menumesh-backup-1` lines (`Recreate`, `Recreated`, `Starting`,
+    `Started`); `deployed: menumesh backup backup <old> -> <new> by ops`; the removal of older
+    backup images; and `backup is running backup-<sha>`. The warning is expected: the login lives
+    in a Docker config of that run's own, a folder under `/run` removed when it ends
+    (521411e:docker/host/app-deploy:213-216; 521411e:docs/runbooks/server.md:878-880).
+    So is a removal's `Error response from daemon: No such image: ghcr.io/nanu1605/menumesh@sha256:…`:
+    its `docker rmi` of an older image's tag took the whole image, so the second, of that image's
+    digest, finds nothing (521411e:docker/host/app-deploy:384-415). The image replaced, the one a
+    failed switch goes back to, is kept. A line with `refused:`, `failed:`, `rolled back:` or
+    `FAILED` means the deploy did not go through.
+  - `deploys.log`'s last line: `<time> backup backup <old> -> backup-<sha>@sha256:<digest> by ops`,
+    without `FAILED` or `ROLLED BACK`.
+  - `1`: `images.env` names the new image, the one `restore-test` and `pitr-test` run too.
+  - `menumesh-backup-1 backup-<sha> Up … (healthy)`: the container's label is the new image's tag,
+    which CI set and `app-deploy` checked. It is `(healthy)` already: `app-deploy` waits for that
+    before its last line (521411e:docker/host/app-deploy:338-383, 420-433), so `(health: starting)`
+    means it was recreated or restarted since.
+  - Nothing from `backup`: a healthy shipper is silent, and the night runs at 20:30 UTC alone.
+  - When the image brings a fix, the fix's own words counted in the running container's scripts.
+    For VPS-161's, on 2026-11-30,
+    `sudo app-compose menumesh exec backup grep -c -e 'recovery_prefetch=off' -e 'replay_summary' -e 'decrypts and decompresses whole into a pipe' /usr/local/bin/pitr.sh /usr/local/bin/wal-fetch.sh`
+    printed `/usr/local/bin/pitr.sh:4` and `/usr/local/bin/wal-fetch.sh:1`.
+
+  Then, at least 5 minutes after the deploy, WAL shipping's two lines: `last_archived_time` within
+  the last few minutes, `failed_count` as before the deploy, and 0 to 2 in each of the spool and
+  the outbox. `db` hands over a file about every minute, so five minutes of a shipper that ships
+  nothing would show 5 or more.
+
+- **The journal:** a service's lines, and the deploys' of the last day:
+
+  ```sh
+  sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=web --since -1h -o cat --no-pager
+  sudo journalctl -t app-deploy --since -1d --utc -o short-iso --no-pager
   ```
 
 ### The scheduler (VPS)
@@ -2039,13 +2194,13 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   archive is missing or more than 2 hours old when it is checked, right after the manifest and
   before the base (which may take 2 hours), fails, with an alert, after its other parts are up.
   `systemctl list-timers 'app-config-archive@*'`,
-  `sudo journalctl -t app-config-archive --since yesterday` and
+  `sudo journalctl -t app-config-archive --since yesterday --no-pager` and
   `sudo ls -l /srv/menumesh/backup-out` show it, and
   `sudo systemctl start app-config-archive@menumesh.service` makes one now.
 - **Last night's backup:**
 
   ```sh
-  sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since yesterday -o cat
+  sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since yesterday -o cat --no-pager
   sudo app-compose menumesh exec backup sh -c 'rclone lsf --format sp --separator " " --include "*-$1.*" "backups:$BACKUP_BUCKET/daily/"' sh <id>
   ```
 
@@ -2066,7 +2221,7 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   whole night. One now, as the container runs it, with a settings archive made for it first: a
   night whose archive is more than 2 hours old fails and seals none. The archive's start waits
   until the archive is written and prints nothing when it worked
-  (`sudo journalctl -t app-config-archive --since -10min` shows its line,
+  (`sudo journalctl -t app-config-archive --since -10min --no-pager` shows its line,
   `menumesh: archived … into config-<stamp>.tar.age (<bytes> bytes), newest 3 kept`):
 
   ```sh
@@ -2119,12 +2274,48 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
 
 - **The monthly restore test**, on the second weekend of the month, its Saturday (the 8th to the
   14th) or the Sunday after, or on the third if the second is missed, as the server team's drills
-  take the first (the first one before the first restaurant); outside 20:20 to 21:30 UTC, the
-  shared server's backups; never while hostwatch reports the server throttled; and never beside
-  another one-off of the server's, as `app-compose`'s memory rule refuses it beside the server
-  team's restore test (docs/DECISIONS.md VPS-132). First the month's copy: the newest whole night
-  names a copy of this month, its line ending `, the month's copy is <id>`, an id of this month, or
-  `, kept in monthly/ as the month's copy` on the night that made it:
+  take the first (the first one before the first restaurant); outside 20:20 to 21:30 UTC (01:50 to
+  03:00 IST), the shared server's backups, and outside the daily run's and the digest's minutes,
+  02:55 to 03:30 and 08:40 to 08:50 IST, as deploys keep out of them (Deploys on the VPS, When to
+  deploy); never while hostwatch reports the server throttled; and never beside another one-off of
+  the server's, as `app-compose`'s memory rule refuses it beside the server team's restore test
+  (docs/DECISIONS.md VPS-132). First these checks, each read-only, before the key goes on:
+
+  ```sh
+  timedatectl show -p NTPSynchronized --value
+  sudo grep -cxF 'BACKUP_IMAGE=ghcr.io/nanu1605/menumesh:backup-<sha>@sha256:<digest>' /srv/menumesh/images.env
+  sudo sha256sum /srv/menumesh/compose.yml
+  sudo app-compose headroom 1920
+  sudo df -h /var/lib/docker
+  sudo docker ps --format '{{.Names}}' | grep -E -e 'run-' -e 'restore' -e 'recover' -e 'pitr' -e 'tools'; echo 'end of the list'
+  sudo docker volume ls -q --filter dangling=true | wc -l
+  sudo grep -rniE '^[^#]*(log_(input|output|std|tty)|iolog_|pam_tty_audit)' /etc/sudoers /etc/sudoers.d /etc/pam.d; systemctl is-active auditd
+  ```
+
+  - `yes`: the server's clock is synchronized, which a night's age and a drill's point are read
+    against.
+  - `1`, with the reference of the last backup image deploy, the new image of its line in
+    `deploys.log`, in place of `backup-<sha>@sha256:<digest>`, as After a backup image deploy
+    (Deploys on the VPS) counts it: the test and the drill run the image `BACKUP_IMAGE` names, and
+    never pull one. A `0` from a line that holds that reference means another image: stop there.
+  - The sum of `deploy/vps/compose.yml` at the commit last installed, as `app-apply` pinned it
+    (`git show <commit>:deploy/vps/compose.yml | sha256sum`, in Git Bash).
+  - `fits: <n> MiB of running limits + 1920 MiB + 1536 MiB for the host < 15992 MiB`, without
+    starting or logging anything: the test's run takes `restore-db`'s 1,536 MiB and
+    `restore-test`'s 384, and a drill on its own `pitr-test`'s 1,536 (`headroom 1536`). `<n>` was
+    11264 on 2026-11-30 with nothing else running: more means something else runs.
+  - `Avail` of 2G or more: the test needs the night's parts and 1 GiB to spare in its container's
+    files, on this disk, and the drill each download and 1 GiB
+    (deploy/vps/backup/restore.sh:284-296, pitr.sh:234-239).
+  - Only `end of the list`: no one-off runs on the server, ours or the server team's (a Compose
+    run's `-run-`, a `restore-db`, their `<app>-tools-…`).
+  - A number to compare after the sitting (What a sitting leaves, below).
+  - Only `inactive`: nothing records what is typed or pasted, by sudo's input logging or PAM's
+    (the settings' names are sudo's and PAM's own, UNVERIFIED here).
+
+  Then the month's copy: the newest whole night names a copy of this month, its line ending
+  `, the month's copy is <id>`, an id of this month, or `, kept in monthly/ as the month's copy` on
+  the night that made it:
 
   ```sh
   sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since -25d -o cat | grep -E "the month's copy is |kept in monthly/" | tail -1
@@ -2145,9 +2336,9 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   on a ramfs, which is never swapped and is gone at unmount, in MenuMesh's own folder,
   `/run/age-menumesh`: every app on the shared server has its own (`/run/age-<app>`), so one app's
   sitting can't hide or remove another's key, and the container still sees the key at
-  `/run/age/identity.txt`. Run the lines one at a time and stop at any of the three checks that
-  fails (If a check fails, below); the `read` line takes everything pasted until Ctrl-D and shows
-  none of it:
+  `/run/age/identity.txt`. Run the lines one at a time and stop at any of the folder's three
+  checks that fails (If a check fails, below), or at the key's two or the throttle's (after the
+  block); the `read` line takes everything pasted until Ctrl-D and shows none of it:
 
   ```sh
   test -e /run/age-menumesh && echo STOP    # must print nothing
@@ -2157,11 +2348,28 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   IFS= read -rsd $'\004' -p 'Paste the private key, then Ctrl-D: ' K; echo    # shows nothing
   printf '%s\n' "$K" | grep -o 'AGE-SECRET-KEY-1[0-9A-Z]*' | sudo tee /run/age-menumesh/identity.txt >/dev/null; unset K
   sudo chmod 600 /run/age-menumesh/identity.txt
+  sudo grep -cxE 'AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}' /run/age-menumesh/identity.txt    # must print 1 (2 during a rotation)
+  sudo age-keygen -y /run/age-menumesh/identity.txt | sudo grep -cFf - /etc/apps/menumesh.conf /srv/menumesh/.env    # must print each file with :1
+  test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'
   sudo app-compose menumesh --profile restore-test run --rm -v /run/age-menumesh:/run/age:ro restore-test
   sudo app-compose menumesh --profile restore-test rm -sf restore-db
   sudo rm -f /run/age-menumesh/identity.txt; sudo umount /run/age-menumesh
   sudo rmdir /run/age-menumesh    # must print nothing
   ```
+
+  The key's two checks show neither half of it. The first counts the lines of `identity.txt` that
+  are a whole age private key: `1`, or `2` for Rotation's two keys (Secrets (VPS), Rotation, the
+  backup key). The second turns the private key into its public key, which goes straight into
+  `grep`, and counts the lines of each file that hold it, `BACKUP_RECIPIENT` and
+  `BACKUP_AGE_RECIPIENT`: it must print `/etc/apps/menumesh.conf:1` and `/srv/menumesh/.env:1`. A
+  `0` from the first means no whole key landed: the paste and its `printf` line once more (`tee`
+  writes the file anew), and a `0` again ends the sitting with the closing lines. A `:0` means the
+  key is not the one the backups were encrypted to: the closing lines, and the right key from the
+  password manager at another sitting. The throttle's line, hostwatch's flag, which needs no
+  `sudo`, must print `not throttled` right before each run: hostwatch sets the flag after two runs
+  with CPU steal over 10%, and it means no restore test may start
+  (521411e:docker/host/hostwatch:20-21, 577-591). `throttled: stop` ends the sitting with the
+  closing lines, and the run waits for another day.
 
   **If a check fails**: the folder exists only during a sitting. If the first line prints `STOP`,
   `findmnt` doesn't print `ramfs`, or `rmdir` prints an error, something is left in
@@ -2169,12 +2377,22 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   `umount` would take down only the new one, and the old key would stay in memory), or a key
   written into the plain folder on `/run`, a tmpfs that can be swapped, because the mount failed.
   Stop there, before the key goes in if it hasn't yet, and repeat this line until `rmdir` prints
-  nothing (each time takes down one mount), then start again from the top, or, after the closing
-  `rmdir`, go on from there:
+  nothing, or `No such file or directory` once the folder is gone (each time takes down one mount),
+  then start again from the top, or, after the closing `rmdir`, go on from there:
 
   ```sh
   sudo rm -f /run/age-menumesh/identity.txt; sudo umount /run/age-menumesh; sudo rmdir /run/age-menumesh
   ```
+
+  When no mount is left, `umount` prints `umount: /run/age-menumesh: not mounted.`, which is fine:
+  `rmdir`'s line is the one that counts. Once the folder is gone, as when the line ran on
+  2026-11-30 after the closing `rmdir` had passed, `umount` prints
+  `umount: /run/age-menumesh: no mount point specified.` and `rmdir`
+  `rmdir: failed to remove '/run/age-menumesh': No such file or directory`: nothing is left, which
+  `test -e /run/age-menumesh && echo STOP` shows by printing nothing, and the line need not run
+  again. `rmdir`'s `Directory not empty` means a file was in the plain folder on `/run`, perhaps
+  the key, written there because the mount failed: this line removes it, and a new backup key pair
+  is then the owner's call (Secrets (VPS), Rotation, the backup key).
 
   If the session drops once the key is in (during a run or between lines), reconnect and remove the
   key at once (`sudo rm -f /run/age-menumesh/identity.txt`): a restore test still reading parts then
@@ -2186,6 +2404,25 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
 
   A restore test or drill that fails ends the sitting the same way: run the closing lines from
   `rm -sf restore-db`, then look into what it printed.
+
+  **What a sitting leaves**: no container. `run --rm` removes the run's container, but not
+  `restore-db`, which the restore test's run started: the closing lines' `rm -sf restore-db` stops
+  and removes it, and names it, as `rm -sf` without a service stops and removes every container of
+  the project (Compose's own behaviour, UNVERIFIED here). After the closing lines,
+  `sudo docker ps -a --filter label=com.docker.compose.project=menumesh --format '{{.Names}} {{.Status}}'`
+  lists the long-running services alone, each `Up … (healthy)`. A `-run-` name `Up` is a run still
+  going; one `Exited` is a run cut off, as a `run --rm` cut off by a timeout leaves its container
+  (521411e:docker/host/app-deploy:323); a `menumesh-restore-db-1` is left by a test that failed or
+  was cut off, and `rm -sf restore-db` removes it once no run is `Up`. The internal network
+  `menumesh_restore` may stay, empty (Compose's `rm` removes containers alone, UNVERIFIED here),
+  and hostwatch reads only the edge networks (521411e:docker/host/hostwatch:813-869). The count of
+  dangling volumes (the checks above) stayed as it was after a drill alone: `0` after the second
+  sitting of 2026-11-29, and before and after that of 2026-11-30. After a restore test it is
+  UNVERIFIED, as 2026-11-29's first sitting, the one that ran it, has no count on record.
+  `restore-test` runs the backup image, whose base declares a volume for a data folder, with no
+  tmpfs there, unlike `backup` and `pitr-test` (compose.yml:542-547, 654-686, 716-717), so one more
+  after it may be an anonymous volume made for its run, which holds none of the night's parts, as
+  they go to `/tmp` (deploy/vps/backup/restore.sh:241). Record both counts with the result.
 
   The test checks the night's seal first, then restores the night into a throwaway database in
   memory, compares it with the manifest, lists the Storage archive and the settings archive's file
@@ -2243,13 +2480,15 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
     anything is restored).
 
   Someone else wrote to the bucket: A stolen or leaked bucket token (VPS). Record the date, the
-  night and the result.
+  night and the result in docs/DECISIONS.md, as the server team records theirs in their own
+  (521411e:docs/runbooks/backups.md:149-150).
 
 - **The monthly point-in-time drill**, right after the restore test has ended, in the same
   terminal, and with the same key on its ramfs (after `rm -sf restore-db`, before the closing
   `rm`, `umount` and `rmdir`), as the memory rule refuses the two together:
 
   ```sh
+  test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'
   sudo app-compose menumesh --profile pitr-test run --rm -v /run/age-menumesh:/run/age:ro pitr-test
   ```
 
@@ -2258,20 +2497,64 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   the timeline Postgres reads there), replays it with Postgres in a throwaway tmpfs to the latest
   point, and compares the counts with the night's manifest, shown side by side (writes since the
   night move them, so they inform and don't fail). The replay runs without the live cluster's own
-  settings, what `ALTER SYSTEM` set there: the base carries them, and they wait aside. It takes
-  about 5 seconds on the rehearsal and ends with
+  settings, what `ALTER SYSTEM` set there: the base carries them, and they wait aside. It ends with
   `pitr test passed: the night of <id> and the WAL after it, replayed to <point>, its last transaction at <UTC>`;
   for `latest` that last transaction must be within about 12 minutes of the drill's start. Check
   that id against the backup's own journal line, as for the restore test (Last night's backup): a
   night that none of the backup's own records names is a sign of theft (A stolen or leaked bucket
   token (VPS)). For a point instead, add `-e PITR_TARGET=<point>`: `YYYY-MM-DDTHH:MM:SSZ`, or with
-  an offset such as `+05:30`. It restores no files and writes nothing to the bucket. Its failure
-  lines:
+  an offset such as `+05:30`. It restores no files and writes nothing to the bucket.
+
+  **A drill on its own**, in a sitting with no restore test, as when the month's passed in an
+  earlier one, keeps out of the same hours and takes the same checks before the key, with
+  `sudo app-compose headroom 1536` for its run: then the restore test's block from its first line
+  to the key's two checks, then the two lines above, then the closing lines from `sudo rm -f`,
+  without `rm -sf restore-db`, as no `restore-db` ran. After a dropped session or a failed or
+  stopped drill, its closing lines start there too.
+
+  **Its time**: on production about 5 minutes, most of them in silence, for a point 6.5 hours after
+  its night, and longer for a later one. On 2026-11-30, to `2026-11-29T03:00:00Z` from the night of
+  `2026-11-28T2030Z-1513ae32`, it ran 5 min 12 s. After its first line,
+  `pitr: to <point>, from the night of <id>: …`, nothing shows while it downloads and checks each
+  WAL file after the base, one at a time (pitr.sh:537-578), there 420 of them, 477,573 bytes, until
+  its second line, `pitr: the WAL after it, …`. The replay then took 19 s for 391 of them and left
+  64 MiB in its tmpfs of 1 GiB, where VPS-161's rehearsal held 161 MiB at most over 87 quiet WAL
+  files, and it printed
+  `pitr: the replay's own log: 391 WAL files restored from the bucket, 77 restartpoints done of 77 begun, which removed 385 WAL files`
+  (docs/DECISIONS.md VPS-162). The silence grows with the hours since the night, as the WAL comes
+  at about a file a minute: those 420 were the 7 hours from the night's base to 30 minutes past
+  the point (pitr.sh:201, 575). A drill to `latest` reads to the newest WAL, so late in the day,
+  up to 24 hours after the night, it reads 3 times as many or more, and at 2026-11-30's pace its
+  silence may last a quarter of an hour (an estimate). A replay of a minute or more prints
+  `pitr: still replaying, N WAL files from the bucket so far` each minute (pitr.sh:792-793). On
+  the rehearsal, over a few WAL files, a drill takes about 5 seconds. Allow it 30 minutes for the
+  downloads, from its first line to its second, 30 for the replay, from `pitr: replaying` to its
+  last line, and never 30 minutes with no new line, the base's unpacking included: `pitr.sh`'s own
+  bound is 4 hours, for the replay alone (`the replay did not end within 4 hours`, pitr.sh:782,
+  842). Past any of these, press Ctrl-C once: `pitr.sh` stops, a replay's stop taking up to 5
+  minutes, and removes its files and its copy of the key (pitr.sh:89-113). Then the key off first,
+  as after a dropped session (above), and only then a look into what it printed.
+
+  **A point needs a commit past it.** A replay to a point stops before the first transaction past
+  it, and Postgres ends such a replay only at a transaction's commit or abort (its own rule,
+  UNVERIFIED in this repository), while `pitr.sh` takes the WAL only up to the first file uploaded
+  more than 30 minutes past the point (pitr.sh:201, 575). With no commit in those 30 minutes the
+  drill fails, though no shipper was late, with
+  `the replay reached the end of the WAL it was given before the first transaction past <point> (<file> went up more than 30 minutes past the point, and no WAL after it is read: if the WAL shipper was down then, it sent the WAL of the point late): recover to an earlier point, or to latest`
+  (pitr.sh:823-840): take a point a little earlier. Production commits within seconds even while
+  it writes no rows: on 2026-11-30 the replay stopped before a commit 3 s past its point,
+  `recovery stopping before commit of transaction 27730, time 2026-11-29 03:00:03.459971+00`, its
+  last transaction 1.5 s before it (VPS-162). So any point works in practice, and a drill to
+  `latest` should find its last transaction within the 12 minutes on a quiet production too,
+  though none has run there yet.
+
+  Its failure lines:
   - `the chain of WAL files is cut at <file>: …`: a WAL file is missing or isn't the backup's, with
     the backup's WAL after it: someone else wrote to or removed from the bucket (A stolen or leaked
     bucket token (VPS)); the line names the file;
-  - `the last transaction the replay reached committed at …, N minutes before the drill began`:
-    WAL is not reaching the bucket: see the WAL alerts (Logs and alerts (VPS));
+  - `the last transaction the replay reached committed at …, N minutes before the drill began`, or
+    `the replay to the latest WAL found no transaction at all: …`: WAL is not reaching the bucket:
+    see the WAL alerts (Logs and alerts (VPS));
   - `the replay ended at <file>, though the chain of WAL files goes on to <file>: …`: Postgres
     stopped short of the WAL the chain checked, so this is not the latest the bucket holds: as
     for a cut chain;
@@ -2288,7 +2571,8 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
     timeline (below);
   - `the replay reached the end of the WAL it was given before the first transaction past <point> (…)`,
     to a point: the WAL doesn't reach it, for the reason in brackets (a cut chain, as above, the
-    end of the bucket's WAL, or a WAL file a late shipper sent more than 30 minutes past it);
+    end of the bucket's WAL, or a WAL file a late shipper sent more than 30 minutes past it), or
+    no transaction committed in the 30 minutes after it (A point needs a commit past it, above);
   - `the replay stopped before it ended (see above)`: Postgres stopped during the replay, for the
     reason in its own lines above (`pitr: | FATAL:  …`), and after them come
     `pitr: the replay's own log: N WAL files restored from the bucket, N restartpoints done of N begun, which removed N WAL files`
@@ -2306,9 +2590,9 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   - `<part> in daily/ is not the part the backup sealed`: as for the restore test.
 
   A drill to a point more than 14 days back, or later than now, is refused. Record the date, the
-  night, the point and the result. After a rewind (a recovery, below) to a point before the last
-  night's base ended, before it or while it ran, make a settings archive and run `backup.sh` by
-  hand before the next drill:
+  night, the point and the result in docs/DECISIONS.md, as for the restore test. After a rewind (a
+  recovery, below) to a point before the last night's base ended, before it or while it ran, make
+  a settings archive and run `backup.sh` by hand before the next drill:
 
   ```sh
   sudo systemctl start app-config-archive@menumesh.service
@@ -2519,7 +2803,7 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
      14 days back: for a deletion the minute just before it, and for a bad release a time before
      its deploy began, as its line in `deploys.log` comes only after its migrations ran. That is
      before the first `deploying <ref> to web (menumesh production)` line naming it in
-     `sudo journalctl -t app-deploy --utc -o short-iso`, of any attempt, `FAILED` and
+     `sudo journalctl -t app-deploy --utc -o short-iso --no-pager`, of any attempt, `FAILED` and
      `ROLLED BACK` ones included, as the migrations an attempt ran stay applied; or the stamp
      (UTC, `YYYYMMDDTHHMMSSZ`) in the name of the pre-deploy dump that attempt made,
      `/srv/menumesh/predeploy/production-<stamp>-postgres.dump.age`, made before its migrations;
@@ -2733,12 +3017,14 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
         line with `FAILED` or `ROLLED BACK` after its two images never left the new one live: the
         release is its old one. An image no longer on the server, as on any new server or two
         releases back on the same one, needs the token of Production, step 2 (Deploys on the VPS),
-        but not its migrate reference: without a token `app-deploy` stops at `couldn't pull …` and
-        switches nothing.
+        and its `sudo -v` before and `unset PAT` after, but not its migrate reference: without a
+        token `app-deploy` stops at `couldn't pull …` and switches nothing.
 
         ```sh
-        read -rs PAT && printf '%s\n' "$PAT" | sudo app-deploy menumesh production \
+        sudo -v
+        read -rsp 'Paste the token, then Enter: ' PAT && echo && printf '%s\n' "$PAT" | sudo app-deploy menumesh production \
           prod-vX.Y.Z@sha256:<digest>
+        unset PAT
         ```
 
      2. **From before a bad release's deploy**: where the recovered state is from before a bad
@@ -2843,7 +3129,7 @@ restore lists nothing.
    `[menumesh] backup failed (exit …) at <id>: …` line a night that failed, its seal up or not:
 
    ```sh
-   sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since -180d --utc -o short-iso
+   sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since -180d --utc -o short-iso --no-pager
    ```
 
    Such a line, an alert or a ping only keeps the night it names, and never condemns one: a leaked
@@ -2990,7 +3276,7 @@ restore lists nothing.
 
       ```sh
       sudo systemctl start app-config-archive@menumesh.service
-      sudo journalctl -t app-config-archive --since -10min
+      sudo journalctl -t app-config-archive --since -10min --no-pager
       sudo app-compose menumesh run --rm --no-deps -T backup /usr/local/bin/backup.sh
       ```
 
@@ -3077,10 +3363,10 @@ Every container logs to journald, the server's default, and the journal keeps a 
 days, which the privacy text must say.
 
 ```sh
-sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh --since -1h -o cat
-sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=db --since today -o cat
-sudo journalctl -t app-deploy --since today
-sudo journalctl -t app-config-archive --since yesterday
+sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh --since -1h -o cat --no-pager
+sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=db --since -1d -o cat --no-pager
+sudo journalctl -t app-deploy --since -1d --utc -o short-iso --no-pager
+sudo journalctl -t app-config-archive --since yesterday --no-pager
 sudo journalctl CONTAINER_NAME=edge-caddy-1 --since -1h -o cat | grep menumesh.in
 ```
 

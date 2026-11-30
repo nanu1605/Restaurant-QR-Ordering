@@ -156,7 +156,19 @@ import { CADDY, SIGNING_PAIR_CHECK } from '../../scripts/vps-kit.mts';
  * VPS-160 the restore test puts the owner's key in MenuMesh's own folder, /run/age-menumesh, with
  * the server team's checks, the steps for a failed check, a dropped session and a failed run after
  * it; the drill runs before its closing lines; disaster recovery takes the key on and off with its
- * lines; and every mount of the key in the RUNBOOK is that folder's, read-only.
+ * lines; and every mount of the key in the RUNBOOK is that folder's, read-only. Since VPS-162, what
+ * First install, step 21's sittings taught: a pull's token read at a prompt that shows, after
+ * sudo -v, and dropped after, and the RUNBOOK's lines run, never a Summary's; a backup image deploy
+ * checked after it and kept out of the night; the journal read without a pager and never since
+ * today; production's scheduler started alone; a sitting's checks before the key, the key counted
+ * and matched, the throttle flag right before each run, what the repeat line prints and what a
+ * sitting leaves, and the result recorded in docs/DECISIONS.md; and the drill's time on production,
+ * its bounds, a drill on its own, and a point's commit within pitr.sh's 30 minutes past it. Since
+ * VPS-163, what part 2's sitting taught: web-staging.env compared with Vercel staging's settings
+ * before the staging night by names alone, by two lines that show no secret, the server's values
+ * standing, and the Supabase address staging's image is built with by eye, on which staff stay
+ * signed in; and a lone throttle WARN of hostwatch's check passing once the check, run again a
+ * minute later, ends clean.
  */
 
 const RUNBOOK = readFileSync(join('docs', 'RUNBOOK.md'), 'utf8');
@@ -294,6 +306,11 @@ const PLACES = {
   ],
   razorpaySwitch: ['## Razorpay live switch', '## The first platform admin (production)'],
   launch: ['## Launching the website', '\n   - In a normal browser'],
+  // What First install, step 21's sittings taught (VPS-162): the checks after a backup image
+  // deploy, the deploy windows, and step 21's own time.
+  afterBackupDeploy: ['- **After a backup image deploy**', '- **The journal:**'],
+  deployWindows: ['- **When to deploy:**', '- **`/srv/menumesh/deploys.log`**'],
+  testStep: ['\n21. ', '\n22. '],
 } as const;
 
 type Place = keyof typeof PLACES;
@@ -1950,7 +1967,7 @@ const rewindRoute = (runbook: string) =>
         'for a bad release a time before its deploy began, as its line in `deploys.log` comes only after its migrations ran',
       ) &&
       steps.includes('`deploying <ref> to web (menumesh production)` line') &&
-      steps.includes('`sudo journalctl -t app-deploy --utc -o short-iso`') &&
+      steps.includes('`sudo journalctl -t app-deploy --utc -o short-iso --no-pager`') &&
       steps.includes('`/srv/menumesh/predeploy/production-<stamp>-postgres.dump.age`')
         ? []
         : [
@@ -2032,9 +2049,15 @@ const rewindRoute = (runbook: string) =>
     ];
   });
 
-/** The deploy of a release image no longer on the server: Production's token, no migrate reference. */
-const RELEASE_BY_TOKEN = `read -rs PAT && printf '%s\\n' "$PAT" | sudo app-deploy menumesh production \\
-  prod-vX.Y.Z@sha256:<digest>`;
+/**
+ * The deploy of a release image no longer on the server: Production's token, no migrate reference,
+ * with Production, step 2's lines (VPS-162): sudo -v first, the token read at a prompt that shows,
+ * and unset PAT after, however the deploy ended.
+ */
+const RELEASE_BY_TOKEN = `sudo -v
+read -rsp 'Paste the token, then Enter: ' PAT && echo && printf '%s\\n' "$PAT" | sudo app-deploy menumesh production \\
+  prod-vX.Y.Z@sha256:<digest>
+unset PAT`;
 
 /**
  * Step 7 deployed, after a recovery to latest or of a night, the release images.env names "with
@@ -2322,7 +2345,7 @@ const releaseDeployed = (runbook: string) =>
             ]),
         ...(has(
           production,
-          'the time the deploy began (UTC), read from its `deploying` line (`sudo journalctl -t app-deploy --utc -o short-iso`) rather than from memory, the time it went live, from its new line in `deploys.log` (`sudo tail -1 /srv/menumesh/deploys.log`), the release and whether it stayed live',
+          'the time the deploy began (UTC), read from its `deploying` line (`sudo journalctl -t app-deploy --since -1h --utc -o short-iso --no-pager`) rather than from memory, the time it went live, from its new line in `deploys.log` (`sudo tail -1 /srv/menumesh/deploys.log`), the release and whether it stayed live',
         ) &&
         has(
           rollback,
@@ -4345,6 +4368,9 @@ const KEY_VOLUME = `${KEY_FOLDER}:/run/age:ro`;
  * folder: the folder absent first, the mount checked as a ramfs before the key goes in, the key by
  * the hidden paste as step 21's sitting ran it, the closing rm and umount joined by `;`, so that
  * the umount runs even when the rm fails, and rmdir last, which fails while anything is left.
+ * Since VPS-162, after `sudo chmod 600`, step 21's checks of the key, one whole key counted and
+ * its public key matched with the conf's and .env's, and hostwatch's throttle flag right before
+ * the run.
  */
 const KEY_LINES = [
   `test -e ${KEY_FOLDER} && echo STOP    # must print nothing`,
@@ -4354,6 +4380,9 @@ const KEY_LINES = [
   String.raw`IFS= read -rsd $'\004' -p 'Paste the private key, then Ctrl-D: ' K; echo    # shows nothing`,
   String.raw`printf '%s\n' "$K" | grep -o 'AGE-SECRET-KEY-1[0-9A-Z]*' | sudo tee ${KEY_FOLDER}/identity.txt >/dev/null; unset K`,
   `sudo chmod 600 ${KEY_FOLDER}/identity.txt`,
+  `sudo grep -cxE 'AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}' ${KEY_FOLDER}/identity.txt    # must print 1 (2 during a rotation)`,
+  `sudo age-keygen -y ${KEY_FOLDER}/identity.txt | sudo grep -cFf - /etc/apps/menumesh.conf /srv/menumesh/.env    # must print each file with :1`,
+  "test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'",
   `sudo app-compose menumesh --profile restore-test run --rm -v ${KEY_VOLUME} restore-test`,
   'sudo app-compose menumesh --profile restore-test rm -sf restore-db',
   `sudo rm -f ${KEY_FOLDER}/identity.txt; sudo umount ${KEY_FOLDER}`,
@@ -4370,20 +4399,22 @@ const DRILL_LINE = `sudo app-compose menumesh --profile pitr-test run --rm -v ${
  */
 const FOLDER_WORDS = [
   "in MenuMesh's own folder, `/run/age-menumesh`: every app on the shared server has its own (`/run/age-<app>`), so one app's sitting can't hide or remove another's key, and the container still sees the key at `/run/age/identity.txt`",
-  'Run the lines one at a time and stop at any of the three checks that fails (If a check fails, below)',
+  "Run the lines one at a time and stop at any of the folder's three checks that fails (If a check fails, below), or at the key's two or the throttle's (after the block)",
   'the `read` line takes everything pasted until Ctrl-D and shows none of it',
 ];
 /**
  * Its words on a failed check (VPS-160), the server team's: what each check finds left, a mount
  * that a new one would hide or a key on /run's tmpfs, and the line repeated until rmdir prints
- * nothing, then the sitting again from the top, or on from there after the closing rmdir.
+ * nothing, or, since VPS-162, `No such file or directory` once the folder is gone, as the line run
+ * needlessly on 2026-11-30 printed, then the sitting again from the top, or on from there after
+ * the closing rmdir.
  */
 const FAILED_WORDS = [
   '**If a check fails**: the folder exists only during a sitting',
   "If the first line prints `STOP`, `findmnt` doesn't print `ramfs`, or `rmdir` prints an error, something is left in `/run/age-menumesh`",
   'a mount from an earlier sitting, which a new mount would hide (the closing `umount` would take down only the new one, and the old key would stay in memory)',
   'or a key written into the plain folder on `/run`, a tmpfs that can be swapped, because the mount failed',
-  "Stop there, before the key goes in if it hasn't yet, and repeat this line until `rmdir` prints nothing (each time takes down one mount), then start again from the top, or, after the closing `rmdir`, go on from there",
+  "Stop there, before the key goes in if it hasn't yet, and repeat this line until `rmdir` prints nothing, or `No such file or directory` once the folder is gone (each time takes down one mount), then start again from the top, or, after the closing `rmdir`, go on from there",
 ];
 /**
  * Its words on a dropped session (VPS-160), once the key is in, during a run or between lines: the
@@ -4567,6 +4598,471 @@ const KEY_OFF_C48B36C = [
   '  9. The key off the ramfs, then a settings archive and `backup.sh` run once by hand, so that a',
   "     night of the new state exists, its base and its archive sealed (Last night's backup)",
 ].join('\n');
+
+/**
+ * The read of a GitHub token for a pull, as First install, step 18's deploy ran on 2026-11-30
+ * (VPS-162). `read -rs` alone showed no prompt, so a line break copied with the line, or an Enter
+ * too many, looked just like the wait: app-deploy then ran with an empty token, and the token
+ * pasted after it landed at bash's own prompt. The line shows a prompt now, as the server team's
+ * own does (521411e:docs/runbooks/server.md:852-861), with sudo -v first, so that no sudo prompt
+ * meets the token, and unset PAT after, however the deploy ended.
+ */
+const TOKEN_READ = `read -rsp 'Paste the token, then Enter: ' PAT && echo && printf '%s\\n' "$PAT" | sudo app-deploy menumesh`;
+/** First install, step 18's lines (VPS-162). */
+const BACKUP_DEPLOY = ['sudo -v', `${TOKEN_READ} backup backup-<sha>@sha256:<digest>`, 'unset PAT'];
+/** Production, step 2's lines (VPS-162), the deploy's two lines one command. */
+const PRODUCTION_DEPLOY = [
+  'sudo -v',
+  `${TOKEN_READ} production \\`,
+  'prod-vX.Y.Z@sha256:<digest> migrate-<sha>@sha256:<digest>',
+  'unset PAT',
+];
+/**
+ * The token in step 18's words (VPS-162): a classic one with read:packages alone and a short
+ * expiry, deleted once the deploy is done, a failed one's too; and a refused one, as the first two
+ * tries were on 2026-11-29, the cause never found: nothing pulled or switched, and the lines again
+ * with a new token.
+ */
+const TOKEN_WORDS = [
+  'a classic token (Settings → Developer settings → Personal access tokens → Tokens (classic)) with `read:packages` alone and a short expiry',
+  'deleted on GitHub once the deploy is done, and after a failed one too',
+  '`unset PAT` runs however the deploy ended',
+  '`app-deploy: ghcr.io refused the token` before any `deploying` line',
+  'Docker\'s `Get "https://ghcr.io/v2/": denied: denied` in the deploy\'s journal',
+  'Then `unset PAT`, that token deleted, and the three lines again with a new one',
+];
+/**
+ * The Summaries' own lines (VPS-162): the backup image's run and the release's print an app-deploy
+ * line that gives no token, which fails at the pull of an image not yet on the server and writes a
+ * FAILED line in deploys.log, so the RUNBOOK's lines are the ones to run; and a merge that changes
+ * deploy/vps/backup/ starts the image's run by itself, so a run by hand is for when none started.
+ */
+const SUMMARY_WORDS = [
+  'only when no run started by itself',
+  "The Summary's own line to install it, `sudo app-deploy menumesh backup <reference>`, gives no token",
+  'The line to run is this one, with a new GitHub token',
+];
+const RELEASE_SUMMARY_WORDS = [
+  'then a `sudo app-deploy menumesh production …` line that gives no token',
+  "The line to run is step 2's",
+  'with a new GitHub token as in First install, step 18 (a classic token with `read:packages` alone and a short expiry',
+];
+
+/**
+ * A pull's token read at a prompt that shows, after sudo -v, and dropped after however the deploy
+ * ended, in First install, step 18, and Production, step 2 (disaster recovery's step 7 holds
+ * RELEASE_BY_TOKEN); no command line of the RUNBOOK reads a token at no prompt; the token named,
+ * and a refused one; and the RUNBOOK's lines, not the Summaries', the ones to run (VPS-162).
+ */
+const tokenDeploys = (runbook: string) =>
+  inPlaces(runbook, ['backupStep', 'deploys'], ({ backupStep, deploys }) => {
+    const production =
+      part(deploys, '- **Production**, by the owner:', '- **Rolling back by hand:**') ?? '';
+    const runs = (text: string, lines: string[]) =>
+      commandBlocks(text).some((block) => block.join('\n') === lines.join('\n'));
+    return [
+      ...blockLines(runbook)
+        .filter((line) => /^read -rs PAT\b/.test(line))
+        .map((line) => `the RUNBOOK reads a token at no prompt: ${line}`),
+      ...(runs(backupStep, BACKUP_DEPLOY)
+        ? []
+        : [
+            'First install, step 18, deploys without sudo -v first, the token’s prompt, or unset PAT after',
+          ]),
+      ...(runs(production, PRODUCTION_DEPLOY)
+        ? []
+        : [
+            'Production, step 2, deploys without sudo -v first, the token’s prompt, or unset PAT after',
+          ]),
+      ...(TOKEN_WORDS.every((words) => has(backupStep, words))
+        ? []
+        : [
+            'First install, step 18, doesn’t name the token, nor say what a refused one means and what to do',
+          ]),
+      ...(SUMMARY_WORDS.every((words) => has(backupStep, words)) &&
+      RELEASE_SUMMARY_WORDS.every((words) => has(production, words))
+        ? []
+        : [
+            'the RUNBOOK sends the owner to a Summary’s line that gives no token, or to a second run of the backup image’s workflow',
+          ]),
+    ];
+  });
+
+/**
+ * images.env's backup image counted, which must print 1, as step 21's sittings read it after the
+ * deploy and before the key (VPS-162): a reference of 100-odd characters compared by grep, not by
+ * eye.
+ */
+const IMAGE_COUNTED =
+  "sudo grep -cxF 'BACKUP_IMAGE=ghcr.io/nanu1605/menumesh:backup-<sha>@sha256:<digest>' /srv/menumesh/images.env";
+/**
+ * The checks after a backup image deploy, as 2026-11-30's ran them (VPS-162): the deploy's journal,
+ * Docker's warning of a login stored unencrypted, in a folder of the run's own under /run, and
+ * prune's harmless `No such image` among its lines; deploys.log's last line; images.env's line
+ * counted; the container's label and health; backup silent; the fix counted in its scripts when
+ * the image brings one; and WAL shipping's two lines at least 5 minutes after.
+ */
+const AFTER_BACKUP_DEPLOY = [
+  'sudo journalctl -t app-deploy --since -1h --utc -o short-iso --no-pager',
+  'sudo tail -1 /srv/menumesh/deploys.log',
+  IMAGE_COUNTED,
+  `sudo docker ps --filter label=com.docker.compose.project=menumesh --filter label=com.docker.compose.service=backup --format '{{.Names}} {{.Label "org.opencontainers.image.version"}} {{.Status}}'`,
+  'sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since -15min -o cat --no-pager',
+];
+const AFTER_BACKUP_WORDS = [
+  "`WARNING! Your credentials are stored unencrypted in '/run/app-deploy.<random>/config.json'.`",
+  "The warning is expected: the login lives in a Docker config of that run's own, a folder under `/run` removed when it ends",
+  '`Error response from daemon: No such image: ghcr.io/nanu1605/menumesh@sha256:…`',
+  'The image replaced, the one a failed switch goes back to, is kept',
+  '`menumesh-backup-1 backup-<sha> Up … (healthy)`',
+  "When the image brings a fix, the fix's own words counted in the running container's scripts",
+  "Then, at least 5 minutes after the deploy, WAL shipping's two lines",
+  '`failed_count` as before the deploy, and 0 to 2 in each of the spool and the outbox',
+];
+/**
+ * The window a backup image deploy keeps out of (VPS-162): not a release's hours, but the settings
+ * archive's and the night's, as recreating backup then would cut the night short.
+ */
+const BACKUP_WINDOW =
+  'also keeps out of 01:50 to 03:00 IST (20:20 to 21:30 UTC): the settings archive and the night run then, and recreating `backup` would cut the night short';
+
+/** A backup image deploy checked after it, and kept out of the night (VPS-162). */
+const backupDeployChecked = (runbook: string) =>
+  inPlaces(
+    runbook,
+    ['afterBackupDeploy', 'deployWindows', 'backupStep'],
+    ({ afterBackupDeploy, deployWindows, backupStep }) => [
+      ...(commandBlocks(afterBackupDeploy).some(
+        (lines) => lines.join('\n') === AFTER_BACKUP_DEPLOY.join('\n'),
+      ) && AFTER_BACKUP_WORDS.every((words) => has(afterBackupDeploy, words))
+        ? []
+        : [
+            'a backup image deploy is not checked as 2026-11-30’s was: its journal, deploys.log, images.env, the container, backup silent, the fix and WAL shipping after',
+          ]),
+      ...(has(backupStep, '(Deploys on the VPS, After a backup image deploy)')
+        ? []
+        : [
+            'First install, step 18, doesn’t send the owner to the checks after a backup image deploy',
+          ]),
+      ...(has(deployWindows, BACKUP_WINDOW)
+        ? []
+        : [
+            'a backup image deploy may recreate backup while the settings archive and the night run',
+          ]),
+    ],
+  );
+
+/** `text` without its command blocks: its prose, code spans among it. */
+function proseOf(text: string): string {
+  let inBlock = false;
+  return text
+    .split('\n')
+    .filter((line) => {
+      if (!line.trim().startsWith('```')) return !inBlock;
+      inBlock = !inBlock;
+      return false;
+    })
+    .join('\n');
+}
+
+/**
+ * The journal read without a pager (VPS-162): every journalctl the RUNBOOK runs, a command block's
+ * line or a code span, that pipes into no other command has --no-pager, as a pager waits for keys;
+ * and none reads `--since today`, which hangs on the server's time zone, which no source gives.
+ */
+const noPager = (runbook: string) => {
+  const commands = [
+    ...blockLines(runbook),
+    ...[...proseOf(runbook).matchAll(/`([^`]+)`/g)].map((match) => flat(match[1])),
+  ].filter((command) => /\bjournalctl\b/.test(command));
+  return [
+    ...commands
+      .filter(
+        (command) => !/\bjournalctl\b[^|]*\|/.test(command) && !command.includes('--no-pager'),
+      )
+      .map((command) => `the RUNBOOK reads the journal through a pager: ${command}`),
+    ...commands
+      .filter((command) => command.includes('--since today'))
+      .map(
+        (command) =>
+          `the RUNBOOK reads the journal since today, as the server's time zone has it: ${command}`,
+      ),
+  ];
+};
+
+/**
+ * Production's scheduler alone (VPS-162): app-compose hands `up` and its flags to Compose as they
+ * are, and Compose's `up` of a service brings what it depends on up to date too, web and through it
+ * db, so step 20's line takes --no-deps, as its sitting ran it on 2026-11-28.
+ */
+const SCHEDULER_UP = 'sudo app-compose menumesh up -d --no-deps scheduler';
+const schedulerAlone = (runbook: string) =>
+  inPlaces(runbook, ['schedulers'], ({ schedulers }) =>
+    has(schedulers, `\`${SCHEDULER_UP}\``) &&
+    has(schedulers, '`app-compose` hands `up` and its flags to Compose as they are') &&
+    !schedulers.includes('`sudo app-compose menumesh up -d scheduler`')
+      ? []
+      : [
+          'First install, step 20, starts the scheduler with what it depends on, web and db among them',
+        ],
+  );
+
+/**
+ * The checks of a sitting before the key goes on, as step 21's sittings ran them (VPS-162): the
+ * clock, the image the one-offs run, counted, the compose file's sum, app-compose's memory rule for
+ * the run, the disk, no other one-off, the dangling volumes counted and no input logging.
+ */
+const SITTING_CHECKS = [
+  'timedatectl show -p NTPSynchronized --value',
+  IMAGE_COUNTED,
+  'sudo sha256sum /srv/menumesh/compose.yml',
+  'sudo app-compose headroom 1920',
+  'sudo df -h /var/lib/docker',
+  "sudo docker ps --format '{{.Names}}' | grep -E -e 'run-' -e 'restore' -e 'recover' -e 'pitr' -e 'tools'; echo 'end of the list'",
+  'sudo docker volume ls -q --filter dangling=true | wc -l',
+  "sudo grep -rniE '^[^#]*(log_(input|output|std|tty)|iolog_|pam_tty_audit)' /etc/sudoers /etc/sudoers.d /etc/pam.d; systemctl is-active auditd",
+];
+/** hostwatch's throttle flag, read right before each run with no sudo (VPS-162). */
+const THROTTLE_LINE =
+  "test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'";
+/** The restore test's run line (VPS-160). */
+const RESTORE_RUN = `sudo app-compose menumesh --profile restore-test run --rm -v ${KEY_VOLUME} restore-test`;
+/**
+ * The sitting's words (VPS-162): the checks before the key, a drill's own memory; the daily run's
+ * and the digest's minutes kept clear as well as the backups'; what the key's checks must print,
+ * and what their failure means; the throttle right before each run; what the repeat line's umount
+ * prints once no mount is left and once the folder is gone, and rmdir's `Directory not empty`;
+ * what a sitting leaves, and why its rm -sf names restore-db; and where the result is recorded.
+ */
+const SITTING_WORDS = [
+  'First these checks, each read-only, before the key goes on',
+  "a drill on its own `pitr-test`'s 1,536 (`headroom 1536`)",
+  "outside 20:20 to 21:30 UTC (01:50 to 03:00 IST), the shared server's backups, and outside the daily run's and the digest's minutes, 02:55 to 03:30 and 08:40 to 08:50 IST",
+  'it must print `/etc/apps/menumesh.conf:1` and `/srv/menumesh/.env:1`',
+  'and a `0` again ends the sitting with the closing lines',
+  'A `:0` means the key is not the one the backups were encrypted to',
+  'must print `not throttled` right before each run',
+  "When no mount is left, `umount` prints `umount: /run/age-menumesh: not mounted.`, which is fine: `rmdir`'s line is the one that counts",
+  '`umount: /run/age-menumesh: no mount point specified.`',
+  "`rmdir`'s `Directory not empty` means a file was in the plain folder on `/run`, perhaps the key",
+  "a new backup key pair is then the owner's call",
+  "`sudo docker ps -a --filter label=com.docker.compose.project=menumesh --format '{{.Names}} {{.Status}}'`",
+  'as `rm -sf` without a service stops and removes every container of the project',
+  'Record the date, the night and the result in docs/DECISIONS.md',
+];
+const DRILL_RECORD = 'Record the date, the night, the point and the result in docs/DECISIONS.md';
+/** Step 21's own time (VPS-162): the first night that holds the app's schema. */
+const FIRST_NIGHT =
+  "once the first night after production's first deploy (step 19) has run, the first night that holds the app's schema";
+
+/**
+ * A sitting checked as step 21's were (VPS-162): the checks before the key; hostwatch's throttle
+ * flag the line right before each run, the restore test's and the drill's; the sitting's words;
+ * the drill's record; and step 21 on the first night that holds the app's schema.
+ */
+const sittingChecked = (runbook: string) =>
+  inPlaces(runbook, ['restoreTest', 'drill', 'testStep'], ({ restoreTest, drill, testStep }) => {
+    // The line right before `run`, in each block that holds it.
+    const before = (text: string, run: string) =>
+      commandBlocks(text)
+        .filter((lines) => lines.includes(run))
+        .map((lines) => lines[lines.indexOf(run) - 1]);
+    return [
+      ...(commandBlocks(restoreTest).some((lines) => lines.join('\n') === SITTING_CHECKS.join('\n'))
+        ? []
+        : [
+            'the restore test puts the key on without its checks before it: the clock, the image, the compose file, the memory, the disk, another one-off, the volumes and input logging',
+          ]),
+      ...(before(restoreTest, RESTORE_RUN).join('\n') === THROTTLE_LINE &&
+      before(drill, DRILL_LINE).join('\n') === THROTTLE_LINE
+        ? []
+        : [
+            'the restore test or the drill starts without hostwatch’s throttle flag read right before it',
+          ]),
+      ...SITTING_WORDS.filter((words) => !has(restoreTest, words)).map(
+        (words) => `the restore test doesn’t say: ${words}`,
+      ),
+      ...(has(drill, DRILL_RECORD) ? [] : ['the drill records its result nowhere']),
+      ...(has(testStep, FIRST_NIGHT)
+        ? []
+        : ['First install, step 21, may take a night from before the app’s schema']),
+    ];
+  });
+
+/**
+ * The drill's words (VPS-162): its time on production on 2026-11-30, about 5 minutes for a point
+ * 6.5 hours after its night, most of them the silence while pitr.sh downloads and checks the WAL
+ * files one at a time, then a replay of 19 s for 391 of them, 64 MiB at its end, and the replay's
+ * own log; the silence growing with the hours since the night, at about a WAL file a minute; its
+ * bounds, 30 minutes for the downloads, 30 for the replay and 30 with no new line, past which one
+ * Ctrl-C and the key off first; a drill on its own, the closing lines without rm -sf restore-db; a
+ * point's commit, which Postgres stops at, within the 30 minutes past the point that pitr.sh takes
+ * WAL for; and the drill to latest that found no transaction among its failure lines.
+ */
+const DRILL_WORDS = [
+  'on production about 5 minutes, most of them in silence, for a point 6.5 hours after its night, and longer for a later one',
+  'nothing shows while it downloads and checks each WAL file after the base, one at a time',
+  'The replay then took 19 s for 391 of them and left 64 MiB in its tmpfs of 1 GiB',
+  "`pitr: the replay's own log: 391 WAL files restored from the bucket, 77 restartpoints done of 77 begun, which removed 385 WAL files`",
+  'The silence grows with the hours since the night, as the WAL comes at about a file a minute',
+  'Allow it 30 minutes for the downloads, from its first line to its second, 30 for the replay, from `pitr: replaying` to its last line, and never 30 minutes with no new line',
+  'Past any of these, press Ctrl-C once',
+  'Then the key off first, as after a dropped session (above)',
+  "then the restore test's block from its first line to the key's two checks, then the two lines above, then the closing lines from `sudo rm -f`, without `rm -sf restore-db`",
+  "Postgres ends such a replay only at a transaction's commit or abort (its own rule, UNVERIFIED in this repository)",
+  'more than 30 minutes past the point (pitr.sh:201, 575)',
+  'take a point a little earlier',
+  'Production commits within seconds even while it writes no rows',
+  '`the replay to the latest WAL found no transaction at all: …`',
+];
+
+/**
+ * The drill timed and bounded, on its own, and to a point with a commit past it (VPS-162), each
+ * figure of pitr.sh's that it gives held to pitr.sh: the 30 minutes of WAL past a point, the 4
+ * hours it waits for a replay, its line for a late file and for a replay to latest with no
+ * transaction; and the rehearsal's 5 seconds never given for production's time.
+ */
+const drillTimed = (runbook: string, pitr: string) => {
+  const late = /short="\$last (went up more than 30 minutes past the point[^"]*)"/.exec(pitr)?.[1];
+  return [
+    ...(pitr.includes('cutoff=$(date -u -d "@$((point + 1800))"')
+      ? []
+      : ['pitr.sh no longer takes the WAL up to 30 minutes past the point, as the drill says']),
+    ...(pitr.includes('while [ "$waited" -lt 14400 ]; do') &&
+    pitr.includes("die 'the replay did not end within 4 hours'")
+      ? []
+      : ['pitr.sh no longer waits 4 hours for a replay, as the drill says']),
+    ...(late ? [] : ['pitr.sh no longer says a file uploaded late ended the WAL of a point']),
+    ...(pitr.includes(
+      'the replay to the latest WAL found no transaction at all: the WAL is not reaching the bucket',
+    )
+      ? []
+      : ['pitr.sh no longer refuses a drill to latest that found no transaction']),
+    ...inPlaces(runbook, ['drill'], ({ drill }) => [
+      ...DRILL_WORDS.filter((words) => !has(drill, words)).map(
+        (words) => `the drill doesn’t say: ${words}`,
+      ),
+      ...(late && has(drill, `(<file> ${late}): recover to an earlier point, or to latest`)
+        ? []
+        : [
+            'the drill doesn’t quote what pitr.sh prints when no commit came in the 30 minutes past a point',
+          ]),
+      ...(has(drill, 'about 5 seconds on the rehearsal and ends with')
+        ? ['the drill gives the rehearsal’s seconds for its time on production']
+        : []),
+    ]),
+  ];
+};
+
+/**
+ * web-staging.env's staff domain and its secrets' names, as 2026-11-30's part 2 sitting read them
+ * (VPS-163): the domain, which is no secret, printed; each secret's name with the count of lines
+ * that give it a value, never the value.
+ */
+const STAFF_DOMAIN_LINE = "sudo grep '^STAFF_EMAIL_DOMAIN=' /srv/menumesh/env/web-staging.env";
+const SECRET_NAMES_LINE = `for n in CUSTOMER_COOKIE_SECRET RAZORPAY_WEBHOOK_SECRET RESEND_WEBHOOK_SECRET; do printf '%s %s\\n' "$n" "$(sudo grep -c "^$n=." /srv/menumesh/env/web-staging.env)"; done`;
+const NAMES_LINES = [STAFF_DOMAIN_LINE, SECRET_NAMES_LINE];
+/**
+ * The staging night's Before it on them (VPS-163): the secrets go by their names alone, as Vercel
+ * never shows a value it marks sensitive again; what each line must print and each name must
+ * count, what is mended before the night, and the server's values standing.
+ */
+const NAMES_WORDS = [
+  'The secrets are compared by their names alone, as Vercel never shows a value it marks sensitive again',
+  'The first line must print `STAFF_EMAIL_DOMAIN=staging.menumesh.in`',
+  'how many lines of the file give it a value, never the value',
+  'Each name Vercel staging has must count `1`',
+  'A `0` for a name it has, or a `2`, is mended before the night',
+  "No value can be compared, so the server's values stand (docs/DECISIONS.md VPS-163)",
+];
+/** 753389d's bullet: Vercel staging's own values, the file installed again where one differed. */
+const OLD_STAGING_ENV = [
+  "- `web-staging.env` holds Vercel staging's own `STAFF_EMAIL_DOMAIN` (`staging.menumesh.in`) and",
+  '  `CUSTOMER_COOKIE_SECRET`, from the password manager, so that the staff logins, codes, invite links',
+  "  and device ids staging's database already holds keep working (a new secret only ends them), and",
+  "  the `RAZORPAY_WEBHOOK_SECRET` and `RESEND_WEBHOOK_SECRET` of the Razorpay and Resend dashboards'",
+  '  staging webhooks (First install, step 6). Where a value differs, the file is installed again,',
+  '  then `up -d web-staging` (Rotation).',
+].join('\n');
+
+/**
+ * web-staging.env against Vercel staging's settings before the staging night by names alone
+ * (VPS-163). 753389d had the file hold Vercel staging's own CUSTOMER_COOKIE_SECRET and installed it
+ * again where a value differed, a comparison no one can make once Vercel marks a value sensitive:
+ * the two lines count the names and show no secret, and the server's values stand.
+ */
+const secretsByName = (runbook: string) =>
+  inPlaces(runbook, ['beforeStaging'], ({ beforeStaging }) => [
+    ...(commandBlocks(beforeStaging).some((lines) => lines.join('\n') === NAMES_LINES.join('\n'))
+      ? []
+      : [
+          'the staging night doesn’t count web-staging.env’s secrets by name, never showing a value',
+        ]),
+    ...NAMES_WORDS.filter((words) => !has(beforeStaging, words)).map(
+      (words) => `the staging night’s Before it doesn’t say: ${words}`,
+    ),
+    ...(has(beforeStaging, 'Where a value differs')
+      ? [
+          'the staging night compares web-staging.env’s values with Vercel staging’s, which Vercel never shows again',
+        ]
+      : []),
+  ]);
+
+/**
+ * A lone throttle WARN of `sudo hostwatch check` (VPS-163), as Part E of 2026-11-30's sitting
+ * printed one: the check reads steal over its own 2 seconds and warns above 10%, while only
+ * hostwatch's runs every 5 minutes set the flag, after 2 runs above 10%, which the check then shows
+ * as CRIT (521411e:docker/host/hostwatch:47, 521-546, 577-600). Such a line passes once the check,
+ * run again a minute later, ends clean, as part 2 says; the production night's check points there.
+ */
+const REREAD_WORDS = [
+  '`WARN  throttled: steal N% right now; the flag is set after 2 runs above 10%`',
+  'the last line then `hostwatch check: 1 problem(s)`',
+  "is the steal of the check's own 2 seconds, the flag not set",
+  "only hostwatch's runs every 5 minutes set it, after 2 above 10%, and a set flag shows as `CRIT  throttled: …`",
+  'It passes when the check, run again a minute later, ends `hostwatch check: clean`',
+];
+const throttleReread = (runbook: string) =>
+  inPlaces(runbook, ['rehearsal', 'productionMonitors'], ({ rehearsal, productionMonitors }) => [
+    ...REREAD_WORDS.filter((words) => !has(rehearsal, words)).map(
+      (words) => `part 2 doesn’t say how a lone throttle WARN is read: ${words}`,
+    ),
+    ...(has(productionMonitors, 'in the check is read as in part 2, step 2')
+      ? []
+      : [
+          'the production night’s hostwatch check doesn’t read a lone throttle WARN as part 2 does',
+        ]),
+  ]);
+
+/**
+ * The Supabase address staging's image is built with, against Vercel staging's (VPS-163). The app
+ * names the session's cookie after the first label of its public Supabase address
+ * (src/lib/supabase/cookie-name.ts:9-11), which the image takes from the GitHub variable
+ * STAGING_SUPABASE_URL (.github/workflows/vps-build.yml:139), so staff and admins stay signed in at
+ * the staging night's switch only if that is Vercel staging's address, which no source shows. The
+ * first words of part 3, step 3 kept them signed in whatever the address: the Before it compares
+ * the two by eye, both public, and step 3 says either outcome.
+ */
+const ADDRESS_WORDS = [
+  'the GitHub variable `STAGING_SUPABASE_URL`',
+  "against Vercel staging's `NEXT_PUBLIC_SUPABASE_URL`: both public, compared by eye",
+  "The app names the session's cookie after the address's first label",
+  'with another first label they are signed out there, to sign in again',
+];
+const SIGNED_IN_IF =
+  "staff and admins stay signed in if staging's image has Vercel staging's Supabase address, and sign in again if not";
+const sessionAddress = (runbook: string) =>
+  inPlaces(runbook, ['beforeStaging', 'stagingNight'], ({ beforeStaging, stagingNight }) => [
+    ...ADDRESS_WORDS.filter((words) => !has(beforeStaging, words)).map(
+      (words) =>
+        `the staging night’s Before it doesn’t compare the image’s Supabase address: ${words}`,
+    ),
+    ...(has(stagingNight, SIGNED_IN_IF)
+      ? []
+      : [
+          'part 3, step 3 doesn’t keep staff signed in only with Vercel staging’s Supabase address',
+        ]),
+  ]);
 
 /**
  * The leak test's container (the server team's review, Q8; VPS-137). The RUNBOOK named neither an
@@ -5491,7 +5987,7 @@ const REWRAPPED = [
   'or the admin puts that key in the conf',
   'comes only after its migrations ran',
   '`deploying <ref> to web (menumesh production)`',
-  '`sudo journalctl -t app-deploy --utc -o short-iso`',
+  '`sudo journalctl -t app-deploy --utc -o short-iso --no-pager`',
   'every migration the recovered database lacks',
   'that is neither `FAILED` nor',
   "the owner's own note of the day",
@@ -5619,8 +6115,8 @@ const REWRAPPED = [
   "server the owner's notes count a release as live at a time, or as gone live since it, by the",
   "time it went live, as these lines do; step 5's bound goes by the time its deploy began",
   'read from its `deploying` line',
-  'rather than from memory, the time it went',
-  'live, from its new line in `deploys.log` (`sudo tail -1 /srv/menumesh/deploys.log`), the',
+  'memory, the time it went live, from its new line in `deploys.log`',
+  '(`sudo tail -1 /srv/menumesh/deploys.log`), the release and whether it stayed live: that is',
   'the times it began and went live (UTC), the',
   'and that the one rolled back did not stay live',
   'never the **VPS release** runs alone',
@@ -5917,6 +6413,37 @@ const REWRAPPED = [
   "put there with the restore test's lines from",
   'on the same server it goes there first',
   "with the restore test's closing lines",
+  // Read by the rules of step 21's lessons (VPS-162): the token's lines and words, the checks
+  // after a backup image deploy and its window, step 20's scheduler alone, the sitting's checks
+  // and words, its record, step 21's night, and the drill's time, bounds and commit.
+  'deleted on GitHub once the deploy is done, and after a failed one too',
+  '`unset PAT` runs however the deploy ended',
+  'The warning is expected: the login lives',
+  "Then, at least 5 minutes after the deploy, WAL shipping's two lines",
+  'also keeps out of 01:50 to 03:00 IST (20:20 to 21:30 UTC): the settings archive and the night',
+  '`app-compose` hands `up` and its flags to Compose as they are',
+  'First these checks, each read-only, before the key goes on',
+  '02:55 to 03:30 and 08:40 to 08:50 IST, as deploys keep out of them',
+  'it must print `/etc/apps/menumesh.conf:1` and `/srv/menumesh/.env:1`',
+  'must print `not throttled` right before each run',
+  'and removes it, and names it, as `rm -sf` without a service stops and removes every container of',
+  'night and the result in docs/DECISIONS.md, as the server team records theirs in their own',
+  'downloads, from its first line to its second, 30 for the replay, from `pitr: replaying` to its',
+  "it, and Postgres ends such a replay only at a transaction's commit or abort (its own rule,",
+  "to the key's two checks, then the two lines above, then the closing lines from `sudo rm -f`,",
+  "(VPS)), once the first night after production's first deploy (step 19) has run, the first",
+  'night, the point and the result in docs/DECISIONS.md, as for the restore test. After a rewind (a',
+  // Read by the rules of part 2's lessons (VPS-163): the staging night's names and counts, and the
+  // lone throttle WARN, a piece of each phrase that stands on one line.
+  'secrets are compared by their names alone',
+  'Each name Vercel staging has must count `1`',
+  "can be compared, so the server's values stand",
+  "is the steal of the check's own 2 seconds, the flag not",
+  'when the check, run again a minute later, ends `hostwatch check: clean`',
+  'in the check is read as in part 2, step 2',
+  // And the Supabase address staging's image is built with, compared by eye (VPS-163).
+  'both public, compared by eye',
+  "staff and admins stay signed in if staging's image has",
 ];
 
 describe('the RUNBOOK’s VPS steps that no script runs', () => {
@@ -5948,8 +6475,8 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       archiveFirst,
       swap(
         RUNBOOK,
-        `  hand before the next drill:\n\n  \`\`\`sh\n  ${ARCHIVE}\n  ${BY_HAND}\n  \`\`\`\n`,
-        '  hand before the next drill.\n',
+        ` by hand before the next drill:\n\n  \`\`\`sh\n  ${ARCHIVE}\n  ${BY_HAND}\n  \`\`\`\n`,
+        ' by hand before the next drill.\n',
       ),
       'drill runs no backup.sh by hand after a settings archive',
     );
@@ -7458,8 +7985,8 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       releaseDeployed,
       swap(
         RUNBOOK,
-        '          prod-vX.Y.Z@sha256:<digest>\n        ```\n\n     2. **From before',
-        '          prod-vX.Y.Z@sha256:<digest> migrate-<sha>@sha256:<digest>\n        ```\n\n     2. **From before',
+        '          prod-vX.Y.Z@sha256:<digest>\n        unset PAT\n        ```\n\n     2. **From before',
+        '          prod-vX.Y.Z@sha256:<digest> migrate-<sha>@sha256:<digest>\n        unset PAT\n        ```\n\n     2. **From before',
       ),
       'step 7 deploys a release with a migrate reference',
     );
@@ -8123,7 +8650,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       refuses(releaseDeployed, bad, noted);
     // Each clause of this round dropped or turned in turn.
     for (const [from, to, problem] of [
-      [cut(RUNBOOK, ' the time it went\n     live,', ' the\n     release and whether'), '', began],
+      [cut(RUNBOOK, ' the time it went live,', ' the release and whether'), '', began],
       [cut(RUNBOOK, ' read from its `deploying` line', ' the time it went'), '', began],
       ['the times it began and went live (UTC)', 'the time (UTC)', began],
       [cut(RUNBOOK, ' On a new\n        server the owner', ' A\n        line with'), '', counted],
@@ -9169,7 +9696,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
   it('keeps the drills to the second weekend, or the third, outside the backups (the server team’s review, VPS-138)', () => {
     expect(drillDays(RUNBOOK)).toEqual([]);
     // 21a13bf's timing: the third week, and the drill right after the restore test.
-    const restore = cut(RUNBOOK, '- **The monthly restore test**', ' First the month');
+    const restore = cut(RUNBOOK, '- **The monthly restore test**', ' First these checks');
     const third = swap(RUNBOOK, restore, OLD_RESTORE_TIME);
     refuses(drillDays, third, 'the restore test doesn’t keep to the second weekend, or the third');
     refuses(drillDays, third, 'the restore test still says the third week');
@@ -9185,7 +9712,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
         cut(
           RUNBOOK,
           '- **The monthly point-in-time drill**',
-          '\n\n  ```sh\n  sudo app-compose menumesh --profile pitr-test',
+          '\n\n  ```sh\n  test -e /run/hostwatch/throttled',
         ),
         OLD_DRILL_TIME,
       ),
@@ -10773,9 +11300,10 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       [", so one app's\n  sitting can't hide or remove another's key", ''],
       [', and the container still sees the key at\n  `/run/age/identity.txt`', ''],
       ['Run the lines one at a time and stop', 'Stop'],
-      [' any of the three checks that\n  fails', ' any check that fails'],
+      [" any of the folder's three\n  checks that fails", ' any check that fails'],
       [' (If a check fails, below)', ''],
-      [' and shows\n  none of it', ''],
+      [" or at the key's two or the throttle's (after the\n  block)", ''],
+      [' and shows none of it', ''],
     ]) {
       expect(keyFolder(swap(RUNBOOK, from, to))).toEqual([unkeyed]);
     }
@@ -10794,9 +11322,10 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       ],
       [', a tmpfs that can be swapped', ''],
       [", before the key goes in if it hasn't yet,", ','],
+      [', or `No such file or directory` once the folder is gone', ''],
       [' (each time takes down one mount)', ''],
-      [', then start again from the top', ''],
-      [', or, after the closing\n  `rmdir`, go on from there', ''],
+      [',\n  then start again from the top', ''],
+      [', or, after the closing `rmdir`, go on from there', ''],
     ]) {
       expect(keyFolder(swap(RUNBOOK, from, to))).toEqual([unfailed]);
     }
@@ -10885,6 +11414,622 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     }
   });
 
+  it('reads a pull’s token at a prompt that shows, after sudo -v, drops it however the deploy ended, names it and a refused one, and runs the RUNBOOK’s lines, not a Summary’s (VPS-162)', () => {
+    expect(tokenDeploys(RUNBOOK)).toEqual([]);
+    const noPrompt = (line: string) => `the RUNBOOK reads a token at no prompt: ${line}`;
+    const backup =
+      'First install, step 18, deploys without sudo -v first, the token’s prompt, or unset PAT after';
+    const production =
+      'Production, step 2, deploys without sudo -v first, the token’s prompt, or unset PAT after';
+    const named =
+      'First install, step 18, doesn’t name the token, nor say what a refused one means and what to do';
+    const summary =
+      'the RUNBOOK sends the owner to a Summary’s line that gives no token, or to a second run of the backup image’s workflow';
+    // 753389d's step 18: Run workflow, and the token read with no prompt, no sudo -v and no unset.
+    const old18 = `read -rs PAT && printf '%s\\n' "$PAT" | sudo app-deploy menumesh backup backup-<sha>@sha256:<digest>`;
+    expect(
+      tokenDeploys(
+        swap(
+          RUNBOOK,
+          cut(RUNBOOK, '\n18. The backup image', '\n    Then, before its first night'),
+          [
+            '\n18. The backup image: Actions → **VPS backup image** → Run workflow on `main`, then, with a GitHub',
+            '    token that can read packages typed at the prompt:',
+            '',
+            '    ```sh',
+            `    ${old18}`,
+            '    ```',
+            '',
+          ].join('\n'),
+        ),
+      ),
+    ).toEqual([noPrompt(old18), backup, named, summary]);
+    // 753389d's Production, steps 1 and 2: the summary's line to run, and the token as in step 18.
+    const oldProduction = `read -rs PAT && printf '%s\\n' "$PAT" | sudo app-deploy menumesh production \\`;
+    expect(
+      tokenDeploys(
+        swap(
+          RUNBOOK,
+          cut(
+            RUNBOOK,
+            ' Its summary\n     prints the two references',
+            '\n\n     It dumps the database first',
+          ),
+          [
+            ' Its summary',
+            '     prints the line to run.',
+            '  2. On the server, with a GitHub token that can read packages (a classic token with',
+            '     `read:packages`), typed at the prompt and never on the command line:',
+            '',
+            '     ```sh',
+            `     ${oldProduction}`,
+            '       prod-vX.Y.Z@sha256:<digest> migrate-<sha>@sha256:<digest>',
+            '     ```',
+          ].join('\n'),
+        ),
+      ),
+    ).toEqual([noPrompt(oldProduction), production, summary]);
+    // Each of step 18's lines taken out alone, or another line between them.
+    const lines18 = (lines: string[]) => lines.map((line) => `    ${line}\n`).join('');
+    for (const at of BACKUP_DEPLOY.keys()) {
+      const without = BACKUP_DEPLOY.filter((_, other) => other !== at);
+      expect(tokenDeploys(swap(RUNBOOK, lines18(BACKUP_DEPLOY), lines18(without)))).toEqual([
+        backup,
+      ]);
+    }
+    expect(
+      tokenDeploys(
+        swap(
+          RUNBOOK,
+          lines18(BACKUP_DEPLOY),
+          lines18([...BACKUP_DEPLOY.slice(0, 2), 'echo "$PAT"', 'unset PAT']),
+        ),
+      ),
+    ).toEqual([backup]);
+    // Production's unset taken out, and its prompt.
+    expect(tokenDeploys(swap(RUNBOOK, '<digest>\n     unset PAT\n', '<digest>\n'))).toEqual([
+      production,
+    ]);
+    const unprompted = `read -rs PAT && echo && printf '%s\\n' "$PAT" | sudo app-deploy menumesh production \\`;
+    expect(
+      tokenDeploys(
+        swap(
+          RUNBOOK,
+          `     sudo -v\n     ${TOKEN_READ} production \\`,
+          `     sudo -v\n     ${unprompted}`,
+        ),
+      ),
+    ).toEqual([noPrompt(unprompted), production]);
+    // Each of the token's words taken out alone: its kind, its deletion, the unset, a refusal.
+    for (const from of [
+      ' with `read:packages` alone and a short',
+      ' deleted on GitHub once the deploy is done, and after a failed one too.',
+      ' `unset PAT` runs however the deploy ended.',
+      '`app-deploy: ghcr.io refused the token` before any `deploying` line',
+      ' `Get "https://ghcr.io/v2/": denied: denied`',
+      ' Then `unset PAT`, that token deleted, and the three lines again with a',
+    ]) {
+      expect(tokenDeploys(swap(RUNBOOK, from, ''))).toEqual([named]);
+    }
+    // Each of the Summaries' words taken out alone, in step 18 and in Production.
+    for (const from of [
+      ', only when no run\n    started by itself',
+      " The\n    Summary's own line to install it, `sudo app-deploy menumesh backup <reference>`, gives no token:",
+      'then a `sudo app-deploy menumesh production …` line that gives no token',
+      " The line to run is step 2's.",
+    ]) {
+      expect(tokenDeploys(swap(RUNBOOK, from, ''))).toEqual([summary]);
+    }
+  });
+
+  it('checks a backup image deploy as 2026-11-30’s was checked, and keeps it out of the settings archive’s and the night’s hours (VPS-162)', () => {
+    expect(backupDeployChecked(RUNBOOK)).toEqual([]);
+    const unchecked =
+      'a backup image deploy is not checked as 2026-11-30’s was: its journal, deploys.log, images.env, the container, backup silent, the fix and WAL shipping after';
+    const unsent =
+      'First install, step 18, doesn’t send the owner to the checks after a backup image deploy';
+    const night =
+      'a backup image deploy may recreate backup while the settings archive and the night run';
+    // 753389d: no checks, step 18 sending nowhere, and the windows of deploys and releases alone.
+    expect(
+      backupDeployChecked(
+        swap(RUNBOOK, cut(RUNBOOK, '- **After a backup image deploy**', '- **The journal:**'), ''),
+      ),
+    ).toEqual([
+      `the RUNBOOK has no afterBackupDeploy (from ${JSON.stringify('- **After a backup image deploy**')})`,
+    ]);
+    expect(
+      backupDeployChecked(
+        swap(
+          RUNBOOK,
+          ', and its checks follow (Deploys on\n    the VPS, After a backup image deploy)',
+          '',
+        ),
+      ),
+    ).toEqual([unsent]);
+    expect(
+      backupDeployChecked(
+        swap(RUNBOOK, cut(RUNBOOK, ' A\n  backup image deploy is a deploy', '\n- **`/srv'), ''),
+      ),
+    ).toEqual([night]);
+    // Each check taken out alone, and each of its words.
+    const block = AFTER_BACKUP_DEPLOY.map((line) => `  ${line}\n`).join('');
+    for (const at of AFTER_BACKUP_DEPLOY.keys()) {
+      const without = AFTER_BACKUP_DEPLOY.filter((_, other) => other !== at)
+        .map((line) => `  ${line}\n`)
+        .join('');
+      expect(backupDeployChecked(swap(RUNBOOK, block, without))).toEqual([unchecked]);
+    }
+    for (const from of [
+      "\n    `WARNING! Your credentials are stored unencrypted in '/run/app-deploy.<random>/config.json'.`,",
+      ' The warning is expected: the login lives',
+      " So is a removal's `Error response from daemon: No such image: ghcr.io/nanu1605/menumesh@sha256:…`:",
+      ' The image replaced, the one a\n    failed switch goes back to, is kept.',
+      '`menumesh-backup-1 backup-<sha> Up … (healthy)`: ',
+      "\n  - When the image brings a fix, the fix's own words counted in the running container's scripts.",
+      "  Then, at least 5 minutes after the deploy, WAL shipping's two lines: ",
+      '`failed_count` as before the deploy, and 0 to 2 in each of the spool and\n  the outbox',
+    ]) {
+      expect(backupDeployChecked(swap(RUNBOOK, from, ''))).toEqual([unchecked]);
+    }
+  });
+
+  it('reads the journal without a pager, and never since today, which hangs on the server’s time zone (VPS-162)', () => {
+    expect(noPager(RUNBOOK)).toEqual([]);
+    const pager = (command: string) => `the RUNBOOK reads the journal through a pager: ${command}`;
+    const today = (command: string) =>
+      `the RUNBOOK reads the journal since today, as the server's time zone has it: ${command}`;
+    // 753389d's lines: the deploys' journal since today, the owner's note's, the night's, and
+    // Logs and alerts' four.
+    expect(
+      noPager(
+        swap(
+          RUNBOOK,
+          '  sudo journalctl -t app-deploy --since -1d --utc -o short-iso --no-pager\n  ```',
+          '  sudo journalctl -t app-deploy --since today\n  ```',
+        ),
+      ),
+    ).toEqual([
+      pager('sudo journalctl -t app-deploy --since today'),
+      today('sudo journalctl -t app-deploy --since today'),
+    ]);
+    expect(
+      noPager(
+        swap(
+          RUNBOOK,
+          '(`sudo journalctl -t app-deploy --since -1h --utc -o short-iso --no-pager`)',
+          '(`sudo journalctl -t app-deploy --utc -o short-iso`)',
+        ),
+      ),
+    ).toEqual([pager('sudo journalctl -t app-deploy --utc -o short-iso')]);
+    const night =
+      'sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=backup --since yesterday -o cat';
+    expect(noPager(swap(RUNBOOK, `${night} --no-pager\n`, `${night}\n`))).toEqual([pager(night)]);
+    const logs = cut(
+      RUNBOOK,
+      '\nsudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh --since -1h',
+      '\n```',
+    );
+    const oldLogs = [
+      '\nsudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh --since -1h -o cat',
+      'sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh COM_DOCKER_COMPOSE_SERVICE=db --since today -o cat',
+      'sudo journalctl -t app-deploy --since today',
+      'sudo journalctl -t app-config-archive --since yesterday',
+      'sudo journalctl CONTAINER_NAME=edge-caddy-1 --since -1h -o cat | grep menumesh.in',
+    ];
+    expect(noPager(swap(RUNBOOK, logs, oldLogs.join('\n')))).toEqual([
+      ...oldLogs.slice(0, 4).map((line) => pager(line.trim())),
+      today(oldLogs[1]),
+      today(oldLogs[2]),
+    ]);
+    // A journal piped into another command needs no --no-pager.
+    expect(
+      noPager(
+        swap(
+          RUNBOOK,
+          '  sudo journalctl -t app-deploy --since -1d --utc -o short-iso --no-pager\n  ```',
+          "  sudo journalctl -t app-deploy --since -1d --utc -o short-iso | grep 'deploying'\n  ```",
+        ),
+      ),
+    ).toEqual([]);
+    // A code span wrapped over two lines is read whole, with its --no-pager or without it.
+    const span = '`sudo journalctl -t app-config-archive --since yesterday --no-pager`';
+    expect(
+      noPager(
+        swap(
+          RUNBOOK,
+          span,
+          '`sudo journalctl -t app-config-archive\n  --since yesterday --no-pager`',
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      noPager(swap(RUNBOOK, span, '`sudo journalctl -t app-config-archive\n  --since yesterday`')),
+    ).toEqual([pager('sudo journalctl -t app-config-archive --since yesterday')]);
+  });
+
+  it('starts production’s scheduler alone, with --no-deps, as step 20’s sitting did (VPS-162)', () => {
+    expect(schedulerAlone(RUNBOOK)).toEqual([]);
+    const problem =
+      'First install, step 20, starts the scheduler with what it depends on, web and db among them';
+    // 753389d's line, the flag alone taken out, and the reason taken out.
+    refuses(
+      schedulerAlone,
+      swap(RUNBOOK, `\`${SCHEDULER_UP}\``, '`sudo app-compose menumesh up -d scheduler`'),
+      problem,
+    );
+    refuses(
+      schedulerAlone,
+      swap(
+        RUNBOOK,
+        '`app-compose` hands `up` and its flags to Compose as they are',
+        '`app-compose` runs it',
+      ),
+      problem,
+    );
+    // The old line given beside the new one.
+    refuses(
+      schedulerAlone,
+      swap(
+        RUNBOOK,
+        ', healthy at its first answered minute call.',
+        ' (or `sudo app-compose menumesh up -d scheduler`), healthy at its first answered minute call.',
+      ),
+      problem,
+    );
+  });
+
+  it('checks a sitting before the key and right before each run, says what the key’s checks and the repeat line print and what a sitting leaves, keeps out of the daily run’s and the digest’s minutes, and records the result in docs/DECISIONS.md (VPS-162)', () => {
+    expect(sittingChecked(RUNBOOK)).toEqual([]);
+    const unchecked =
+      'the restore test puts the key on without its checks before it: the clock, the image, the compose file, the memory, the disk, another one-off, the volumes and input logging';
+    const unthrottled =
+      'the restore test or the drill starts without hostwatch’s throttle flag read right before it';
+    const unsaid = (words: string) => `the restore test doesn’t say: ${words}`;
+    // 753389d's opening: no checks, and the backups' hours alone.
+    expect(
+      sittingChecked(
+        swap(
+          RUNBOOK,
+          cut(RUNBOOK, '- **The monthly restore test**', '\n\n  ```sh\n  sudo journalctl'),
+          [
+            '- **The monthly restore test**, on the second weekend of the month, its Saturday (the 8th to the',
+            "  14th) or the Sunday after, or on the third if the second is missed, as the server team's drills",
+            '  take the first (the first one before the first restaurant); outside 20:20 to 21:30 UTC, the',
+            "  shared server's backups; never while hostwatch reports the server throttled; and never beside",
+            "  another one-off of the server's, as `app-compose`'s memory rule refuses it beside the server",
+            "  team's restore test (docs/DECISIONS.md VPS-132). First the month's copy: the newest whole night",
+            "  names a copy of this month, its line ending `, the month's copy is <id>`, an id of this month, or",
+            "  `, kept in monthly/ as the month's copy` on the night that made it:",
+          ].join('\n'),
+        ),
+      ),
+    ).toEqual([unchecked, ...SITTING_WORDS.slice(0, 3).map(unsaid)]);
+    // Each check taken out alone.
+    const checks = SITTING_CHECKS.map((line) => `  ${line}\n`).join('');
+    for (const at of SITTING_CHECKS.keys()) {
+      const without = SITTING_CHECKS.filter((_, other) => other !== at)
+        .map((line) => `  ${line}\n`)
+        .join('');
+      expect(sittingChecked(swap(RUNBOOK, checks, without))).toEqual([unchecked]);
+    }
+    // The throttle flag taken out before the restore test's run, and before the drill's.
+    for (const run of [RESTORE_RUN, DRILL_LINE]) {
+      expect(sittingChecked(swap(RUNBOOK, `  ${THROTTLE_LINE}\n  ${run}\n`, `  ${run}\n`))).toEqual(
+        [unthrottled],
+      );
+    }
+    // 753389d's record, which named no place, for the test and for the drill.
+    expect(
+      sittingChecked(
+        swap(
+          RUNBOOK,
+          ' in docs/DECISIONS.md, as the server team records theirs in their own\n  (521411e:docs/runbooks/backups.md:149-150).',
+          '.',
+        ),
+      ),
+    ).toEqual([unsaid('Record the date, the night and the result in docs/DECISIONS.md')]);
+    expect(
+      sittingChecked(swap(RUNBOOK, ' in docs/DECISIONS.md, as for the restore test.', '.')),
+    ).toEqual(['the drill records its result nowhere']);
+    // 753389d's step 21: once a night has run, any night.
+    expect(
+      sittingChecked(
+        swap(
+          RUNBOOK,
+          cut(RUNBOOK, '\n21. ', '\n22. '),
+          '\n21. A first restore test and point-in-time drill once a night has run and the WAL has been\n    shipping for an hour, before the first restaurant (Backups and restore (VPS)).',
+        ),
+      ),
+    ).toEqual(['First install, step 21, may take a night from before the app’s schema']);
+    // Each of the key's, the throttle's, the repeat line's and the leftovers' words taken out.
+    for (const [from, words] of [
+      [
+        ': it must print `/etc/apps/menumesh.conf:1` and `/srv/menumesh/.env:1`.',
+        'it must print `/etc/apps/menumesh.conf:1` and `/srv/menumesh/.env:1`',
+      ],
+      [
+        ', and a `0` again ends the sitting with the closing lines.',
+        'and a `0` again ends the sitting with the closing lines',
+      ],
+      [' A `:0` means the', 'A `:0` means the key is not the one the backups were encrypted to'],
+      [
+        ', must print `not throttled` right before each run',
+        'must print `not throttled` right before each run',
+      ],
+      [
+        'When no mount is left, `umount` prints `umount: /run/age-menumesh: not mounted.`, which is fine:\n  ',
+        "When no mount is left, `umount` prints `umount: /run/age-menumesh: not mounted.`, which is fine: `rmdir`'s line is the one that counts",
+      ],
+      [
+        '\n  `umount: /run/age-menumesh: no mount point specified.` and',
+        '`umount: /run/age-menumesh: no mount point specified.`',
+      ],
+      [
+        "\n  again. `rmdir`'s `Directory not empty` means",
+        "`rmdir`'s `Directory not empty` means a file was in the plain folder on `/run`, perhaps the key",
+      ],
+      [
+        ", and a new backup key pair\n  is then the owner's call",
+        "a new backup key pair is then the owner's call",
+      ],
+      [
+        "\n  `sudo docker ps -a --filter label=com.docker.compose.project=menumesh --format '{{.Names}} {{.Status}}'`",
+        "`sudo docker ps -a --filter label=com.docker.compose.project=menumesh --format '{{.Names}} {{.Status}}'`",
+      ],
+      [
+        ', and names it, as `rm -sf` without a service stops and removes every container of\n  the project',
+        'as `rm -sf` without a service stops and removes every container of the project',
+      ],
+    ]) {
+      expect(sittingChecked(swap(RUNBOOK, from, ''))).toEqual([unsaid(words)]);
+    }
+  });
+
+  it('gives the drill production’s time and bounds, runs it on its own, and says a point needs a commit within pitr.sh’s 30 minutes past it, each figure held to pitr.sh (VPS-162)', () => {
+    expect(drillTimed(RUNBOOK, PITR)).toEqual([]);
+    const unsaid = (words: string) => `the drill doesn’t say: ${words}`;
+    const rehearsal = 'the drill gives the rehearsal’s seconds for its time on production';
+    const unquoted =
+      'the drill doesn’t quote what pitr.sh prints when no commit came in the 30 minutes past a point';
+    // 753389d's drill: the rehearsal's 5 seconds, and none of the paragraphs after its point.
+    const old = swap(
+      swap(
+        RUNBOOK,
+        'they wait aside. It ends with\n',
+        'they wait aside. It takes\n  about 5 seconds on the rehearsal and ends with\n',
+      ),
+      cut(RUNBOOK, '\n\n  **A drill on its own**', '\n\n  Its failure lines:'),
+      '',
+    );
+    expect(drillTimed(old, PITR)).toEqual([
+      ...DRILL_WORDS.slice(0, 13).map(unsaid),
+      unquoted,
+      rehearsal,
+    ]);
+    // Its time, its bounds, a drill on its own and a point's commit, each paragraph taken out.
+    expect(
+      drillTimed(swap(RUNBOOK, cut(RUNBOOK, '  **Its time**', '  **A point needs'), ''), PITR),
+    ).toEqual(DRILL_WORDS.slice(0, 8).map(unsaid));
+    expect(
+      drillTimed(
+        swap(RUNBOOK, cut(RUNBOOK, '  **A drill on its own**', '  **Its time**'), ''),
+        PITR,
+      ),
+    ).toEqual([unsaid(DRILL_WORDS[8])]);
+    expect(
+      drillTimed(
+        swap(RUNBOOK, cut(RUNBOOK, '  **A point needs', '  Its failure lines:'), ''),
+        PITR,
+      ),
+    ).toEqual([...DRILL_WORDS.slice(9, 13).map(unsaid), unquoted]);
+    // The first sentence's span alone, and the growth with the hours since the night alone.
+    expect(
+      drillTimed(
+        swap(RUNBOOK, ', for a point 6.5 hours after\n  its night, and longer for a later one', ''),
+        PITR,
+      ),
+    ).toEqual([unsaid(DRILL_WORDS[0])]);
+    expect(
+      drillTimed(
+        swap(
+          RUNBOOK,
+          ' The silence grows with the hours since the night, as the WAL comes\n  at about a file a minute:',
+          '',
+        ),
+        PITR,
+      ),
+    ).toEqual([unsaid(DRILL_WORDS[4])]);
+    expect(
+      drillTimed(
+        swap(
+          RUNBOOK,
+          ', or\n    `the replay to the latest WAL found no transaction at all: …`',
+          '',
+        ),
+        PITR,
+      ),
+    ).toEqual([unsaid(DRILL_WORDS[13])]);
+    // pitr.sh changed under the drill's words: another span of WAL past a point, another wait,
+    // another line for a late file, no refusal of a drill to latest without a transaction.
+    expect(drillTimed(RUNBOOK, swap(PITR, '"@$((point + 1800))"', '"@$((point + 3600))"'))).toEqual(
+      ['pitr.sh no longer takes the WAL up to 30 minutes past the point, as the drill says'],
+    );
+    expect(
+      drillTimed(
+        RUNBOOK,
+        swap(PITR, 'while [ "$waited" -lt 14400 ]; do', 'while [ "$waited" -lt 7200 ]; do'),
+      ),
+    ).toEqual(['pitr.sh no longer waits 4 hours for a replay, as the drill says']);
+    expect(
+      drillTimed(
+        RUNBOOK,
+        swap(
+          PITR,
+          'and no WAL after it is read: if the WAL shipper was down then',
+          'and no WAL after it is read',
+        ),
+      ),
+    ).toEqual([unquoted]);
+    expect(
+      drillTimed(
+        RUNBOOK,
+        swap(
+          PITR,
+          'short="$last went up more than 30 minutes past the point',
+          'short="$last went up late',
+        ),
+      ),
+    ).toEqual(['pitr.sh no longer says a file uploaded late ended the WAL of a point', unquoted]);
+    expect(
+      drillTimed(
+        RUNBOOK,
+        swap(
+          PITR,
+          'the replay to the latest WAL found no transaction at all: the WAL is not reaching the bucket',
+          'the replay to the latest WAL found no transaction at all',
+        ),
+      ),
+    ).toEqual(['pitr.sh no longer refuses a drill to latest that found no transaction']);
+  });
+
+  it('compares web-staging.env with Vercel staging’s settings by names alone before the staging night, by two lines that show no secret, the server’s values standing (VPS-163)', () => {
+    expect(secretsByName(RUNBOOK)).toEqual([]);
+    const uncounted =
+      'the staging night doesn’t count web-staging.env’s secrets by name, never showing a value';
+    const compared =
+      'the staging night compares web-staging.env’s values with Vercel staging’s, which Vercel never shows again';
+    const unsaid = (words: string) => `the staging night’s Before it doesn’t say: ${words}`;
+    // 753389d's bullet: Vercel staging's own values, the file installed again where one differed.
+    expect(
+      secretsByName(
+        swap(
+          RUNBOOK,
+          cut(
+            RUNBOOK,
+            "- `web-staging.env` against Vercel staging's settings.",
+            '- **The same day**',
+          ),
+          `${OLD_STAGING_ENV}\n`,
+        ),
+      ),
+    ).toEqual([uncounted, ...NAMES_WORDS.map(unsaid), compared]);
+    // Each line taken out alone, and the secrets' line made to print their values.
+    for (const line of NAMES_LINES) {
+      expect(secretsByName(swap(RUNBOOK, `  ${line}\n`, ''))).toEqual([uncounted]);
+    }
+    expect(
+      secretsByName(
+        swap(
+          RUNBOOK,
+          SECRET_NAMES_LINE,
+          "sudo grep -E '^(CUSTOMER_COOKIE|RAZORPAY_WEBHOOK|RESEND_WEBHOOK)_SECRET=' /srv/menumesh/env/web-staging.env",
+        ),
+      ),
+    ).toEqual([uncounted]);
+    // Each of its words taken out alone.
+    for (const [from, words] of [
+      [
+        ' The\n  secrets are compared by their names alone, as Vercel never shows a value it marks sensitive again.',
+        NAMES_WORDS[0],
+      ],
+      ['The first line must print `STAFF_EMAIL_DOMAIN=staging.menumesh.in`; ', NAMES_WORDS[1]],
+      [' and how many lines of the file give it a value, never the value', NAMES_WORDS[2]],
+      ['Each name Vercel staging has must count `1`: ', NAMES_WORDS[3]],
+      [' A `0` for a name it has, or a `2`, is\n  mended before the night', NAMES_WORDS[4]],
+      [
+        " No value can be compared, so the server's values stand\n  (docs/DECISIONS.md VPS-163)",
+        NAMES_WORDS[5],
+      ],
+    ]) {
+      expect(secretsByName(swap(RUNBOOK, from, ''))).toEqual([unsaid(words)]);
+    }
+  });
+
+  it('reads a lone throttle WARN of hostwatch’s check as the steal of its own 2 seconds, which passes once the check, run again a minute later, ends clean, in part 2 and at the production night (VPS-163)', () => {
+    expect(throttleReread(RUNBOOK)).toEqual([]);
+    const unsaid = (words: string) =>
+      `part 2 doesn’t say how a lone throttle WARN is read: ${words}`;
+    const unpointed =
+      'the production night’s hostwatch check doesn’t read a lone throttle WARN as part 2 does';
+    const pointer =
+      ' A\n  lone `WARN  throttled: steal N% right now; …` in the check is read as in part 2, step 2.';
+    // 753389d's part 2 line and production night's bullet, which said nothing of it.
+    expect(
+      throttleReread(
+        swap(
+          swap(
+            RUNBOOK,
+            cut(RUNBOOK, ' A lone\n     `WARN  throttled', '\n   - `sudo app-compose menumesh ps'),
+            '',
+          ),
+          pointer,
+          '',
+        ),
+      ),
+    ).toEqual([...REREAD_WORDS.map(unsaid), unpointed]);
+    expect(throttleReread(swap(RUNBOOK, pointer, ''))).toEqual([unpointed]);
+    // Each of its words taken out alone.
+    for (const [from, words] of [
+      [
+        '\n     `WARN  throttled: steal N% right now; the flag is set after 2 runs above 10%`',
+        REREAD_WORDS[0],
+      ],
+      [', the last line\n     then `hostwatch check: 1 problem(s)`', REREAD_WORDS[1]],
+      ["is the steal of the check's own 2 seconds, the flag not\n     set", REREAD_WORDS[2]],
+      [
+        "only hostwatch's runs every 5 minutes set it, after 2 above 10%, and a set flag shows as\n     `CRIT  throttled: …`",
+        REREAD_WORDS[3],
+      ],
+      [
+        ' It passes\n     when the check, run again a minute later, ends `hostwatch check: clean`.',
+        REREAD_WORDS[4],
+      ],
+    ]) {
+      expect(throttleReread(swap(RUNBOOK, from, ''))).toEqual([unsaid(words)]);
+    }
+  });
+
+  it('compares the Supabase address staging’s image is built with against Vercel staging’s before the staging night, staff staying signed in at step 3 only with the same (VPS-163)', () => {
+    expect(sessionAddress(RUNBOOK)).toEqual([]);
+    const uncompared = (words: string) =>
+      `the staging night’s Before it doesn’t compare the image’s Supabase address: ${words}`;
+    const unconditional =
+      'part 3, step 3 doesn’t keep staff signed in only with Vercel staging’s Supabase address';
+    const signedIn =
+      " That secret signs no session: staff and admins stay signed in if staging's image has\n   Vercel staging's Supabase address, and sign in again if not (Before it).";
+    // The first words of VPS-163: no comparison, and staff signed in at step 3 whatever the address.
+    expect(
+      sessionAddress(
+        swap(
+          swap(
+            RUNBOOK,
+            cut(RUNBOOK, "- The address staging's image is built with", '- **The same day**'),
+            '',
+          ),
+          signedIn,
+          " Staff and admins stay signed in: their sessions come from hosted staging's Supabase, and that\n   secret signs none of them.",
+        ),
+      ),
+    ).toEqual([...ADDRESS_WORDS.map(uncompared), unconditional]);
+    expect(sessionAddress(swap(RUNBOOK, signedIn, ''))).toEqual([unconditional]);
+    // Each of its words taken out alone.
+    for (const [from, words] of [
+      [', the GitHub variable `STAGING_SUPABASE_URL`', ADDRESS_WORDS[0]],
+      [
+        " against Vercel staging's\n  `NEXT_PUBLIC_SUPABASE_URL`: both public, compared by eye",
+        ADDRESS_WORDS[1],
+      ],
+      [" The app names the session's cookie\n  after the address's first label", ADDRESS_WORDS[2]],
+      [
+        ', and with another first label they\n  are signed out there, to sign in again',
+        ADDRESS_WORDS[3],
+      ],
+    ]) {
+      expect(sessionAddress(swap(RUNBOOK, from, ''))).toEqual([uncompared(words)]);
+    }
+  });
+
   it('reads every sentence the same however the RUNBOOK wraps it (theft-docs design note 2)', () => {
     let rewrapped = RUNBOOK;
     for (const phrase of REWRAPPED) {
@@ -10943,5 +12088,15 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     expect(releaseTimed(rewrapped)).toEqual([]);
     expect(serverLaunch(rewrapped)).toEqual([]);
     expect(keyFolder(rewrapped)).toEqual([]);
+    // noPager reads command lines, which a reformat never wraps but this test does (the theft's
+    // 'backup --since -180d …'), and its code spans folded, which its own test wraps.
+    expect(tokenDeploys(rewrapped)).toEqual([]);
+    expect(backupDeployChecked(rewrapped)).toEqual([]);
+    expect(schedulerAlone(rewrapped)).toEqual([]);
+    expect(sittingChecked(rewrapped)).toEqual([]);
+    expect(drillTimed(rewrapped, PITR)).toEqual([]);
+    expect(secretsByName(rewrapped)).toEqual([]);
+    expect(throttleReread(rewrapped)).toEqual([]);
+    expect(sessionAddress(rewrapped)).toEqual([]);
   });
 });

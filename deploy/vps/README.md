@@ -3,7 +3,7 @@
 Everything MenuMesh needs on the shared server, and nothing the server team owns. The server runs
 their host scripts (`app-apply`, `app-compose`, `app-deploy`, `hostwatch`); this folder mirrors
 `/srv/menumesh/` and holds the files those scripts check and run. Why each piece is the way it is:
-`docs/DECISIONS.md` VPS-31 to VPS-161. Every step in detail: `docs/RUNBOOK.md`, "The shared server
+`docs/DECISIONS.md` VPS-31 to VPS-163. Every step in detail: `docs/RUNBOOK.md`, "The shared server
 (VPS)".
 
 ## What goes where
@@ -145,11 +145,12 @@ and a pair, naming the one to mend, as the RUNBOOK's disaster recovery and rotat
    `sudo app-compose menumesh up -d db`, then `auth rest realtime storage api-gw`. Auth and Storage
    create their own schemas at start, and the first migration needs them.
 4. The backup image (`app-deploy menumesh backup ...`) and the first deploys, which run the
-   migrations; then `sudo app-compose menumesh up -d scheduler`, production's alone:
-   `scheduler-staging` waits for the staging night, after Vercel staging's cron jobs are disabled.
-   Then a restore test and a point-in-time drill, once a night has run and the WAL has shipped for
-   an hour (`restore-test`, then `pitr-test`, each under its own profile; the RUNBOOK has the
-   commands).
+   migrations; then `sudo app-compose menumesh up -d --no-deps scheduler`, production's alone, and
+   without converging what it depends on: `scheduler-staging` waits for the staging night, after
+   Vercel staging's cron jobs are disabled. Then a restore test and a point-in-time drill, once the
+   first night after production's first deploy has run, the first that holds the app's schema, and
+   the WAL has shipped for an hour (`restore-test`, then `pitr-test`, each under its own profile;
+   the RUNBOOK has the commands).
 5. Rehearse everything before the site file goes in. Then, at the staging night, `web-staging`
    deployed by hand on the commit Vercel staging serves, the site file (the redact file is in since
    the conf), the origin test of authenticated origin pulls for MenuMesh's hosts, the leak test
