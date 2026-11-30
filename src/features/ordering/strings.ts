@@ -37,7 +37,13 @@ const en = {
   loading: 'Loading…',
   /** Sonner's own labels (these English ones are its defaults). */
   toasts: { region: 'Notifications', close: 'Close toast' },
-  legal: { terms: 'Terms', privacy: 'Privacy' },
+  legal: {
+    terms: 'Terms',
+    privacy: 'Privacy',
+    /** On the menu, above these links: Privacy 2.2 and 2.3 in short (docs/DECISIONS.md W-21). */
+    notice:
+      'No account needed to order. MenuMesh keeps your order for this restaurant, and a device cookie for up to 1 year. No ad or tracking cookies.',
+  },
   theme: { group: 'Theme', system: 'System', light: 'Light', dark: 'Dark' },
   networkError: 'We couldn’t reach the restaurant. Check your connection and try again.',
   genericError: 'Something went wrong. Please try again.',
@@ -202,7 +208,12 @@ const hi: Strings = {
   },
   loading: 'लोड हो रहा है…',
   toasts: { region: 'सूचनाएँ', close: 'सूचना बंद करें' },
-  legal: { terms: 'नियम और शर्तें', privacy: 'गोपनीयता नीति' },
+  legal: {
+    terms: 'नियम और शर्तें',
+    privacy: 'गोपनीयता नीति',
+    notice:
+      'ऑर्डर करने के लिए कोई खाता बनाने की ज़रूरत नहीं। MenuMesh आपका ऑर्डर इस रेस्टोरेंट के लिए रखता है, और एक डिवाइस कुकी अधिकतम 1 वर्ष तक रखता है। कोई विज्ञापन या ट्रैकिंग कुकी नहीं।',
+  },
   theme: { group: 'थीम', system: 'सिस्टम', light: 'लाइट', dark: 'डार्क' },
   networkError:
     'रेस्टोरेंट से संपर्क नहीं हो पाया। अपना इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।',
