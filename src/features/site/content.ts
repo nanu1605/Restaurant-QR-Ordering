@@ -263,7 +263,7 @@ const en = {
       },
       {
         q: 'Where is my data kept?',
-        a: 'In India: the app and its database run in Mumbai. Each restaurant’s data is kept apart from every other restaurant’s, and your staff see only what their role allows.',
+        a: 'The app and its database run in Mumbai, India. Encrypted backups are kept with Cloudflare (R2) in its Asia-Pacific region, which can be outside India. Each restaurant’s data is kept apart from every other restaurant’s, and your staff see only what their role allows.',
       },
       {
         q: 'What happens if I stop paying?',
@@ -507,12 +507,11 @@ const en = {
     lead: 'Tell us about your restaurant. We’ll show you MenuMesh on your own menu, set up your tables with you, and you can try MenuMesh free for 14 days on the Growth plan.',
     /** Above the contact details, with and without the form. */
     reachUs: { withForm: 'Or reach us directly', alone: 'Reach us directly' },
-    placeholder: 'Placeholder — the contact details below are filled in before launch.',
-    /** Email, phone and WhatsApp; placeholders until launch (W-2). */
+    /** Email, phone and WhatsApp (docs/DECISIONS.md W-21). */
     ways: [
-      { title: 'Email', detail: '[Support email]' },
-      { title: 'Phone', detail: '[Phone number and hours]' },
-      { title: 'WhatsApp', detail: '[WhatsApp number]' },
+      { title: 'Email', detail: 'support@menumesh.in, for support and billing' },
+      { title: 'Phone', detail: '+91 92441 17127, every day from 10 am to 10 pm IST' },
+      { title: 'WhatsApp', detail: '+91 92441 17127, every day from 10 am to 10 pm IST' },
     ],
     form: {
       label: 'Book a demo',

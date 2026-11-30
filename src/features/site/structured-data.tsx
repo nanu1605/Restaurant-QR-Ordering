@@ -28,9 +28,38 @@ export function JsonLd({ nodes }: { nodes: Node[] }) {
   );
 }
 
-/** Google's site name and logo. Contact details join once the real ones are published. */
+/** Google's site name and logo, with the company and the contact details the site shows (W-21). */
 export function organization(): Node {
-  return { '@type': 'Organization', name: APP_NAME, url: url(), logo: url('/icon/512') };
+  return {
+    '@type': 'Organization',
+    name: APP_NAME,
+    legalName: 'JAINAV INFOTECH PRIVATE LIMITED',
+    url: url(),
+    logo: url('/icon/512'),
+    email: 'support@menumesh.in',
+    telephone: '+91-92441-17127',
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: '8A Brejeshwary Annex, Near Bangali Square',
+      addressLocality: 'Indore',
+      addressRegion: 'Madhya Pradesh',
+      postalCode: '452016',
+      addressCountry: 'IN',
+    },
+    contactPoint: {
+      '@type': 'ContactPoint',
+      contactType: 'customer support',
+      email: 'support@menumesh.in',
+      telephone: '+91-92441-17127',
+      areaServed: 'IN',
+      hoursAvailable: {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+        opens: '10:00',
+        closes: '22:00',
+      },
+    },
+  };
 }
 
 export function website(): Node {

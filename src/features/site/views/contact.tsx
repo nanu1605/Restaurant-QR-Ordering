@@ -22,7 +22,7 @@ async function planChoices() {
 
 /**
  * "Book a demo": the form (docs/DECISIONS.md W-6) when Turnstile is set up,
- * and the contact details (placeholders until launch, W-2).
+ * and the contact details (docs/DECISIONS.md W-21).
  */
 export async function ContactView({
   lang,
@@ -58,12 +58,6 @@ export async function ContactView({
           <h2 id="ways-title" className="text-lg font-semibold text-ink">
             {turnstile ? t.reachUs.withForm : t.reachUs.alone}
           </h2>
-          <p
-            role="note"
-            className="rounded-lg border border-attention/40 bg-attention/5 px-4 py-3 text-sm font-medium text-ink"
-          >
-            {t.placeholder}
-          </p>
           <ul
             className={turnstile ? 'flex flex-col gap-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-3'}
           >

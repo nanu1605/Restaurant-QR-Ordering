@@ -3,8 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KEYS } from '@/features/plans/plan-features';
+import { SITE } from '@/features/site/content';
 import type { SitePricing } from '@/features/site/pricing';
-import { faqPage, JsonLd, softwareApplication } from '@/features/site/structured-data';
+import {
+  faqPage,
+  JsonLd,
+  organization,
+  softwareApplication,
+} from '@/features/site/structured-data';
 
 vi.mock('@/lib/env', () => ({
   getPublicEnv: () => ({ NEXT_PUBLIC_APP_URL: 'https://menumesh.in' }),
@@ -30,6 +36,26 @@ describe('JsonLd', () => {
       name: 'Is </script> safe?',
       acceptedAnswer: { '@type': 'Answer', text: '<b>yes</b>' },
     });
+  });
+});
+
+describe('organization', () => {
+  // docs/DECISIONS.md W-21: the same email and number as the contact page.
+  it('names the company and the contact details the contact page shows', () => {
+    const node = organization() as {
+      legalName: string;
+      email: string;
+      telephone: string;
+      contactPoint: Record<string, unknown>;
+    };
+    expect(node.legalName).toBe('JAINAV INFOTECH PRIVATE LIMITED');
+    const digits = (text: string) => text.replace(/\D/g, '');
+    for (const lang of ['en', 'hi'] as const) {
+      const details = SITE[lang].contact.ways.map((way) => way.detail).join(' ');
+      expect(details, lang).toContain(node.email);
+      expect(digits(details), lang).toContain(digits(node.telephone));
+    }
+    expect(node.contactPoint).toMatchObject({ email: node.email, telephone: node.telephone });
   });
 });
 
