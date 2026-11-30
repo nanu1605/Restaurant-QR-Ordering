@@ -225,6 +225,7 @@ export function MenuView({ qrToken, table }: MenuViewProps) {
 
       <footer className="mt-auto flex flex-col items-center gap-3 px-4 pt-8 pb-6">
         <ThemeSwitch labels={t.theme} />
+        <p className="max-w-sm text-center text-xs text-ink-muted">{t.legal.notice}</p>
         <LegalLinks />
       </footer>
 
