@@ -8264,7 +8264,8 @@ how far back a rewind goes, what proves a backup is ours, and how often the serv
     - `pnpm vps:down` 3 of 3, nothing of the rehearsal's left, nothing else touched.
   - **Measured, on the rehearsal** (Docker Desktop, 15.18 GiB): an idle day is one file a minute
     (188 files in 188 minutes, the scheduler's per-minute writes keeping every minute from being
-    empty), 1.1 to 1.2 KiB each once compressed and encrypted: 1,440 objects and about 1.6 MiB a
+    empty; in fact an idle tick writes nothing, and on production it is commits that write no row:
+    VPS-162), 1.1 to 1.2 KiB each once compressed and encrypted: 1,440 objects and about 1.6 MiB a
     day, about 21,600 objects and 24 MiB in the 15-day window, and about 43,200 requests to write
     and as many to look up a month on the bucket. A file full of incompressible data is 1.4 to 5.2
     MiB of its 16 MiB. A whole night of one database is 6 parts, 5.3 to 5.4 MB, the base the
@@ -13721,10 +13722,11 @@ entries below.
   the rehearsal below then failed the same way, at the same file. Production's `db` runs on
   `checkpoint_timeout` 5min,
   `max_wal_size` 1GB and `archive_timeout` 60, about one WAL file a minute as the scheduler writes
-  every minute, its last checkpoint 4 minutes before the check. The rehearsal never met it, its
-  drill reading about 5 WAL files (65 MiB of its tmpfs, VPS-44), and Left open (Stop C) gave the
-  tmpfs the WAL since the last restartpoint "up to the source's checkpoint distance", which missed
-  the replay's own `max_wal_size`.
+  every minute (in fact commits that write no row, as an idle tick writes nothing: VPS-162), its
+  last checkpoint 4 minutes before the check. The rehearsal never met it, its drill reading about
+  5 WAL files (65 MiB of its tmpfs, VPS-44), and Left open (Stop C) gave the tmpfs the WAL since
+  the last restartpoint "up to the source's checkpoint distance", which missed the replay's own
+  `max_wal_size`.
 
   The replay's command line, in both modes, now has `-c max_wal_size=256MB`, the value
   `restore-db`'s cluster in memory runs on (`bare-postgres.sh --throwaway`). It asks for a
@@ -14067,12 +14069,450 @@ entries below.
   before, with the two `pitr:` lines this entry adds after Postgres's and what the second
   `wal-fetch:` line tells apart; the rest of the drill stays, its 5 seconds on the rehearsal still
   true. Nothing was run against the server, the bucket, staging or production. Step 21's drill is
-  to run again once a backup image with this `pitr.sh` is live on the server. `pnpm vps:check` 55
-  checks, 0 failed, once `wal-fetch.sh`'s `ls | grep` had its `# shellcheck disable=SC2010` with
-  the reason, as `pitr.sh`'s `ls | sed` has; `pnpm format:check`, ESLint on the kit and the test,
-  and `tsc` clean; `pnpm audit --prod --audit-level=high` no finding at that level (2 moderate);
-  the unit tests 1,377 in 74 files (`vps-kit` 126, three new; `vps-runbook` 75), the new summary
-  test passing from Git Bash and from PowerShell.
+  to run again once a backup image with this `pitr.sh` is live on the server (it passed on
+  2026-11-30: VPS-162). `pnpm vps:check` 55 checks, 0 failed, once `wal-fetch.sh`'s `ls | grep`
+  had its `# shellcheck disable=SC2010` with the reason, as `pitr.sh`'s `ls | sed` has;
+  `pnpm format:check`, ESLint on the kit and the test, and `tsc` clean;
+  `pnpm audit --prod --audit-level=high` no finding at that level (2 moderate); the unit tests
+  1,377 in 74 files (`vps-kit` 126, three new; `vps-runbook` 75), the new summary test passing
+  from Git Bash and from PowerShell.
+
+- **VPS-162 · Step 21 passed on production, and the RUNBOOK takes what its three sittings taught
+  (2026-11-30):** First install, step 21, is done, in three sittings. Their record, as the RUNBOOK
+  asks for it, the date, the night, the point and the result: on 2026-11-29 the restore test, on
+  the backup image `da46268`, took the night `2026-11-28T2030Z-1513ae32`, the newest then and the
+  first after production's first deploy, so the first that holds the app's schema, and passed, the
+  app's schema restored into `restore-db` outside the rehearsal for the first time; the drill to
+  `2026-11-29T03:00:00Z` from that night failed that morning on `da46268` (VPS-159) and again at
+  about 14:10 UTC on `a0419b5` (VPS-161); on 2026-11-30 it ran on `753389d`'s image, from the same
+  night to the same point, and passed. VPS-159 and VPS-161 hold the two failures; this entry holds
+  the rest, in the file the RUNBOOK now names for the record.
+
+  The image: PR #44's merge started **VPS backup image** by itself, run 46308041314, green at
+  20:43:17 UTC on 2026-11-29, as a merge that changes `deploy/vps/backup/` does while `VPS_IMAGES`
+  is `true`. Its reference:
+  `backup-753389d8a66fabce56088185d227a325820b1893@sha256:15fa2a508c55222e53d80204c410afd8c87b133bb35518d2549143dec4b82a53`.
+  Before its deploy `images.env` named `a0419b5`'s image, whose first night was whole,
+  `backup 2026-11-29T2030Z-6e64fb40: 6 parts, 5385032 bytes, the month's copy is 2026-11-27T2030Z-2046a5f2`;
+  ten containers were healthy; `pg_stat_archiver` read `000000010000000F00000012` at 06:38:42
+  UTC, `failed_count` 0; and the spool held 1 file, the outbox none. On healthchecks.io
+  production's five checks were green and staging's three grey, never pinged, as staging's
+  scheduler does not run yet; a ninth check, `MenuMesh`, not one of First install, step 3's eight,
+  was grey too.
+
+  The deploy went through at its first try, on 2026-11-30 at 06:43:59 UTC, with one new classic
+  token, `read:packages` alone, for 7 days: `sudo -v`, then
+  `read -rsp 'Paste the token, then Enter: ' PAT && echo && printf '%s\n' "$PAT" | sudo app-deploy menumesh backup <reference>`,
+  then `unset PAT`, and the token deleted on GitHub after. The screen showed
+  `deploying … to backup (menumesh backup)`, `switching backup to …` and
+  `backup is running backup-753389d8a66fabce56088185d227a325820b1893`. The deploy's journal had,
+  in order: Docker's
+  `WARNING! Your credentials are stored unencrypted in '/run/app-deploy.<random>/config.json'.`,
+  its hint of a credential helper and `Login Succeeded`; the `deploying` line; at 06:44:09 the
+  pulled digest, `Removing login credentials for ghcr.io` and `switching backup to …`; Compose's
+  `Container menumesh-backup-1` lines, `Recreate` to `Started`; at 06:44:13
+  `deployed: menumesh backup backup backup-a0419b5…@sha256:200e8d1e… -> backup-753389d8…@sha256:15fa2a50… by ops`;
+  at 06:44:14 the removal of `da46268`'s image, `Untagged:` its tag and its digest and
+  `Deleted: sha256:289826f6…`, then
+  `Error response from daemon: No such image: ghcr.io/nanu1605/menumesh@sha256:289826f6…`; and the
+  `backup is running` line. `deploys.log` gained
+  `2026-11-30T06:44:13Z backup backup backup-a0419b5…@sha256:200e8d1e… -> backup-753389d8…@sha256:15fa2a50… by ops`.
+  The warning is expected: `app-deploy` logs in through a Docker config of the run's own, a folder
+  under `/run` that it removes at the end (521411e:docker/host/app-deploy:213-216). The error is
+  harmless: `prune()`'s `docker rmi` of the old tag took the whole image, so its second, of the
+  digest, found nothing, and its `|| true` goes on (521411e:docker/host/app-deploy:384-415);
+  `a0419b5`'s image, the one a failed switch goes back to, was kept. After it, `images.env` named
+  the new reference (counted, `1`);
+  `menumesh-backup-1 backup-753389d8a66fabce56088185d227a325820b1893 Up 3 minutes (healthy)`; the
+  fix's three phrases, counted in the running container's scripts, gave
+  `/usr/local/bin/pitr.sh:4` and `/usr/local/bin/wal-fetch.sh:1`; `backup`'s journal was silent
+  for 15 minutes; and `pg_stat_archiver` read `…0F0000001B` at 06:47:42 UTC, `failed_count` 0,
+  four files after the switch, with the spool and the outbox at 0.
+
+  The drill's sitting, right after it. Its read-only checks, from 07:04 to 07:05 UTC: the clock
+  synchronized (`yes`); `images.env` naming the new image (`1`); `compose.yml`'s sum
+  `5698f9f195960b1af0ff52280c2ca8e1f5f48664aaf87a7e5551ab84392c5585`, as
+  `git show 753389d:deploy/vps/compose.yml | sha256sum` gives; ten containers healthy;
+  `hostwatch check` clean, steal 0%, disk 9% used and MemAvailable 13.1 GiB;
+  `fits: 11264 MiB of running limits + 1536 MiB + 1536 MiB for the host < 15992 MiB`; 176G
+  available on `/var/lib/docker`; no one-off running; `pg_stat_archiver` at `…0F0000002B`,
+  07:03:43 UTC, `failed_count` 0, the spool and the outbox at 0; 0 dangling volumes; the night's
+  line in `backup`'s journal,
+  `backup 2026-11-28T2030Z-1513ae32: 6 parts, 5385185 bytes, the month's copy is 2026-11-27T2030Z-2046a5f2`;
+  one `public.cron_runs` row that finished from 03:00 to 03:25 UTC on 2026-11-29, the digest's;
+  `/run/age-menumesh` absent; and nothing that records input (no sudoers or PAM setting for it,
+  and `auditd` `inactive`). The key, by the server team's sudo log: the ramfs mounted at 07:36:30
+  UTC (`findmnt` printed `ramfs`), and the key pasted at the block's hidden prompt, written by its
+  `printf … | grep -o … | sudo tee` and made `chmod 600` from 07:37:21 to 07:37:32; then the count
+  of whole keys printed `1`, and the public key matched `/etc/apps/menumesh.conf:1` and
+  `/srv/menumesh/.env:1`. Right before the drill `pg_stat_archiver` read `…0F0000004C` at 07:36:45
+  UTC, `failed_count` 0, the spool and the outbox were at 0, the throttle's line printed
+  `not throttled`, and `headroom 1536` printed `fits` with 11264.
+
+  The drill was the RUNBOOK's line with a point,
+  `sudo app-compose menumesh --profile pitr-test run --rm -e PITR_TARGET=2026-11-29T03:00:00Z -v /run/age-menumesh:/run/age:ro pitr-test`.
+  `app-compose` logged `menumesh: run pitr-test` at 07:37:59 UTC, and the container logged from
+  07:38:01 to 07:43:13, 5 min 12 s in all. Its first three lines were both 2026-11-29 drills' to the
+  character: the night `2026-11-28T2030Z-1513ae32`, its base of the cluster `7712855369233989669`
+  ended at 20:30:15 UTC, from `000000010000000700000012`; 420 WAL files and 0 timeline histories
+  checked and kept (477,573 bytes), through `0000000100000008000000B5`, 0 objects passed over; and
+  the base unpacked as 47 MiB, with WAL segments of 16 MiB. The replay took 19 s, too short for a
+  `still replaying` line, so the downloads, one WAL file at a time with nothing shown between the
+  first two lines, took most of the five minutes. Postgres's lines:
+  `recovery stopping before commit of transaction 27730, time 2026-11-29 03:00:03.459971+00`,
+  `redo done at 8/980001B8` (16.14 s elapsed),
+  `last completed transaction was at log time 2026-11-29 02:59:58.456411+00`, timeline 2 and
+  `archive recovery complete`; then
+  `the replay ended in 19 s, 391 WAL files read from the bucket, the cluster promoted to timeline 2: 64 MiB in /var/lib/postgresql/data`
+  and
+  `the replay's own log: 391 WAL files restored from the bucket, 77 restartpoints done of 77 begun, which removed 385 WAL files`.
+  Every table the night's manifest counted was equal at the night and at the point but
+  `public.cron_runs`, 0 → 14, and `public.metrics_platform_daily`, 0 → 1, the daily run's at 21:30
+  UTC, and the newest migration was `20261121100000` at both. The last line:
+  `pitr test passed: the night of 2026-11-28T2030Z-1513ae32 and the WAL after it, replayed to 2026-11-29T03:00:00Z, its last transaction at 2026-11-29T02:59:58Z`.
+  VPS-161's fix held: 77 restartpoints in the 6.5 hours of WAL, about one at each of `db`'s
+  checkpoints every 5 minutes, all of them done. The 64 MiB is the data folder at the end, not its
+  peak, which nothing read on production; VPS-161's quiet rehearsal held 161 MiB at most.
+
+  The closing lines from `sudo rm -f` ran from 07:43:42 to 07:43:49 UTC and printed nothing, so the
+  key was on the server about 6.5 minutes, from 07:37:21 to 07:43:42. At 07:43:53 the repeat line
+  of If a check fails ran once, though no check had failed, and printed
+  `umount: /run/age-menumesh: no mount point specified.` and
+  `rmdir: failed to remove '/run/age-menumesh': No such file or directory`: util-linux's `umount`
+  says `not mounted.` only while the folder is there. `findmnt -no FSTYPE /run/age-menumesh` and
+  `test -e /run/age-menumesh && echo STOP` printed nothing. After: ten containers healthy, no
+  `-run-` and no `restore-db`; 0 dangling volumes; hostwatch clean; and `app-compose`'s journal of
+  the last 3 hours, ten `menumesh: exec` lines and one `menumesh: run pitr-test`, no `refused:`.
+  The server team confirmed it on their side: nothing mounted as a ramfs, and since 07:00 UTC no
+  hostwatch alert, no failed unit and no OOM kill. Their own backups are `pg_dump` files, so their
+  restore test replays no WAL.
+
+  What 2026-11-29's first sitting left, the one sitting with a restore test, is on no record: its
+  counts of dangling volumes before and after, and its list of the project's containers at the
+  end, were not kept. That afternoon's sitting, a drill alone, found the ten services alone in
+  that list before its drill, no `restore-db` and no `-run-`, and 0 dangling volumes when it
+  ended, its own count before not on record either. Nothing of the server team's prunes volumes
+  (their `521411e` has no `volume prune` or `system prune`), so the morning's test most likely left
+  none; the RUNBOOK keeps a restore test's count UNVERIFIED until a sitting records it.
+
+  The drill's stop settles what the sittings had left open. The replay stopped before a commit 3 s
+  past the point, and the last commit before it came 1.5 s before the point, 5 s before that one.
+  Neither was an app run that writes: the daily run is at 03:00 IST and the digest at 08:45 IST,
+  15 minutes after the point, each retried 30 minutes later
+  (`deploy/vps/config/scheduler/production.crontab:4-9`). So production commits within seconds of
+  a point even while it writes no rows: a commit record carries no block reference, and VPS-161's
+  idle minute had none in its 19 records. Which service commits, and what, is UNVERIFIED. Not the
+  scheduler: its call comes once a minute, not seconds apart, and an idle one is a read that
+  writes nothing (VPS-25; `supabase/migrations/20261108100300_jobs_waiting.sql:3-5`). First, then,
+  a point on production has a commit within seconds after it, well inside the 30 minutes of WAL
+  that `pitr.sh` reads past a point (pitr.sh:201, 575). 2026-11-30's sitting had counted the
+  `cron_runs` rows that finished from 03:00 to 03:25 UTC before the key went on (`1`, the
+  digest's at 03:15 UTC), taking the digest's for the first commit past the point, as VPS-161 had
+  found no row written between the app's runs: too pessimistic, and a count the RUNBOOK does not
+  take. Second, the first sitting's open question, whether anything on production commits while
+  it is idle: it does, within seconds. So a drill to `latest` on a quiet production should find
+  its last transaction well within the 12 minutes of `pitr.sh`'s rule (pitr.sh:906-913), where the
+  first sitting expected it to fail there with no write of the app's just before; no drill to
+  `latest` has run on production yet. Third, the idle WAL. A file a minute is right, as measured
+  on production: 58 in the 58 minutes from `…12` at 06:38:42 to `…4C` at 07:36:45 UTC, and about
+  1.1 KiB each in the bucket (the drill's 420, 477,573 bytes). So the RUNBOOK's "About a file a
+  minute … 1 to 2 KiB each when idle" (WAL shipping), "an outbox file is about 1 KiB idle" (WAL
+  alerts) and a 16 MiB spool file "for each minute that wrote anything (every minute here)" stand.
+  The cause given for them did not: VPS-44 put the rehearsal's file a minute down to the
+  scheduler's per-minute writes, and VPS-159 production's, but an idle tick writes nothing
+  (VPS-25). It is WAL without rows, these commits among it, that gives every minute something for
+  `archive_timeout=60` to close into a file; on the rehearsal most likely the same, UNVERIFIED
+  there. VPS-44's and VPS-159's text now point here, as VPS-159's points to VPS-161, and VPS-161's
+  drill "to run again once a backup image with this `pitr.sh` is live" says that it passed.
+
+  The RUNBOOK's changes, each at its lines in `docs/RUNBOOK.md` as this entry leaves it:
+
+  - First install, step 9 (851-865): a third line of hostwatch's daily run, beside the redaction
+    file's critical and the timer's warning, the warning
+    `images: could not list the images of menumesh's compose file, so no unused image was removed`,
+    until steps 14 and 15 put the env files and the compose file in. That day's cleanup then
+    removes the dangling images alone, and no unused tagged image of any app
+    (521411e:docker/host/hostwatch:1218-1245, the dangling ones at 1239); those steps end it.
+  - Step 10 (866-877): the deploy user is the server team's `install.sh` run again from
+    `/root/kit` with `gha-menumesh-staging.pub` in the kit's `keys/`, their kit refresh, which
+    makes `deploy-menumesh` and installs that key with its forced command, as step 10 ran on
+    2026-11-27 (521411e:docs/runbooks/server.md:918-951; 521411e:docker/host/install.sh:251-276,
+    380-389, 411-434). Their refresh runs it with `--harden`
+    (521411e:docs/runbooks/server.md:944-947). Each later refresh keeps that file in `keys/`, by
+    `install.sh`'s own rule: it rewrites a deploy user's keys from the kit whenever the kit holds a
+    key of that user, a `gha-<app>-<env>.pub` of its app, so a MenuMesh key left out is revoked
+    once another `gha-menumesh-*.pub` is in `keys/`; with none, the installed keys stay as they
+    are and `install.sh` warns `the kit has no keys for deploy-menumesh: …`
+    (521411e:docker/host/install.sh:411-434; 521411e:docs/runbooks/server.md:921-924).
+  - Step 18 (1177-1210): **VPS backup image** run by hand only when no run started by itself, as a
+    merge that changes `deploy/vps/backup/` starts one while `VPS_IMAGES` is `true`
+    (`.github/workflows/vps-backup-image.yml:9-13, 26`), as #44's did, and a second run builds the
+    same image for billed minutes. The run's Summary prints
+    `sudo app-deploy menumesh backup <reference>`, which gives no token, so it fails at the pull
+    and writes a `FAILED` line (521411e:docker/host/app-deploy:89-94, 218-226, 256-263): the
+    RUNBOOK's lines are the ones to run, three, one at a time. `sudo -v` first, so that no sudo
+    prompt meets the pasted token, as the server team's own deploys by hand begin
+    (521411e:docs/runbooks/server.md:852-861); the token read at a prompt that shows, with an `echo`
+    after, as `read -rs PAT` shows none: a line break copied with the line, or an Enter too many,
+    then looks just like the wait, runs `app-deploy` with an empty token and leaves the token
+    pasted after it at bash's prompt; and `unset PAT`, however the deploy ended. The token is
+    named, a classic one with `read:packages` alone, 7 days at most, deleted on GitHub after the
+    deploy, a failed one's too; and so is a refused login, `app-deploy: ghcr.io refused the token`
+    before any `deploying` line, Docker's `Get "https://ghcr.io/v2/": denied: denied` in the
+    journal and a `FAILED` line, nothing pulled or switched, with what follows: `unset PAT`, that
+    token deleted, and the lines again with a new one. On 2026-11-29 the first two tries of
+    `a0419b5`'s deploy were refused so, the cause never found, and the third went through; by
+    `app-deploy`'s code each refusal wrote a `FAILED` line in `deploys.log`
+    (521411e:docker/host/app-deploy:89-94, 144-149, 190, 219-221), UNVERIFIED on the server.
+  - Step 20 (1234-1252): production's scheduler by `up -d --no-deps scheduler`, as it ran on
+    2026-11-28. `app-compose` hands `up` and its flags to Compose as they are
+    (521411e:docker/host/app-compose:207-256), and without `--no-deps` Compose would also bring
+    what `scheduler` depends on, `web`, the gateway, the Supabase services and `db`
+    (`deploy/vps/compose.yml:444-445`), up to date, recreating any whose settings changed (Compose's
+    own behaviour, UNVERIFIED). The kit README's step 4 says the same.
+  - Step 21 (1253-1255), and the README's step 4: the first night after production's first deploy,
+    the first that holds the app's schema, as 2026-11-27's night, before that deploy, held no table
+    of the app's, its migrations not yet run.
+  - Production, steps 1 and 2 (1933-1966): the release's Summary prints a line with no token too
+    (`.github/workflows/vps-build.yml:203-208`), so step 2's lines, with step 18's token, 7 days at
+    most, are the ones to run. Step 2 now says that a service's first deploy, with no image before
+    it (`:none` in `images.env`), stops the service when its switch fails, alerts, and writes
+    `FAILED, stopped: there was no earlier image`, where a later deploy goes back to the image
+    before (521411e:docker/host/app-deploy:437-452), and reads the deploy's journal with
+    `--since -1h --utc -o short-iso --no-pager`. Disaster recovery, step 7's release brought back
+    (2974-2984), takes the same three lines.
+  - When to deploy (1976-1981): a backup image deploy is a deploy, not a release, so the releases'
+    hours don't bind it, but it keeps out of 01:50 to 03:00 IST (20:20 to 21:30 UTC): the settings
+    archive and the night run then, and recreating `backup` would cut the night short. Both of
+    step 21's backup image deploys kept out of it.
+  - After a backup image deploy (1992-2033), where The other services (1985-1991) and step 18 send
+    the owner: five read-only lines, the deploy's journal, `deploys.log`'s last line, `images.env`'s
+    line counted, the container's label and health, and `backup`'s journal of 15 minutes, then
+    WAL shipping's two lines at least 5 minutes after, each with what 2026-11-30's showed, Docker's
+    warning and prune's `No such image` as expected; and, when the image brings a fix, the fix's
+    words counted in the running container's scripts. The container is `(healthy)` already, as
+    `app-deploy` waits for that before its last line (521411e:docker/host/app-deploy:338-383,
+    420-433), so `(health: starting)` means it was recreated or restarted since. The RUNBOOK
+    checked nothing after a backup image deploy.
+  - Every journalctl the RUNBOOK runs that pipes into nothing, in a command block or a code span,
+    has `--no-pager` (1514, 1962, 1996, 2000, 2038-2039, 2153, 2159, 2180, 2762, 3088, 3235,
+    3322-3325, beside Caddy's at 1027, which had it), as a pager waits for keys; and none reads
+    `--since today`, which starts at the server's midnight in a time zone no source gives: the
+    deploys' journal of a day reads `--since -1d --utc -o short-iso` (2039, 3324), and `db`'s
+    `--since -1d` (3323). `--since yesterday` stays (2153, 2159, 3325), as it reaches the last night
+    in any time zone, and so do the three piped lines (1531, 2277, 3326), which no pager holds.
+    The one at 1531, `--since yesterday --until today`, hangs on the time zone too, and stays: it
+    counts a whole day of the server's, in whatever zone it keeps, against a budget of a day, as
+    hostwatch counts the last 24 hours (521411e:docker/host/hostwatch:1042-1045).
+  - The monthly restore test's opening (2231-2270): outside the daily run's and the digest's
+    minutes too, 02:55 to 03:30 and 08:40 to 08:50 IST, as deploys keep out of them, and 20:20 to
+    21:30 UTC given as 01:50 to 03:00 IST; then read-only checks before the key, as step 21's
+    sittings ran them: the clock, the image `BACKUP_IMAGE` names, counted (`1`) by the same line
+    as After a backup image deploy's, `compose.yml`'s sum against the commit installed,
+    `sudo app-compose headroom 1920` (`restore-db`'s 1,536 MiB and `restore-test`'s 384; 1536 for a
+    drill alone), the disk, with the room the test's and the drill's downloads need
+    (`deploy/vps/backup/restore.sh:284-296`, `pitr.sh:234-239`), no other one-off, the dangling
+    volumes counted, and nothing that records input.
+  - The block (2299-2314) and its text (2316-2328): after `sudo chmod 600`, the whole age keys in
+    `identity.txt` counted (`1`, or `2` with Rotation's two, as the line's comment says too; the
+    pattern is `tests/unit/vps-secrets.test.ts:241`'s) and the public key matched in the conf and
+    `.env` (`:1` each), so that a failed paste or the wrong key ends the sitting before a run; then
+    hostwatch's throttle flag, read with no `sudo`, right before each run, the drill's too (2447),
+    as a set flag means no restore test may start (521411e:docker/host/hostwatch:20-21, 577-591).
+    The hidden prompt's dry run stays the sittings' alone, practice that the count now backs, and
+    so do the clipboard steps (VPS-145).
+  - If a check fails (2330-2351): the repeat line runs until `rmdir` prints nothing or, once the
+    folder is gone, `No such file or directory`, as its needless run on 2026-11-30 printed after
+    the closing `rmdir` had passed, with `umount: /run/age-menumesh: no mount point specified.`; by
+    the old words alone it would never have ended there. `umount` prints `not mounted.` when no
+    mount is left, which is fine, as `rmdir`'s line is the one that counts; `Directory not empty`
+    means a file in the plain folder on `/run`, perhaps the key, and a new backup key pair is then
+    the owner's call.
+  - What a sitting leaves (2364-2381): `run --rm` removes the run's container but not
+    `restore-db`, which `rm -sf` names, as without a service it takes every container of the
+    project (Compose's own behaviour, UNVERIFIED); the `docker ps -a` check, and what a `-run-`
+    name `Up` or `Exited`, or a `menumesh-restore-db-1`, means; the `menumesh_restore` network,
+    which may stay (UNVERIFIED); and the dangling volumes, unchanged after a drill alone, `0` after
+    2026-11-29's second sitting and before and after 2026-11-30's, and UNVERIFIED after a restore
+    test, as the one sitting that ran one has no count on record (above). `restore-test` runs the
+    backup image with no tmpfs over the data folder its base declares a volume for, where `backup`
+    and `pitr-test` have one (`deploy/vps/compose.yml:542-547, 654-686, 716-717`), so its run may
+    leave an anonymous volume, which holds none of the night's parts, as they go to `/tmp`
+    (`deploy/vps/backup/restore.sh:241`). The RUNBOOK asks for both counts in the record.
+  - The record (2438-2440, 2548-2549): in this file, as the server team records theirs in their
+    own (521411e:docs/runbooks/backups.md:149-150).
+  - The drill (2442-2562). A drill on its own (2464-2469), as both later sittings ran one: the same
+    hours and checks, `headroom 1536`, the restore test's block to the key's two checks, the
+    throttle's line and the drill, then the closing lines from `sudo rm -f`. Its time (2471-2492):
+    about 5 minutes on production for a point 6.5 hours after its night, most of them the
+    downloads' silence between its first two lines (pitr.sh:537-578), with 2026-11-30's numbers and
+    its replay's own log; that silence grows with the hours since the night, at about a WAL file a
+    minute, so a drill to `latest` late in the day, up to 24 hours after its night, reads 3 times
+    as many or more, a quarter of an hour's silence at that pace, an estimate. The rehearsal's 5
+    seconds stay, as the rehearsal's. Its bounds (2486-2492): 30 minutes for the downloads, 30 for
+    the replay, and never 30 with no new line, where `pitr.sh` waits up to 4 hours, for the replay
+    alone (pitr.sh:782, 842); past them one Ctrl-C, which stops `pitr.sh` and removes its files and
+    its copy of the key (pitr.sh:89-113), then the key off first. A point needs a commit past it
+    (2494-2505): Postgres ends a replay to a point only at a commit or an abort (its own rule,
+    UNVERIFIED in this repository), `pitr.sh` reads WAL only to the first file uploaded more than 30
+    minutes past the point (pitr.sh:201, 575), and with no commit there the drill fails with
+    `pitr.sh`'s line for a late shipper (pitr.sh:823-840), though none was late; the way out is a
+    point a little earlier, and this entry's stop is why any point works on production. Its failure
+    lines (2511-2513, 2528-2531) add `the replay to the latest WAL found no transaction at all`
+    (pitr.sh:909) and a point with no commit after it. The 12 minutes for `latest` (2458) stay, as
+    `pitr.sh` has them (pitr.sh:906-913), and a drill to `latest` on a quiet production should find
+    its last transaction within them, though none has run there yet.
+
+  Not changed: the RUNBOOK's idle WAL (2135-2136, 3354, 3399-3400), right as measured;
+  `compose.yml`'s comments above its four one-offs, which still show `-v /run/age:/run/age:ro`
+  (VPS-160's reason); and the code. Left for later, each a change of code: the workflows'
+  Summaries and comments, which give an `app-deploy` line with no token
+  (`.github/workflows/vps-backup-image.yml:5-6, 74`, `vps-build.yml:203-208`,
+  `vps-release.yml:4-5`); `pitr.sh`'s downloads, which print nothing until they end, and its line
+  for a point with no commit in its 30 minutes, which names only a late shipper (pitr.sh:838); and
+  `app-deploy`, which checks no clock (hostwatch checks it: 521411e:docker/host/hostwatch:899-910).
+  The server team's `app-compose` lists the running services for a run's memory without the run's
+  `--profile` (521411e:docker/host/app-compose:241), so a `restore-db` left running by a test cut
+  off may be counted twice when the next restore test is sized, in the running limits and in the
+  run's own (521411e:docker/host/app-compose:28-46, 237-253), UNVERIFIED as Compose's listing is,
+  and theirs to look at; the closing lines' `rm -sf restore-db` leaves none running, and a drill's
+  run needs no other service. healthchecks.io's ninth check, its plan, the checks' graces and a
+  try of the Telegram line are the owner's.
+
+  `tests/unit/vps-runbook.test.ts` has six new rules, each with its test: `tokenDeploys` (step 18's
+  three lines and Production, step 2's, no command line that reads a token at no prompt, the
+  token's words and a refused one's, and the RUNBOOK's lines, not a Summary's, the ones to run),
+  `backupDeployChecked` (the checks after a backup image deploy, step 18 sending there, and its
+  window), `noPager`, `schedulerAlone`, `sittingChecked` (the checks before the key, the key's two
+  and the throttle's in the block, what the repeat line prints, what a sitting leaves, the hours,
+  the record's place and step 21's night) and `drillTimed` (a drill on its own, its time and how it
+  grows, its bounds and a point's commit, with the 30 minutes, the 4 hours and the failure lines
+  held to `pitr.sh`'s own), and three new places, `afterBackupDeploy`, `deployWindows` and
+  `testStep`. `KEY_LINES` holds the block's 14 lines, not 11, the count's comment with Rotation's
+  `2`; `FAILED_WORDS` the repeat line's new end; `IMAGE_COUNTED`, `images.env`'s line counted, is
+  a line of both `AFTER_BACKUP_DEPLOY` and `SITTING_CHECKS`; and `FOLDER_WORDS`,
+  `RELEASE_BY_TOKEN` and the older rules' anchors follow the new words. Each new test refuses
+  `753389d`'s text in its place with the problems it names, and each of its lines or phrases taken
+  out alone with its one problem. The re-wrap test wraps 465 phrases, not 448, and runs 56 rules,
+  not 51: five of the six new ones, not `noPager`, which reads command lines, which a reformat
+  never wraps but that test does. Each of the six rules made to report nothing fails its own test
+  and no other, 1 of 81, each made in the test file itself and written back after, its sha256
+  checked; titles and comments name VPS-162.
+
+  The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-162;
+  `compose.yml`'s and `tests/unit/vps-kit.test.ts`'s headers still cite VPS-31 to VPS-146. The
+  cut-over's intro stays: of its steps only part 2's journal line changed, by `--no-pager`. Nothing
+  was run against the server, the bucket, staging or production. `pnpm vps:check` 55 checks, 0
+  failed; `pnpm format:check` clean; `pnpm audit --prod --audit-level=high` no finding at that level
+  (2 moderate); the unit tests 1,383 in 74 files (`vps-runbook` 81, six new; `vps-kit` 126).
+
+- **VPS-163 · Part 2 of the server rehearsal checked on production, and staging's secrets taken by
+  name (2026-11-30):** part 2, step 2's checks (docs/RUNBOOK.md:1501-1550), except step 21's
+  (VPS-162), ran on production in one sitting from about 09:47 UTC, nothing public changing; step 3
+  waits for the staging night (1552-1553). Part 2 records nothing itself: its checks show what they
+  name, its deploys take the owner's note of the day (2004-2010, 2016-2018). Both are here.
+
+  Part A, read-only, every line as expected: the time zone `Etc/UTC`, which no source had given, so
+  part 2's `yesterday` (1541) is the UTC day; `hostwatch check` clean, steal 1%; ten services
+  healthy; `deploys.log`, `images.env` and its five images as expected, `MIGRATE_STAGING_IMAGE`
+  equal to `MIGRATE_IMAGE`; one pre-deploy dump, 418,990 bytes; the host scripts' sums
+  `521411e`'s; no prune cron; 176 GiB free; 11264 MiB of running limits, which fit; 175 journal
+  lines on 29 November (UTC), against 45,000; Envoy's `cluster.rest.upstream_cx_destroy_remote` 0;
+  `daily` and `digest` at `HTTP 200`; the archiver at `…0F000000CF`, `failed_count` 0, spool and
+  outbox 0; and `web-staging.env`'s `STAFF_EMAIL_DOMAIN=staging.menumesh.in` and its secrets counted
+  by name: `CUSTOMER_COOKIE_SECRET` 1, `RAZORPAY_WEBHOOK_SECRET` 1, `RESEND_WEBHOOK_SECRET` 0. Whose
+  values they are can't be told: the file's `CUSTOMER_COOKIE_SECRET` is the one `vps:secrets` made
+  (scripts/vps-secrets.mts:422-425) or Vercel staging's, which First install, step 6 asked for until
+  this entry, and its `RAZORPAY_WEBHOOK_SECRET` was filled in by hand there
+  (scripts/vps-secrets.mts:369-374), from a source no record names; and Vercel holds
+  `CUSTOMER_COOKIE_SECRET` in staging and production, different values marked sensitive, which it
+  never shows again, `RAZORPAY_WEBHOOK_SECRET` in staging alone, and no `RESEND_WEBHOOK_SECRET`.
+  Decided with the owner, for staging alone:
+
+  1. Staging moves with the server's own `CUSTOMER_COOKIE_SECRET`; its testers start over. From the
+     switch a phone's device cookie, signed with Vercel's value, fails, and the proxy gives it a new
+     device id (src/features/ordering/device-token.ts:22-42, src/features/ordering/device.ts:26-41),
+     which can't cancel what the old one ordered
+     (supabase/migrations/20260917100400_cancel_after_bill.sql:40-41); signup and Forgot password
+     codes and Team invite links given out before, kept as hashes keyed by the secret, stop matching
+     (src/lib/one-time-code.ts:10-21, src/features/platform/team-actions.ts:39-46), as do the keyed
+     IPs of the rate limits and addresses of the email log (src/features/site/leads.ts:14-17,
+     src/lib/email/resend.ts:45-51). It signs no session: staff and admins keep hosted staging's
+     Supabase sessions, in a cookie named after the first label of the image's Supabase address
+     (src/lib/supabase/cookie-name.ts:1-11), which the image takes from the GitHub variable
+     `STAGING_SUPABASE_URL` (.github/workflows/vps-build.yml:139), if that is Vercel staging's
+     address, which is UNVERIFIED. So the staging night's Before it compares the two by eye, both
+     public (1592-1597), and part 3, step 3 says either outcome (1741-1742).
+  2. Whether the server's `RAZORPAY_WEBHOOK_SECRET` is that of Razorpay's test-mode staging webhook
+     can't be told, so the owner sets the webhook's secret to the server's value right after
+     staging's record moves. The app refuses any other signature with 400
+     (src/app/api/webhooks/razorpay/route.ts:25-36), and Razorpay retries (442-443, 546).
+  3. No Resend webhook exists, and the app answers Resend's webhook with 503 while the secret is
+     unset (src/app/api/webhooks/resend/route.ts:21-22), as `vps:probe` accepts
+     (scripts/vps-probe.mts:83-87, 706-721): nothing is due until one is set up.
+
+  Part B, from about 09:55 UTC (1525-1535): `scheduler` stopped in 0.49 s, exit 143, as VPS-38
+  measured, healthy 44 s after its start; `backup` in 0.41 s, exit 130, healthy 15 s after; both
+  journals silent; the archiver at `…0F000000D6`, `failed_count` 0; the spool and the outbox at 0
+  and 2, then 1 and 0, then 0 and 0. A slip stopped `backup` twice, down about a minute; archiving
+  never failed. Docker's init passes the stop signal on to crond, `backup`'s being its Postgres
+  image's `SIGINT` (deploy/vps/compose.yml:427-429, 509-510), and exits with 128 and the signal's
+  number, its own rule, UNVERIFIED here but borne out by both codes: 130 for `SIGINT`'s 2, as 143
+  for `SIGTERM`'s 15.
+
+  Part C: **VPS release** run 46395994385, 10:01:09 to 10:03:25 UTC, both jobs green, made
+  `prod-v0.9.1@sha256:abaa57b2a1c5b15e18a36b7b4615ab8bc23254ac5e14bf8c352f8becf17e6f69` of
+  `753389d8a66fabce56088185d227a325820b1893`, reusing that commit's migrate image
+  (.github/workflows/vps-build.yml:153-164),
+  `migrate-753389d8a66fabce56088185d227a325820b1893@sha256:2e032cd926ac22d6e2c142b9c67bdb14ff029753f21fc0eee9c96047367061d6`.
+  It is `v0.9.0`'s app: since `81ba68c` no file under `src/`, no `Dockerfile` and no migration
+  changed. Of part 2's deploys (1511-1513), the staging and the production one were First install,
+  step 19's of 28 November, whose lines Part A read in `deploys.log`, beside production's
+  pre-deploy dump; its rollback then took three deploys, no `FAILED` line anywhere:
+  - D1, Production, step 2's lines, one token deleted on GitHub after: `deploying` at 10:07:38
+    UTC, a dump of 1,619,130 bytes at 10:07:48, `migrate: nothing to apply, at 20261121100000`
+    (deploy/vps/migrate/migrate.sh:138), the switch at 10:07:49, live at 10:07:54,
+    `production web prod-v0.9.0@sha256:97e584bc… -> prod-v0.9.1@sha256:abaa57b2… by ops`, health
+    200 on `753389d`, `prod-v0.9.0` kept (521411e:docker/host/app-deploy:389-415). Rolled back.
+  - D2, by hand: `sudo app-deploy menumesh production prod-v0.9.0@sha256:97e584bc6f0a47c6ec40787304dfda0d10ccee85fd2746b229eda9896b60c172`,
+    `deploying` at 10:18:44, no login, pull or migrate, live at 10:18:49, health 200 on `81ba68c`,
+    a dump of 1,619,130 bytes, `MIGRATE_IMAGE` unchanged. Replaced by D3.
+  - D3, the same form for `prod-v0.9.1`, still live: `deploying` at 10:24:12, live at 10:24:17,
+    health 200 on `753389d`, three dumps, all of the day (521411e:docker/host/app-deploy:297-303).
+
+  Part E: `hostwatch check` printed
+  `WARN  throttled: steal 36% right now; the flag is set after 2 runs above 10%`, one problem, and
+  run again at once, `throttled: no (steal 0%; over 10% for 2 runs sets it)` and
+  `hostwatch check: clean`; ten services healthy; the scheduler's journal of 4 hours empty, no call
+  missed at `web`'s three switches of about 5 s. Production runs `v0.9.1`, which no one uses yet.
+
+  The RUNBOOK's changes, at its lines as this entry leaves them: part 2's `hostwatch check`
+  (1502-1507), where a lone throttle `WARN` passes once the check, run again a minute later, ends
+  clean, as `check` reads steal over its own 2 seconds and only hostwatch's runs every 5 minutes
+  set the flag, after 2 above 10% (521411e:docker/host/hostwatch:3, 47, 521-546, 577-600,
+  1459-1466), with a pointer from the production night's (1832-1838); `backup`'s 130, for 143
+  (1525-1527); the staging night's Before it (1569-1597), by names where it compared values no one
+  can see, the server's values standing, a `2` keeping one line and a `0` taking a new value, and
+  the image's Supabase address against Vercel staging's, by eye; First install, step 6 (771-776),
+  no longer promising Vercel's cookie secret; part 3, step 3 (1734-1744), and the night's way back
+  (1804-1807), for decisions 1 and 2, what the secret signed or keyed ending and staff signed in
+  only with the same address; Rotation's line for a new `CUSTOMER_COOKIE_SECRET` (1328-1330), which
+  now names the codes and invite links too; and the cut-over's intro (1402-1403), which now names
+  this entry. The RUNBOOK lines VPS-162 gives are from before these changes: each past First
+  install, step 6, now stands 2 to 44 lines further on.
+
+  Left for later, in the RUNBOOK: Rolling back by hand (2014-2019) says neither that only the
+  release just before stays on the server for a rollback with no token
+  (521411e:docker/host/app-deploy:384-415), nor that a production deploy dumps first and keeps three
+  (521411e:docker/host/app-deploy:273-303); a rollback across a night needs Hostinger's nightly
+  image prune off (521411e:docs/runbooks/server.md:51-53), which no step checks; part 2's rollback
+  needs a second release, as `v0.9.1` was; part 2's day count gives no zone; and Rotating secrets'
+  row for `CUSTOMER_COOKIE_SECRET` (544) names only the device ids, as Rotation's line did.
+  `tests/unit/vps-runbook.test.ts` has three new rules, each with its test, `secretsByName`,
+  `throttleReread` and `sessionAddress`. The range the RUNBOOK, `deploy/vps/README.md` and
+  `docs/SPEC.md` cite is now VPS-31 to VPS-163. The docs change ran nothing against the server;
+  `pnpm format:check` clean; the unit tests 1,386 in 74 files (`vps-runbook` 84, three new;
+  `vps-kit` 126).
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
