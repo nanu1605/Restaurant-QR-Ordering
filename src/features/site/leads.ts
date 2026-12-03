@@ -9,7 +9,7 @@ import { escapeHtml, sendEmail, type EmailConfig } from '@/lib/email/resend';
 import { getServerEnv } from '@/lib/env.server';
 import type { Database } from '@/types/database';
 
-import type { Lead } from './schemas';
+import { leadSchema, type Lead } from './schemas';
 
 /** A keyed hash of the visitor's IP: enough for the rate limit, not the address itself. */
 export function hashIp(ip: string): string {
@@ -73,6 +73,9 @@ export async function notifyLead(
     await sendEmail(config, {
       to: [to],
       ...leadEmail(lead, plan?.data?.name ?? null, appUrl, leadId),
+      // Replies reach the visitor: their address, checked again as the form checks it since it
+      // becomes a header, or none when they left it empty.
+      replyTo: leadSchema.shape.email.safeParse(lead.email ?? '').data ?? undefined,
       idempotencyKey: `lead/${leadId}`,
     });
   } catch (error) {

@@ -80,6 +80,9 @@ export function phoneDigits(value: string): string {
 /** A plain address: nothing a mailto link would read as more of the email (as in SQL). */
 const EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 
+/** Whether a contact is an email address the Get help form takes. */
+export const isContactEmail = (contact: string) => EMAIL.test(contact);
+
 // The Get help form.
 export const supportRequestSchema = z
   .object({
@@ -102,7 +105,7 @@ export const supportRequestSchema = z
   })
   .superRefine((value, ctx) => {
     if (value.contact_method === 'email') {
-      if (!EMAIL.test(value.contact)) {
+      if (!isContactEmail(value.contact)) {
         ctx.addIssue({ code: 'custom', path: ['contact'], message: 'Enter an email address.' });
       }
     } else if (!/^\d{10}$/.test(phoneDigits(value.contact))) {
