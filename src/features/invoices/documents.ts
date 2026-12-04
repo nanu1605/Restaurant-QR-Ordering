@@ -59,6 +59,31 @@ function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** A stored PDF as the database sends it (base64), checked whole against its SHA-256. */
+function storedPdf(data: unknown): TaxDocumentPdf {
+  const stored = storedPdfSchema.parse(data);
+  const bytes = new Uint8Array(Buffer.from(stored.pdf, 'base64'));
+  if (sha256(bytes) !== stored.sha256) {
+    throw new Error(`The PDF of ${stored.number} did not arrive whole`);
+  }
+  return {
+    kind: stored.kind,
+    id: stored.id,
+    number: stored.number,
+    variant: stored.variant,
+    deliverable: stored.deliverable,
+    bytes,
+  };
+}
+
+/**
+ * A page of stored PDFs, as public.platform_tax_document_pdfs and
+ * public.restaurant_export_tax_document_pdfs send them, each checked whole.
+ */
+export function parseStoredPdfs(data: unknown): TaxDocumentPdf[] {
+  return z.array(z.unknown()).parse(data).map(storedPdf);
+}
+
 /**
  * The PDF of a document (an invoice or a credit note, by its id; `only` its kind, when it is known)
  * the caller may download, as stored: `variant` null for the default copy. Null when there is none
@@ -78,19 +103,7 @@ export async function getTaxDocumentPdf(
     });
     if (error) throw new Error(`Could not load the document's PDF: ${error.message}`);
     if (data === null) continue;
-    const stored = storedPdfSchema.parse(data);
-    const bytes = new Uint8Array(Buffer.from(stored.pdf, 'base64'));
-    if (sha256(bytes) !== stored.sha256) {
-      throw new Error(`The PDF of ${stored.number} did not arrive whole`);
-    }
-    return {
-      kind: stored.kind,
-      id: stored.id,
-      number: stored.number,
-      variant: stored.variant,
-      deliverable: stored.deliverable,
-      bytes,
-    };
+    return storedPdf(data);
   }
   return null;
 }

@@ -297,9 +297,31 @@ select set_eq(
       ('public.platform_tax_document_signing'),
       ('public.store_signed_tax_document'),
       -- an invoice's or credit note's email sent again (money.record)
-      ('public.platform_send_tax_document_again')
+      ('public.platform_send_tax_document_again'),
+      -- the register for the CA's export and the year's archive, and its PDFs (money.view)
+      ('public.platform_tax_register'),
+      ('public.platform_tax_document_pdfs')
   $$,
   'authenticated can execute only the allowlisted functions'
+);
+
+-- A restaurant's data export reads its invoices, credit notes and their PDFs as the server builds
+-- it (the service role) alone (SA-103).
+select set_eq(
+  $$
+    select n.nspname || '.' || p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('restaurant_export_tax_documents', 'restaurant_export_tax_document_pdfs')
+      and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+  $$,
+  $$
+    values ('public.restaurant_export_tax_documents'), ('public.restaurant_export_tax_document_pdfs')
+  $$,
+  'the data export''s readers of tax documents are executable by the server only'
 );
 
 -- The tax documents job's functions are the server's (the service role) alone (SA-109).

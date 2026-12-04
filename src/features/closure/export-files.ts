@@ -1,3 +1,14 @@
+import { CREDIT_REASON_TEXT, paymentLabel } from '@/features/invoices/pdf/layout';
+import {
+  deliverableSize,
+  pdfPath,
+  refundLabel,
+  restaurantStatus,
+  type PdfToRead,
+  type RegisterCreditNote,
+  type RegisterDocument,
+  type RegisterInvoice,
+} from '@/features/invoices/register';
 import { csvDateTime, paiseToRupees, toCsv, type CsvCell } from '@/features/reports/csv';
 import { APP_NAME } from '@/lib/config';
 import type { Database } from '@/types/database';
@@ -5,7 +16,9 @@ import type { Database } from '@/types/database';
 /**
  * What a restaurant's data export holds (docs/DECISIONS.md SA-93). Each table
  * names its columns, so a new column stays out until someone decides it
- * belongs: no logins or user ids, no QR tokens, no device ids.
+ * belongs: no logins or user ids, no QR tokens, no device ids. MenuMesh's own
+ * tax invoices and credit notes to the restaurant come as two CSVs and their
+ * PDFs (SA-103): only the copies the restaurant receives.
  */
 
 type Tables = Database['public']['Tables'];
@@ -193,6 +206,63 @@ export const exportMemoryEstimate = (counts: ExportCounts) =>
  */
 export const EXPORT_MEMORY_CAP = 512 * 1024 * 1024;
 
+/**
+ * The most bytes of tax invoice and credit note PDFs one export holds (docs/DECISIONS.md SA-103):
+ * about 500 signed documents, decades of a restaurant's subscription. With the rest of a large
+ * export the ZIP stays well inside the bucket's 50 MiB. PDFs past it are left out and named in
+ * pdfs_not_included.txt.
+ */
+export const EXPORT_PDF_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Bytes of memory a PDF byte takes while the ZIP is built: a few at a time as base64 text and as
+ * bytes, then deflated in its entry and again in the finished ZIP.
+ */
+export const EXPORT_PDF_MEMORY_FACTOR = 3;
+
+/** How many bytes of PDFs a build may take: what its rows leave of its limit, at most the cap. */
+export const exportPdfBudget = (rowBytes: number, limit: number) =>
+  Math.max(
+    0,
+    Math.min(EXPORT_PDF_MAX_BYTES, Math.floor((limit - rowBytes) / EXPORT_PDF_MEMORY_FACTOR)),
+  );
+
+/** The PDFs an export holds, and the documents whose PDF it leaves out. */
+export type ExportPdfPlan = {
+  /** Each the copy its restaurant receives, with its place in the ZIP. */
+  included: (PdfToRead & { path: string })[];
+  /** Numbers of the documents whose PDF didn't fit. */
+  leftOut: string[];
+};
+
+/**
+ * Which PDFs an export holds, by number, up to `maxBytes`: for each document the copy its
+ * restaurant receives (the signed one, or the unsigned one of a document that isn't signed), and
+ * none for a document still being signed or drawn (its row says so). From the first that doesn't
+ * fit on, the PDFs are left out.
+ */
+export function planExportPdfs(docs: RegisterDocument[], maxBytes: number): ExportPdfPlan {
+  const plan: ExportPdfPlan = { included: [], leftOut: [] };
+  let bytes = 0;
+  for (const doc of docs) {
+    const size = deliverableSize(doc);
+    if (size === null) continue;
+    if (plan.leftOut.length > 0 || bytes + size > maxBytes) {
+      plan.leftOut.push(doc.number);
+      continue;
+    }
+    plan.included.push({
+      id: doc.id,
+      kind: doc.kind,
+      number: doc.number,
+      size,
+      path: pdfPath(doc.kind, doc.number, true),
+    });
+    bytes += size;
+  }
+  return plan;
+}
+
 type Columns = typeof COLUMNS;
 type RowOf<T extends keyof Columns> = Pick<
   Tables[T]['Row'],
@@ -218,14 +288,25 @@ export type ExportData = {
   bills: RowOf<'bills'>[];
   billPayments: RowOf<'bill_payments'>[];
   subscriptionPayments: RowOf<'subscription_payments'>[];
+  /** MenuMesh's tax invoices and credit notes to the restaurant, invoices first, by number. */
+  taxDocuments: RegisterDocument[];
 };
 
 const rupees = (paise: number | null): CsvCell => (paise === null ? null : paiseToRupees(paise));
 const yesNo = (value: boolean) => (value ? 'Yes' : 'No');
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-/** The files, one at a time, so each can be compressed and let go of. */
-export function* exportFiles(data: ExportData, builtAt: Date) {
+const LEFT_OUT_FILE = 'pdfs_not_included.txt';
+
+/**
+ * The files, one at a time, so each can be compressed and let go of. The PDFs `pdfs` plans are
+ * read and added by the build; their CSV rows name them.
+ */
+export function* exportFiles(
+  data: ExportData,
+  builtAt: Date,
+  pdfs: ExportPdfPlan = planExportPdfs(data.taxDocuments, EXPORT_PDF_MAX_BYTES),
+) {
   const { restaurant } = data;
   const { timezone } = restaurant;
   const when = (iso: string | null) => (iso ? csvDateTime(iso, timezone) : null);
@@ -233,6 +314,10 @@ export function* exportFiles(data: ExportData, builtAt: Date) {
     name,
     text: toCsv({ headers, rows }),
   });
+  const paths = new Map(pdfs.included.map((pdf) => [pdf.id, pdf.path]));
+  const leftOut = new Set(pdfs.leftOut);
+  const pdfCell = (doc: RegisterDocument) =>
+    paths.get(doc.id) ?? (leftOut.has(doc.number) ? `Left out: see ${LEFT_OUT_FILE}` : null);
 
   yield {
     name: 'README.txt',
@@ -250,8 +335,15 @@ export function* exportFiles(data: ExportData, builtAt: Date) {
       'bills.json            The same, each with its lines and the details printed on it',
       'bill_payments.csv     Payments recorded against bills',
       `subscription_payments.csv  What was paid to ${APP_NAME}`,
+      `invoices.csv          ${APP_NAME}'s GST tax invoices for those payments`,
+      'credit_notes.csv      Their credit notes, for refunds and corrections',
+      'invoices/, credit_notes/  Their PDFs, as the restaurant receives them (none while one is being signed)',
+      ...(pdfs.leftOut.length > 0
+        ? [`${LEFT_OUT_FILE}  The PDFs this copy leaves out, and how to get them`]
+        : []),
       '',
       `Amounts in CSV files are in rupees; in JSON files they are in paise. Times in CSV files are in ${timezone}; in JSON files they are in UTC.`,
+      'The dates of tax invoices and credit notes are their dates in India.',
       '',
     ].join('\r\n'),
   };
@@ -451,4 +543,116 @@ export function* exportFiles(data: ExportData, builtAt: Date) {
       p.razorpay_payment_id,
     ]),
   );
+  const invoices = data.taxDocuments.filter(
+    (doc): doc is RegisterInvoice => doc.kind === 'invoice',
+  );
+  yield csv(
+    'invoices.csv',
+    [
+      'Number',
+      'Date',
+      'For',
+      'Billed to',
+      'GSTIN',
+      'Place of supply',
+      'State code',
+      'SAC',
+      'Taxable value',
+      'CGST',
+      'SGST',
+      'IGST',
+      'Total',
+      'Paid by',
+      'Razorpay payment ID',
+      'Paid on',
+      'Credited',
+      'Replaces',
+      'Status',
+      'PDF',
+    ],
+    invoices.map((doc) => [
+      doc.number,
+      doc.issueDate,
+      doc.description,
+      doc.recipient.legalName,
+      doc.recipient.gstin,
+      doc.placeOfSupply.name,
+      doc.placeOfSupply.code,
+      doc.sac,
+      rupees(doc.taxablePaise),
+      rupees(doc.cgstPaise),
+      rupees(doc.sgstPaise),
+      rupees(doc.igstPaise),
+      rupees(doc.totalPaise),
+      paymentLabel(doc),
+      doc.razorpayPaymentId,
+      doc.paidOn,
+      rupees(doc.creditedPaise),
+      doc.replacesNumber,
+      restaurantStatus(doc),
+      pdfCell(doc),
+    ]),
+  );
+  const notes = data.taxDocuments.filter(
+    (doc): doc is RegisterCreditNote => doc.kind === 'credit_note',
+  );
+  yield csv(
+    'credit_notes.csv',
+    [
+      'Number',
+      'Date',
+      'Against invoice',
+      'Invoice date',
+      'Reason',
+      'Billed to',
+      'GSTIN',
+      'Place of supply',
+      'State code',
+      'Taxable value',
+      'CGST',
+      'SGST',
+      'IGST',
+      'Total',
+      'Refunded by',
+      'Razorpay refund ID',
+      'Razorpay payment ID',
+      'Refunded on',
+      'Status',
+      'PDF',
+    ],
+    notes.map((note) => [
+      note.number,
+      note.issueDate,
+      note.invoiceNumber,
+      note.invoiceIssueDate,
+      CREDIT_REASON_TEXT[note.reason],
+      note.recipient.legalName,
+      note.recipient.gstin,
+      note.placeOfSupply.name,
+      note.placeOfSupply.code,
+      rupees(note.taxablePaise),
+      rupees(note.cgstPaise),
+      rupees(note.sgstPaise),
+      rupees(note.igstPaise),
+      rupees(note.totalPaise),
+      refundLabel(note),
+      note.refund?.razorpayRefundId ?? null,
+      note.razorpayPaymentId,
+      note.refund?.refundedOn ?? null,
+      restaurantStatus(note),
+      pdfCell(note),
+    ]),
+  );
+  if (pdfs.leftOut.length > 0) {
+    yield {
+      name: LEFT_OUT_FILE,
+      text: [
+        `This copy leaves out the PDFs of these ${APP_NAME} tax invoices and credit notes: with the rest they come to more than one export holds. invoices.csv and credit_notes.csv still list them.`,
+        `Download each from the Subscription page while the account is open, or write to support@menumesh.in for them.`,
+        '',
+        ...pdfs.leftOut,
+        '',
+      ].join('\r\n'),
+    };
+  }
 }

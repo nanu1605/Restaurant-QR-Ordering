@@ -313,3 +313,287 @@ export function documentRow(doc: TaxDocumentSnapshot): Record<string, unknown> {
     refunded_at: doc.refund?.refundedAt ?? null,
   };
 }
+
+/** The restaurant the register rows here belong to. */
+export const REGISTER_RESTAURANT = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
+
+/**
+ * A document as the registers list it (public.platform_tax_register and
+ * public.restaurant_export_tax_documents): its copy, its payment or refund by India day, and which
+ * PDFs are stored (none, unless `extra` gives their sizes). `extra` sets any other key: a credit
+ * note's invoice_total_paise is its own total unless set.
+ */
+export function registerRow(
+  doc: TaxDocumentSnapshot,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const india = (at: string) => new Date(Date.parse(at) + 330 * 60_000).toISOString().slice(0, 10);
+  const common = {
+    kind: doc.kind,
+    id: doc.id,
+    number: doc.number,
+    financial_year: doc.number.slice(3, 10),
+    issue_date: doc.issueDate,
+    issued_at: doc.issuedAt,
+    restaurant_id: REGISTER_RESTAURANT,
+    recipient_legal_name: doc.recipient.legalName,
+    recipient_trade_name: doc.recipient.tradeName,
+    recipient_gstin: doc.recipient.gstin,
+    recipient_is_sez: doc.recipient.isSez,
+    place_of_supply_code: doc.placeOfSupply.code,
+    place_of_supply_name: doc.placeOfSupply.name,
+    supply_type: doc.supplyType,
+    purpose: doc.purpose,
+    description: doc.description,
+    sac: doc.sac,
+    rate_bps: doc.rateBps,
+    taxable_paise: doc.taxablePaise,
+    cgst_paise: doc.cgstPaise,
+    sgst_paise: doc.sgstPaise,
+    igst_paise: doc.igstPaise,
+    total_paise: doc.totalPaise,
+    signing_mode: doc.signingMode,
+    review_reasons: [],
+    unsigned_size: null,
+    signed_size: null,
+  };
+  const none = {
+    payment_source: null,
+    payment_mode: null,
+    paid_on: null,
+    replaces_number: null,
+    credited_paise: null,
+    invoice_number: null,
+    invoice_issue_date: null,
+    invoice_total_paise: null,
+    reason: null,
+    refund_source: null,
+    razorpay_refund_id: null,
+    refund_mode: null,
+    refunded_on: null,
+  };
+  if (doc.kind === 'invoice') {
+    return {
+      ...common,
+      ...none,
+      razorpay_payment_id: doc.razorpayPaymentId,
+      payment_source: doc.paymentSource,
+      payment_mode: doc.paymentMode,
+      paid_on: doc.paidAt ? india(doc.paidAt) : null,
+      credited_paise: 0,
+      ...extra,
+    };
+  }
+  return {
+    ...common,
+    ...none,
+    razorpay_payment_id: null,
+    invoice_number: doc.invoiceNumber,
+    invoice_issue_date: doc.invoiceIssueDate,
+    invoice_total_paise: doc.totalPaise,
+    reason: doc.reason,
+    refund_source: doc.refund?.source ?? null,
+    razorpay_refund_id: doc.refund?.razorpayRefundId ?? null,
+    refund_mode: doc.refund?.mode ?? null,
+    refunded_on: doc.refund ? india(doc.refund.refundedAt) : null,
+    ...extra,
+  };
+}
+
+/** The ids of the register rows here: 00000000-0000-4000-8000-000000000011 for 11. */
+export const registerId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** An unregistered restaurant in another state. */
+const unregistered = (name: string, code: string, state: string) => ({
+  ...MP_RECIPIENT,
+  legalName: name,
+  tradeName: null,
+  addressLine2: null,
+  city: state,
+  stateCode: code,
+  stateName: state,
+});
+export const KARNATAKA_RECIPIENT = unregistered('Sample Bistro Private Limited', '29', 'Karnataka');
+export const GUJARAT_RECIPIENT = unregistered('Sample Caterers Private Limited', '24', 'Gujarat');
+
+/**
+ * The register of a worked December 2026 (the CA's export tests and its sample): an autopay invoice in Madhya Pradesh (unregistered), one paid in
+ * November by link to a registered restaurant in Maharashtra, one to an SEZ unit, a setup fee to an
+ * unregistered restaurant in Karnataka (inter-State, under Rs 1 lakh), an amount typed by hand paid
+ * in October, an inter-State invoice of Rs 1,18,000 to an unregistered restaurant (B2CL), and one
+ * made without billing details; then a partial refund of the first, a full refund of the second by
+ * Razorpay in November, and a partial refund of the large one.
+ */
+export function decemberRegisterRows(): Record<string, unknown>[] {
+  return [
+    registerRow(
+      intraInvoice({
+        id: registerId(11),
+        number: 'MM/2026-27/00011',
+        issuedAt: '2026-12-01T04:00:00+00:00',
+        issueDate: '2026-12-01',
+        paidAt: '2026-12-01T03:59:00+00:00',
+      }),
+      { unsigned_size: 26_250, signed_size: 38_095, credited_paise: 30000 },
+    ),
+    registerRow(
+      interInvoice({
+        id: registerId(12),
+        number: 'MM/2026-27/00012',
+        issuedAt: '2026-12-01T05:00:00+00:00',
+        issueDate: '2026-12-01',
+        paymentSource: 'payment_link',
+        razorpayPaymentId: 'pay_SampleLink02',
+        // 30 November, 23:59 in India.
+        paidAt: '2026-11-30T18:29:00+00:00',
+      }),
+      { unsigned_size: 25_806, credited_paise: 106082 },
+    ),
+    registerRow(
+      intraInvoice({
+        id: registerId(13),
+        number: 'MM/2026-27/00013',
+        issuedAt: '2026-12-02T05:00:00+00:00',
+        issueDate: '2026-12-02',
+        recipient: SEZ_RECIPIENT,
+        supplyType: 'inter',
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 16182,
+        razorpayPaymentId: 'pay_SampleAutopay13',
+        paidAt: '2026-12-02T04:00:00+00:00',
+      }),
+    ),
+    registerRow(
+      setupFeeInvoice({
+        id: registerId(14),
+        number: 'MM/2026-27/00014',
+        issuedAt: '2026-12-03T05:00:00+00:00',
+        issueDate: '2026-12-03',
+        recipient: KARNATAKA_RECIPIENT,
+        placeOfSupply: { code: '29', name: 'Karnataka' },
+        supplyType: 'inter',
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 8982,
+        paidAt: '2026-12-03T04:00:00+00:00',
+      }),
+    ),
+    registerRow(
+      intraInvoice({
+        id: registerId(15),
+        number: 'MM/2026-27/00015',
+        issuedAt: '2026-12-05T05:00:00+00:00',
+        issueDate: '2026-12-05',
+        grossPaise: 42373,
+        taxablePaise: 42373,
+        cgstPaise: 3813,
+        sgstPaise: 3814,
+        totalPaise: 50000,
+        paymentSource: 'manual',
+        paymentMode: 'bank_transfer',
+        razorpayPaymentId: null,
+        // 20 October, midnight in India: 46 days before the invoice.
+        paidAt: '2026-10-19T18:30:00+00:00',
+      }),
+    ),
+    registerRow(
+      intraInvoice({
+        id: registerId(16),
+        number: 'MM/2026-27/00016',
+        issuedAt: '2026-12-06T05:00:00+00:00',
+        issueDate: '2026-12-06',
+        recipient: GUJARAT_RECIPIENT,
+        placeOfSupply: { code: '24', name: 'Gujarat' },
+        supplyType: 'inter',
+        grossPaise: 10_000_000,
+        taxablePaise: 10_000_000,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 1_800_000,
+        totalPaise: 11_800_000,
+        paymentSource: 'manual',
+        paymentMode: 'cheque',
+        razorpayPaymentId: null,
+        paidAt: '2026-12-06T04:00:00+00:00',
+      }),
+      { credited_paise: 1_180_000 },
+    ),
+    registerRow(
+      intraInvoice({
+        id: registerId(17),
+        number: 'MM/2026-27/00017',
+        issuedAt: '2026-12-31T18:29:59+00:00',
+        issueDate: '2026-12-31',
+        recipient: { ...MP_RECIPIENT, legalName: 'Sample Tiffin Centre', tradeName: null },
+        signingMode: 'none',
+        razorpayPaymentId: 'pay_SampleAutopay17',
+        paidAt: '2026-12-31T18:00:00+00:00',
+      }),
+      { review_reasons: ['no_billing_details'], unsigned_size: 26_438 },
+    ),
+    registerRow(
+      refundCreditNote({
+        id: registerId(103),
+        number: 'CN/2026-27/00003',
+        invoiceNumber: 'MM/2026-27/00011',
+        invoiceIssueDate: '2026-12-01',
+        issuedAt: '2026-12-09T09:12:00+00:00',
+        issueDate: '2026-12-09',
+        description: 'MenuMesh Growth plan subscription (monthly), 1 Dec 2026 to 31 Dec 2026',
+        purpose: 'subscription',
+      }),
+      { invoice_total_paise: 106082, unsigned_size: 25_657 },
+    ),
+    registerRow(
+      refundCreditNote({
+        id: registerId(104),
+        number: 'CN/2026-27/00004',
+        invoiceNumber: 'MM/2026-27/00012',
+        invoiceIssueDate: '2026-12-01',
+        issuedAt: '2026-12-02T09:00:00+00:00',
+        issueDate: '2026-12-02',
+        recipient: MH_RECIPIENT,
+        placeOfSupply: { code: '27', name: 'Maharashtra' },
+        supplyType: 'inter',
+        taxablePaise: 89900,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 16182,
+        totalPaise: 106082,
+        refund: {
+          source: 'razorpay',
+          razorpayRefundId: 'rfnd_SampleRefund01',
+          mode: null,
+          refundedAt: '2026-11-30T12:00:00+00:00',
+        },
+      }),
+      { invoice_total_paise: 106082, razorpay_payment_id: 'pay_SampleLink02' },
+    ),
+    registerRow(
+      refundCreditNote({
+        id: registerId(105),
+        number: 'CN/2026-27/00005',
+        invoiceNumber: 'MM/2026-27/00016',
+        invoiceIssueDate: '2026-12-06',
+        issuedAt: '2026-12-10T09:00:00+00:00',
+        issueDate: '2026-12-10',
+        recipient: GUJARAT_RECIPIENT,
+        placeOfSupply: { code: '24', name: 'Gujarat' },
+        supplyType: 'inter',
+        taxablePaise: 1_000_000,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 180_000,
+        totalPaise: 1_180_000,
+        refund: {
+          source: 'manual',
+          razorpayRefundId: null,
+          mode: 'cheque',
+          refundedAt: '2026-12-10T05:00:00+00:00',
+        },
+      }),
+      { invoice_total_paise: 11_800_000 },
+    ),
+  ];
+}

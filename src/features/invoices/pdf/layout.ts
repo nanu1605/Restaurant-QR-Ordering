@@ -139,8 +139,8 @@ const MANUAL_MODE_LABELS = {
   cheque: 'Cheque',
 } as const;
 
-/** How an invoice was paid, as its PDF says. */
-export function paymentLabel(doc: InvoiceSnapshot): string {
+/** How an invoice was paid, as its PDF says (and the registers, src/features/invoices/register.ts). */
+export function paymentLabel(doc: Pick<InvoiceSnapshot, 'paymentSource' | 'paymentMode'>): string {
   if (doc.paymentSource === 'razorpay') return 'Razorpay autopay';
   if (doc.paymentSource === 'payment_link') return 'Razorpay payment link';
   return doc.paymentMode ? MANUAL_MODE_LABELS[doc.paymentMode] : 'Recorded by MenuMesh';

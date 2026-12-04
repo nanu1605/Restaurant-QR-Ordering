@@ -4900,12 +4900,22 @@ export type Database = {
         Returns: Json
       }
       platform_system: { Args: never; Returns: Json }
+      platform_tax_document_pdfs: { Args: { p_ids: string[] }; Returns: Json }
       platform_tax_document_signing: {
         Args: { p_number: string }
         Returns: Json
       }
       platform_tax_documents_to_sign: {
         Args: { p_limit: number }
+        Returns: Json
+      }
+      platform_tax_register: {
+        Args: {
+          p_after?: string
+          p_from: string
+          p_limit?: number
+          p_to: string
+        }
         Returns: Json
       }
       platform_team: { Args: never; Returns: Json }
@@ -4994,6 +5004,14 @@ export type Database = {
       restaurant_export_release: {
         Args: { p_claim_id: string; p_export_id: string }
         Returns: boolean
+      }
+      restaurant_export_tax_document_pdfs: {
+        Args: { p_ids: string[]; p_restaurant_id: string }
+        Returns: Json
+      }
+      restaurant_export_tax_documents: {
+        Args: { p_restaurant_id: string }
+        Returns: Json
       }
       restaurant_exports_to_remove: {
         Args: { p_limit?: number }

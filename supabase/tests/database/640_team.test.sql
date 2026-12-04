@@ -143,6 +143,12 @@ select is(
   array['platform_send_tax_document_again: money.record'],
   'and sending an invoice''s or credit note''s email again, with money.record'
 );
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name in ('platform_tax_register', 'platform_tax_document_pdfs')),
+  array['platform_tax_document_pdfs: money.view', 'platform_tax_register: money.view'],
+  'and the register of tax invoices and credit notes, and their PDFs, with money.view'
+);
 
 -- Who should be refused what, worked out before acting as each role.
 create temp table sa640_matrix on commit drop as
@@ -316,6 +322,12 @@ select throws_ok('select public.tax_document_pending_retry()', '42501', null,
   'tries a document again,');
 select throws_ok('select public.tax_documents_to_draw()', '42501', null,
   'or lists the documents to draw');
+select throws_ok(format('select public.restaurant_export_tax_documents(%L)', :'rest'), '42501', null,
+  'and only the server reads a restaurant''s tax documents for its data export,');
+select throws_ok(
+  format('select public.restaurant_export_tax_document_pdfs(%L, array[%L]::uuid[])', :'rest',
+    :'invoice640'),
+  '42501', null, 'and their PDFs');
 select tests.clear_auth();
 
 -- ─── Inviting and joining ───────────────────────────────────────────────────
