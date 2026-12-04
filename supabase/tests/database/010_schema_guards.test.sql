@@ -275,7 +275,9 @@ select set_eq(
       ('public.platform_record_refund'),
       ('public.platform_reissue_tax_invoice'),
       ('public.platform_credit_tax_invoice_in_error'),
-      ('public.platform_record_razorpay_payment')
+      ('public.platform_record_razorpay_payment'),
+      ('public.platform_record_razorpay_refund'),
+      ('public.platform_dismiss_razorpay_finding')
   $$,
   'authenticated can execute only the allowlisted functions'
 );
@@ -321,7 +323,7 @@ from unnest(array[
   'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
   'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
   'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
-  'tax_invoices', 'tax_document_pending', 'tax_credit_notes'
+  'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'razorpay_unrecorded_refunds'
 ]) as t;
 
 select is_empty(
@@ -337,7 +339,7 @@ select is_empty(
       'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
       'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
       'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'subscription_refunds',
-      'razorpay_unrecorded_payments'
+      'razorpay_unrecorded_payments', 'razorpay_unrecorded_refunds'
     ]) as t
     where not exists (
       select 1

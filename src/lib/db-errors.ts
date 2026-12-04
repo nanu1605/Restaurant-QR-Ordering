@@ -142,7 +142,14 @@ const MESSAGES: Record<string, Message> = {
   RAZORPAY_PAYMENT_NOT_OURS:
     'This payment names no MenuMesh restaurant, so it isn’t recorded here. Check the payment ID.',
   RAZORPAY_RECOVERY_FAILED: (code) =>
-    `The payment couldn’t be recorded${code ? ` (${code})` : ''}. Nothing was saved: try again, or ask the developer.`,
+    `It couldn’t be recorded${code ? ` (${code})` : ''}. Nothing was saved: try again, or ask the developer.`,
+  REFUND_ALREADY_RECORDED: 'This refund is recorded already. Refresh the page to see it.',
+  REFUND_PAYMENT_NOT_RECORDED: (payment) =>
+    `The payment this refunds${payment ? ` (${payment})` : ''} isn’t recorded in MenuMesh. Record it from Razorpay first, then the refund.`,
+  RAZORPAY_REFUND_NOT_PROCESSED: (status) =>
+    status === 'failed'
+      ? 'Razorpay shows this refund as failed: no money went back, so there is nothing to record.'
+      : `Razorpay shows this refund as ${status || 'not processed'}: record it once Razorpay has processed it.`,
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',

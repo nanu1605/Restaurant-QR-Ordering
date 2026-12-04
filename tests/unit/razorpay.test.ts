@@ -10,9 +10,12 @@ import {
   fetchInvoice,
   fetchPayment,
   fetchPaymentLink,
+  fetchPaymentRefunds,
+  fetchRefund,
   fetchSubscriptionDetail,
   findPaymentLinks,
   isNotFound,
+  listRefunds,
   listSubscriptionInvoices,
   listSubscriptions,
   RazorpayError,
@@ -290,6 +293,68 @@ describe('reads', () => {
     ).toHaveLength(1);
     expect(urlOf(invoicesFetch)).toBe(
       'https://api.razorpay.test/v1/invoices?subscription_id=sub_Rec1&count=100&skip=0',
+    );
+  });
+
+  it('fetches a refund, a payment’s refunds, and the account’s refunds a page at a time', async () => {
+    const refundFetch = reply(200, {
+      id: 'rfnd_Rec1',
+      entity: 'refund',
+      amount: 30000,
+      currency: 'INR',
+      payment_id: 'pay_Rec1',
+      notes: [],
+      status: 'processed',
+      created_at: 1791711000,
+    });
+    expect(await fetchRefund(config(refundFetch), 'rfnd_Rec1')).toMatchObject({
+      amount: 30000,
+      payment_id: 'pay_Rec1',
+      status: 'processed',
+    });
+    expect(urlOf(refundFetch)).toBe('https://api.razorpay.test/v1/refunds/rfnd_Rec1');
+    expect(methodOf(refundFetch)).toBe('GET');
+    // A refund with no payment or amount isn't one MenuMesh understands.
+    await expect(
+      fetchRefund(config(reply(200, { id: 'rfnd_Rec1', status: 'processed' })), 'rfnd_Rec1'),
+    ).rejects.toMatchObject({ kind: 'response' });
+
+    const collection = {
+      entity: 'collection',
+      count: 2,
+      items: [
+        {
+          id: 'rfnd_Rec1',
+          amount: 30000,
+          currency: 'INR',
+          payment_id: 'pay_Rec1',
+          status: 'processed',
+          created_at: 1791711000,
+        },
+        // An odd field is dropped, not the page.
+        { id: 'rfnd_Rec2', amount: 'some', payment_id: 7, status: 'processed' },
+      ],
+    };
+    const paymentRefunds = reply(200, collection);
+    expect(await fetchPaymentRefunds(config(paymentRefunds), 'pay_Rec1')).toMatchObject([
+      { id: 'rfnd_Rec1', amount: 30000 },
+      { id: 'rfnd_Rec2', amount: 0, payment_id: '' },
+    ]);
+    expect(urlOf(paymentRefunds)).toBe(
+      'https://api.razorpay.test/v1/payments/pay_Rec1/refunds?count=100',
+    );
+
+    const accountRefunds = reply(200, collection);
+    expect(
+      await listRefunds(config(accountRefunds), {
+        from: 1791000000,
+        to: 1791900000,
+        count: 100,
+        skip: 100,
+      }),
+    ).toHaveLength(2);
+    expect(urlOf(accountRefunds)).toBe(
+      'https://api.razorpay.test/v1/refunds?from=1791000000&to=1791900000&count=100&skip=100',
     );
   });
 

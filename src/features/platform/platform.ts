@@ -140,6 +140,29 @@ export const UNRECORDED_PAYMENT_KIND_LABELS: Record<UnrecordedPaymentKind, strin
   payment_link: 'Payment link',
 };
 
+// What the Razorpay checks show that the team can dismiss with a reason, when nothing will fix it
+// (platform_dismiss_razorpay_finding): a payment or refund flag, a refund matching no payment, a
+// subscription's paid_count gap; each by its Razorpay id.
+export const RAZORPAY_FINDING_KINDS = [
+  'unrecorded_payment',
+  'unrecorded_refund',
+  'unmatched_refund',
+  'paid_count_gap',
+] as const;
+export type RazorpayFindingKind = (typeof RAZORPAY_FINDING_KINDS)[number];
+export const RAZORPAY_FINDING_LABELS: Record<RazorpayFindingKind, string> = {
+  unrecorded_payment: 'Payment not recorded',
+  unrecorded_refund: 'Refund not recorded',
+  unmatched_refund: 'Refund matching no payment',
+  paid_count_gap: 'Charges Razorpay counts but MenuMesh doesn’t',
+};
+export const RAZORPAY_FINDING_IDS: Record<RazorpayFindingKind, RegExp> = {
+  unrecorded_payment: /^pay_[A-Za-z0-9]{1,40}$/,
+  unrecorded_refund: /^rfnd_[A-Za-z0-9]{1,40}$/,
+  unmatched_refund: /^rfnd_[A-Za-z0-9]{1,40}$/,
+  paid_count_gap: /^sub_[A-Za-z0-9]{1,40}$/,
+};
+
 export const PAYMENT_PURPOSES = ['subscription', 'setup_fee'] as const;
 export type PaymentPurpose = (typeof PAYMENT_PURPOSES)[number];
 export const PAYMENT_PURPOSE_LABELS: Record<PaymentPurpose, string> = {

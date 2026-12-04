@@ -33,6 +33,13 @@ from public.subscription_payments p where p.restaurant_id = :'rest';
 insert into public.razorpay_unrecorded_payments (razorpay_payment_id, restaurant_id, kind,
   razorpay_payment_link_id, amount_paise)
 values ('pay_SA640flag', :'rest', 'payment_link', 'plink_SA640flag', 105082);
+-- A refund of one of its payments the daily check found and nobody has recorded, and a refund
+-- matching no payment that the team dismissed.
+insert into public.razorpay_unrecorded_refunds (razorpay_refund_id, razorpay_payment_id,
+  restaurant_id, amount_paise)
+values ('rfnd_SA640flag', 'pay_SA640flag', :'rest', 1000);
+insert into public.razorpay_dismissals (kind, razorpay_id, reason, dismissed_by)
+values ('unmatched_refund', 'rfnd_SA640stray', 'Sa640 dismissed', gen_random_uuid());
 insert into public.site_leads (name, restaurant_name, city, phone, channel, stage)
 values ('Sa640 lead', 'Sa640 Cafe', 'Indore', '9640640640', 'phone', 'new');
 insert into public.metrics_platform_daily (day, signups_started) values ('2001-01-01', 1)
@@ -169,11 +176,13 @@ select is(
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
     (select count(*)::int from public.gst_states)
   ],
-  array[0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 39],
+  array[0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 39],
   'Sales finds and reads leads and the GST states, never payments, billing details, tax invoices, '
-    || 'refunds, credit notes or unrecorded Razorpay payments'
+    || 'refunds, credit notes, unrecorded Razorpay payments and refunds or dismissals'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'nor the tax invoice counters');
@@ -204,11 +213,13 @@ select is(
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
     (select count(*)::int from public.gst_states)
   ],
-  array[1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 39],
+  array[1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 39],
   'Finance finds and reads payments, billing details, tax invoices, refunds, credit notes, '
-    || 'unrecorded Razorpay payments and the GST states, never leads'
+    || 'unrecorded Razorpay payments and refunds, dismissals and the GST states, never leads'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'but not the tax invoice counters, which only the database reads');
@@ -225,11 +236,13 @@ select is(
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
     (select count(*)::int from public.gst_states)
   ],
-  array[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 39],
+  array[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 39],
   'Support reads restaurants and the GST states but no money, no billing details, no tax invoices, '
-    || 'refunds, credit notes or unrecorded Razorpay payments, and no funnel'
+    || 'refunds, credit notes, unrecorded Razorpay payments and refunds or dismissals, and no funnel'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'nor the tax invoice counters');
@@ -242,11 +255,13 @@ select is(
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
     (select count(*)::int from public.gst_states)
   ],
-  array[1, 1, 1, 1, 1, 1, 39],
+  array[1, 1, 1, 1, 1, 1, 1, 1, 39],
   'an Admin reads billing details, tax invoices, refunds, credit notes, unrecorded Razorpay '
-    || 'payments and the GST states'
+    || 'payments and refunds, dismissals and the GST states'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'and no one reads the tax invoice counters, an Admin neither');

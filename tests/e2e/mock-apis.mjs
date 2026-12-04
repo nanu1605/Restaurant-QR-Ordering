@@ -152,6 +152,7 @@ const paymentLinks = [];
 const plans = new Map(); // plan id → plan
 const payments = new Map(); // payment id → payment
 const invoices = new Map(); // invoice id → invoice
+const refunds = new Map(); // refund id → refund
 const emails = new Map(); // Idempotency-Key → email
 
 function razorpay(request, response, path) {
@@ -196,10 +197,32 @@ function razorpay(request, response, path) {
     );
     return;
   }
+  // The account's refunds made from `from` to `to` (unix seconds), as the nightly check lists them.
+  if (request.method === 'GET' && path === '/refunds') {
+    const from = Number(query.get('from') ?? 0);
+    const to = Number(query.get('to') ?? Number.MAX_SAFE_INTEGER);
+    send(
+      response,
+      200,
+      page(
+        [...refunds.values()].filter((made) => made.created_at >= from && made.created_at <= to),
+      ),
+    );
+    return;
+  }
+  const paymentRefunds = request.method === 'GET' && path.match(/^\/payments\/(\w+)\/refunds$/);
+  if (paymentRefunds) {
+    send(
+      response,
+      200,
+      page([...refunds.values()].filter((made) => made.payment_id === paymentRefunds[1])),
+    );
+    return;
+  }
   const byId =
-    request.method === 'GET' && path.match(/^\/(payments|invoices|payment_links)\/(\w+)$/);
+    request.method === 'GET' && path.match(/^\/(payments|invoices|payment_links|refunds)\/(\w+)$/);
   if (byId) {
-    const store = { payments, invoices }[byId[1]];
+    const store = { payments, invoices, refunds }[byId[1]];
     const found = store ? store.get(byId[2]) : paymentLinks.find((link) => link.id === byId[2]);
     if (!found) return notFound();
     send(response, 200, found);
@@ -339,6 +362,27 @@ function razorpay(request, response, path) {
         ],
       });
       send(response, 200, { payment, payment_link: link });
+      return;
+    }
+    // A refund Razorpay processed that no webhook reported (Record refund from Razorpay, the
+    // nightly check): the payment's refunded amount follows it, as Razorpay's does.
+    if (path === '/__e2e/refund') {
+      const payment = payments.get(body.payment_id);
+      if (!payment) return notFound();
+      const amount = body.amount ?? payment.amount - payment.amount_refunded;
+      const refund = {
+        id: newId('rfnd'),
+        entity: 'refund',
+        amount,
+        currency: 'INR',
+        payment_id: payment.id,
+        status: 'processed',
+        created_at: Math.floor(Date.now() / 1000),
+      };
+      refunds.set(refund.id, refund);
+      payment.amount_refunded += amount;
+      if (payment.amount_refunded >= payment.amount) payment.status = 'refunded';
+      send(response, 200, { refund, payment });
       return;
     }
     if (path === '/payment_links') {

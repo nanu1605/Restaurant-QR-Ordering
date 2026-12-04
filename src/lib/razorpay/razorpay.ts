@@ -7,9 +7,10 @@ import { getServerEnv } from '@/lib/env.server';
 /**
  * A small Razorpay REST client over fetch, for platform subscriptions only
  * (spec §14, docs/DECISIONS.md P8-1): plans, subscriptions, payment links and
- * the two signature checks; and the reads that find payments the webhook
- * missed (SA-111): a payment, an invoice, a payment link, and the lists of
- * subscriptions and of a subscription's invoices. Server-side only: it carries
+ * the two signature checks; and the reads that find payments and refunds the
+ * webhook missed (SA-111): a payment, an invoice, a payment link, a refund, and
+ * the lists of subscriptions, of a subscription's invoices, of a payment's
+ * refunds and of the account's recent refunds. Server-side only: it carries
  * the key secret.
  */
 
@@ -144,6 +145,29 @@ const listedSubscriptionSchema = z.looseObject({
 });
 export type ListedSubscription = z.infer<typeof listedSubscriptionSchema>;
 const collection = <T extends z.ZodType>(item: T) => z.looseObject({ items: z.array(item) });
+
+/** A refund: of which payment, how much, and whether the money went back (processed). */
+export const refundEntitySchema = z.looseObject({
+  id: z.string().regex(/^rfnd_[A-Za-z0-9]{1,40}$/),
+  payment_id: z.string().regex(/^pay_[A-Za-z0-9]{1,40}$/),
+  amount: paise,
+  currency: z.string(),
+  // pending, processed or failed.
+  status: z.string(),
+  created_at: unix,
+});
+export type RefundEntity = z.infer<typeof refundEntitySchema>;
+
+// In a list, an odd field is dropped (its reader then skips the refund), not the page.
+const listedRefundSchema = z.looseObject({
+  id: z.string(),
+  payment_id: z.string().catch(''),
+  amount: paise.catch(0),
+  currency: z.string().catch(''),
+  status: z.string().catch(''),
+  created_at: unix.nullish().catch(null),
+});
+export type ListedRefund = z.infer<typeof listedRefundSchema>;
 
 async function errorText(response: Response): Promise<string> {
   const text = await response.text().catch(() => '');
@@ -386,6 +410,40 @@ export async function listSubscriptionInvoices(
     skip: String(page.skip),
   });
   const reply = await request(config, 'GET', `/invoices?${query}`, collection(invoiceEntitySchema));
+  return reply.items;
+}
+
+export async function fetchRefund(config: RazorpayConfig, id: string): Promise<RefundEntity> {
+  return request(config, 'GET', byId('/refunds', id), refundEntitySchema);
+}
+
+/** A payment's refunds (one page of 100: more than a payment ever has). */
+export async function fetchPaymentRefunds(
+  config: RazorpayConfig,
+  paymentId: string,
+): Promise<ListedRefund[]> {
+  const query = new URLSearchParams({ count: '100' });
+  const reply = await request(
+    config,
+    'GET',
+    `${byId('/payments', paymentId)}/refunds?${query}`,
+    collection(listedRefundSchema),
+  );
+  return reply.items;
+}
+
+/** One page of the account's refunds made from `from` to `to` (unix seconds), newest first. */
+export async function listRefunds(
+  config: RazorpayConfig,
+  page: Page & { from: number; to: number },
+): Promise<ListedRefund[]> {
+  const query = new URLSearchParams({
+    from: String(page.from),
+    to: String(page.to),
+    count: String(page.count),
+    skip: String(page.skip),
+  });
+  const reply = await request(config, 'GET', `/refunds?${query}`, collection(listedRefundSchema));
   return reply.items;
 }
 

@@ -42,8 +42,8 @@ const step = <T>(admin: Admin, name: string, run: () => Promise<T>) =>
  * that were never sent (SA-42), email log rows older than 30 days (SA-87),
  * personal data of accounts closed for 30 days (SA-97), then data export files
  * past their link's 24 hours or made before that removal (SA-93). Alongside, the
- * Razorpay check flags payments Razorpay took that nobody recorded (SA-111;
- * skipped without the Razorpay keys).
+ * Razorpay check flags payments Razorpay took, and refunds it made, that nobody
+ * recorded (SA-111; skipped without the Razorpay keys).
  */
 export async function GET(request: Request) {
   if (!cronAuthorised(request)) {

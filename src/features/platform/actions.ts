@@ -37,9 +37,14 @@ import { onboardRestaurant, OnboardError } from './onboard';
 import { TAG_COLOURS, type SearchResults, type TagColour } from './platform';
 import {
   loadRecoveredEvent,
+  loadRecoveredRefund,
   parseRecordedFromRazorpay,
+  parseRefundRecordedFromRazorpay,
+  processedRefunds,
   RecoveryRefusal,
   type RecordedFromRazorpay,
+  type RefundRecordedFromRazorpay,
+  type RefundToRecord,
 } from './razorpay-recovery';
 import {
   getPlatformSettings,
@@ -51,6 +56,7 @@ import { noteSchema, tagNameSchema, type NoteInput } from './restaurant-page';
 import { discountEndsAt, discountLastDay } from './setup-fee';
 import {
   changePlanSchema,
+  dismissRazorpayFindingSchema,
   extendTrialSchema,
   manualPaymentSchema,
   onboardSchema,
@@ -59,10 +65,12 @@ import {
   planFormSchema,
   platformSettingsSchema,
   recordFromRazorpaySchema,
+  recordRefundFromRazorpaySchema,
   restaurantIdSchema,
   savedViewSchema,
   suspendSchema,
   type ChangePlanInput,
+  type DismissRazorpayFindingInput,
   type ExtendTrialInput,
   type ManualPaymentInput,
   type OnboardFormInput,
@@ -71,6 +79,7 @@ import {
   type PlanFormInput,
   type PlatformSettingsInput,
   type RecordFromRazorpayInput,
+  type RecordRefundFromRazorpayInput,
   type SavedViewInput,
   type SuspendInput,
 } from './schemas';
@@ -645,16 +654,49 @@ const PAYMENT_ID_CODES = [
   'RAZORPAY_PAYMENT_NOT_OURS',
 ];
 
+type Client = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * The refunds Razorpay processed of a payment that aren't recorded (their events never came), or
+ * null when Razorpay or the database can't say: the result shows that, and nothing is logged here.
+ */
+async function refundsNotRecorded(
+  config: NonNullable<ReturnType<typeof razorpayConfig>>,
+  supabase: Client,
+  paymentId: string,
+): Promise<RefundToRecord[] | null> {
+  let refunds: RefundToRecord[];
+  try {
+    refunds = await processedRefunds(config, paymentId);
+  } catch {
+    return null;
+  }
+  if (refunds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('subscription_refunds')
+    .select('razorpay_refund_id')
+    .in(
+      'razorpay_refund_id',
+      refunds.map((refund) => refund.id),
+    );
+  if (error) return null;
+  const recorded = new Set(data.map((row) => row.razorpay_refund_id));
+  return refunds.filter((refund) => !recorded.has(refund.id));
+}
+
 /**
  * Records a Razorpay payment the webhook missed (docs/DECISIONS.md SA-111): read from Razorpay,
  * then recorded through the webhook's own path as the event it missed, with its tax invoice, or
  * none for money taken before tax invoices began. A payment recorded already, one that took no
- * money, or one that isn't MenuMesh's is refused on the payment id.
+ * money, or one that isn't MenuMesh's is refused on the payment id. A charge of the autopay
+ * running now is applied as that charge's event, which says the autopay renews, so what Razorpay
+ * says of the autopay now is saved after it (a cancel the owner scheduled since stays scheduled).
+ * Refunds Razorpay made of the payment whose events never came are listed, to record next.
  */
 export async function recordFromRazorpay(
   input: RecordFromRazorpayInput,
 ): Promise<ActionResult<RecordedFromRazorpay>> {
-  await requirePlatformPermission('money.record');
+  const user = await requirePlatformPermission('money.record');
   const parsed = recordFromRazorpaySchema.safeParse(input);
   if (!parsed.success) return fromZodError(parsed.error);
   const config = razorpayConfig();
@@ -692,8 +734,108 @@ export async function recordFromRazorpay(
     p_event: loaded.event as unknown as Json,
   });
   if (error) return onPaymentId(fromDbError(error, 'platform_record_razorpay_payment'));
+  const recordedNow = parseRecordedFromRazorpay(data, loaded.payment);
+  // The payment is recorded either way: a sync that fails says so (synced false).
+  const synced =
+    recordedNow.result === 'applied' && loaded.event.event === 'subscription.charged'
+      ? ((await syncSubscription(config, recordedNow.restaurantId, user.id).catch(() => null))
+          ?.ok ?? false)
+      : null;
+  const refundsToRecord =
+    recordedNow.razorpayRefundedPaise > recordedNow.refundedPaise
+      ? await refundsNotRecorded(config, supabase, paymentId)
+      : [];
   refresh();
-  return actionOk(parseRecordedFromRazorpay(data, loaded.payment));
+  return actionOk({ ...recordedNow, synced, refundsToRecord });
+}
+
+// Refusals that are about the refund id the team typed.
+const REFUND_ID_CODES = [
+  'REFUND_ALREADY_RECORDED',
+  'RAZORPAY_REFUND_NOT_PROCESSED',
+  'REFUND_PAYMENT_NOT_RECORDED',
+];
+
+/**
+ * Records a Razorpay refund the webhook missed (docs/DECISIONS.md SA-111): read from Razorpay,
+ * with its payment, then recorded through the webhook's own path as its refund.processed event,
+ * so its credit note is issued (or held) as the webhook's would have been. A refund recorded
+ * already, one Razorpay hasn't processed, or one of a payment MenuMesh hasn't recorded (record
+ * the payment first) is refused on the refund id.
+ */
+export async function recordRefundFromRazorpay(
+  input: RecordRefundFromRazorpayInput,
+): Promise<ActionResult<RefundRecordedFromRazorpay>> {
+  await requirePlatformPermission('money.record');
+  const parsed = recordRefundFromRazorpaySchema.safeParse(input);
+  if (!parsed.success) return fromZodError(parsed.error);
+  const config = razorpayConfig();
+  if (!config) return actionError(NO_RAZORPAY);
+  const { refundId } = parsed.data;
+  const onRefundId = (result: ReturnType<typeof fromDbError>) =>
+    'code' in result && REFUND_ID_CODES.includes(result.code)
+      ? { ...result, fieldErrors: { refundId: result.error } }
+      : result;
+
+  // One recorded already needs no call to Razorpay; the database checks again.
+  const supabase = await createClient();
+  const recorded = await supabase
+    .from('subscription_refunds')
+    .select('id')
+    .eq('razorpay_refund_id', refundId)
+    .maybeSingle();
+  if (recorded.data) {
+    return onRefundId(
+      fromDbError(
+        { code: 'P0001', message: 'REFUND_ALREADY_RECORDED' },
+        'recordRefundFromRazorpay',
+      ),
+    );
+  }
+
+  let loaded: Awaited<ReturnType<typeof loadRecoveredRefund>>;
+  try {
+    loaded = await loadRecoveredRefund(config, refundId);
+  } catch (error) {
+    if (error instanceof RecoveryRefusal) {
+      return actionError(error.message, { refundId: error.message });
+    }
+    return razorpayFailed(error, 'could not read a refund to record');
+  }
+  const { data, error } = await supabase.rpc('platform_record_razorpay_refund', {
+    p_refund_id: refundId,
+    p_event: loaded.event as unknown as Json,
+  });
+  if (error) return onRefundId(fromDbError(error, 'platform_record_razorpay_refund'));
+  refresh();
+  return actionOk(parseRefundRecordedFromRazorpay(data));
+}
+
+/**
+ * Dismisses, with a reason, what the Razorpay checks show and nothing will fix: a payment or a
+ * refund flag whose money was recorded another way, a refund matching no MenuMesh payment, or a
+ * subscription's paid_count gap (docs/DECISIONS.md SA-111). The database audits it.
+ */
+export async function dismissRazorpayFinding(
+  input: DismissRazorpayFindingInput,
+): Promise<ActionResult> {
+  await requirePlatformPermission('money.record');
+  const parsed = dismissRazorpayFindingSchema.safeParse(input);
+  if (!parsed.success) return fromZodError(parsed.error);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('platform_dismiss_razorpay_finding', {
+    p_kind: parsed.data.kind,
+    p_id: parsed.data.id,
+    p_reason: parsed.data.reason,
+  });
+  if (error) {
+    const result = fromDbError(error, 'platform_dismiss_razorpay_finding');
+    return 'code' in result && result.code === 'REASON_REQUIRED'
+      ? { ...result, fieldErrors: { reason: result.error } }
+      : result;
+  }
+  refresh();
+  return actionOk();
 }
 
 /** Runs a failed webhook again; returns what happened. */

@@ -1806,9 +1806,38 @@ export type Database = {
         }
         Relationships: []
       }
+      razorpay_dismissals: {
+        Row: {
+          accepted_gap: number | null
+          dismissed_at: string
+          dismissed_by: string
+          kind: string
+          razorpay_id: string
+          reason: string
+        }
+        Insert: {
+          accepted_gap?: number | null
+          dismissed_at?: string
+          dismissed_by: string
+          kind: string
+          razorpay_id: string
+          reason: string
+        }
+        Update: {
+          accepted_gap?: number | null
+          dismissed_at?: string
+          dismissed_by?: string
+          kind?: string
+          razorpay_id?: string
+          reason?: string
+        }
+        Relationships: []
+      }
       razorpay_unrecorded_payments: {
         Row: {
           amount_paise: number
+          dismiss_reason: string | null
+          dismissed_by: string | null
           found_at: string
           kind: string
           paid_at: string | null
@@ -1821,6 +1850,8 @@ export type Database = {
         }
         Insert: {
           amount_paise: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
           found_at?: string
           kind: string
           paid_at?: string | null
@@ -1833,6 +1864,8 @@ export type Database = {
         }
         Update: {
           amount_paise?: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
           found_at?: string
           kind?: string
           paid_at?: string | null
@@ -1846,6 +1879,50 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "razorpay_unrecorded_payments_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      razorpay_unrecorded_refunds: {
+        Row: {
+          amount_paise: number
+          dismiss_reason: string | null
+          dismissed_by: string | null
+          found_at: string
+          razorpay_payment_id: string
+          razorpay_refund_id: string
+          refunded_at: string | null
+          resolved_at: string | null
+          restaurant_id: string
+        }
+        Insert: {
+          amount_paise: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
+          found_at?: string
+          razorpay_payment_id: string
+          razorpay_refund_id: string
+          refunded_at?: string | null
+          resolved_at?: string | null
+          restaurant_id: string
+        }
+        Update: {
+          amount_paise?: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
+          found_at?: string
+          razorpay_payment_id?: string
+          razorpay_refund_id?: string
+          refunded_at?: string | null
+          resolved_at?: string | null
+          restaurant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "razorpay_unrecorded_refunds_restaurant_id_fkey"
             columns: ["restaurant_id"]
             isOneToOne: false
             referencedRelation: "restaurants"
@@ -4460,6 +4537,10 @@ export type Database = {
       platform_delete_tag: { Args: { p_tag_id: string }; Returns: undefined }
       platform_delete_view: { Args: { p_id: string }; Returns: undefined }
       platform_digest: { Args: { p_day?: string }; Returns: Json }
+      platform_dismiss_razorpay_finding: {
+        Args: { p_id: string; p_kind: string; p_reason: string }
+        Returns: Json
+      }
       platform_edit_note: {
         Args: { p_body: string; p_note_id: string }
         Returns: undefined
@@ -4541,6 +4622,10 @@ export type Database = {
       }
       platform_record_razorpay_payment: {
         Args: { p_event: Json; p_payment_id: string }
+        Returns: Json
+      }
+      platform_record_razorpay_refund: {
+        Args: { p_event: Json; p_refund_id: string }
         Returns: Json
       }
       platform_record_refund: {
@@ -4700,6 +4785,10 @@ export type Database = {
         Returns: Json
       }
       razorpay_flag_unrecorded: { Args: { p_found: Json }; Returns: Json }
+      razorpay_flag_unrecorded_refunds: {
+        Args: { p_found: Json }
+        Returns: Json
+      }
       razorpay_payment_links_to_check: {
         Args: { p_limit: number; p_since: string }
         Returns: Json

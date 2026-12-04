@@ -8,7 +8,13 @@ import { RESTAURANT_CODE_PATTERN, USERNAME_PATTERN } from '@/lib/auth/staff-emai
 import { addDays, isDate } from '@/lib/date-range';
 import { hasNoHiddenCharacters } from '@/lib/person-name';
 
-import { ACQUISITION_CHANNELS, MANUAL_MODES, todayInIndia } from './platform';
+import {
+  ACQUISITION_CHANNELS,
+  MANUAL_MODES,
+  RAZORPAY_FINDING_IDS,
+  RAZORPAY_FINDING_KINDS,
+  todayInIndia,
+} from './platform';
 
 /** Super-admin forms (spec §13.4), shared by the dialogs and the server actions. */
 
@@ -130,6 +136,32 @@ export const recordFromRazorpaySchema = z.object({
     .regex(/^pay_[A-Za-z0-9]{1,40}$/, 'Enter the Razorpay payment ID: it starts with pay_.'),
 });
 export type RecordFromRazorpayInput = z.input<typeof recordFromRazorpaySchema>;
+
+// Record refund from Razorpay: a refund the webhook missed, by its id.
+export const recordRefundFromRazorpaySchema = z.object({
+  refundId: z
+    .string()
+    .trim()
+    .regex(/^rfnd_[A-Za-z0-9]{1,40}$/, 'Enter the Razorpay refund ID: it starts with rfnd_.'),
+});
+export type RecordRefundFromRazorpayInput = z.input<typeof recordRefundFromRazorpaySchema>;
+
+// Dismissing what the Razorpay checks show and nothing will fix, and why (the team reads it later).
+export const dismissRazorpayFindingSchema = z
+  .object({
+    kind: z.enum(RAZORPAY_FINDING_KINDS),
+    id: z.string().trim(),
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Say why: the team reads this later.')
+      .max(500, 'Keep the reason to 500 characters.'),
+  })
+  .refine((value) => RAZORPAY_FINDING_IDS[value.kind].test(value.id), {
+    path: ['id'],
+    message: 'That isn’t the Razorpay ID of what is being dismissed.',
+  });
+export type DismissRazorpayFindingInput = z.input<typeof dismissRazorpayFindingSchema>;
 
 /**
  * The last day of a period starting on `start`: the day before the same date
