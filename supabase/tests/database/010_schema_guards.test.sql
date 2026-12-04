@@ -60,6 +60,18 @@ select is_empty(
   'no column-level write grants remain'
 );
 
+-- The PDFs of tax invoices and credit notes are read only through public.tax_document_pdf, which
+-- gives each caller the copy it may have (docs/DECISIONS.md SA-103).
+select is_empty(
+  $$
+    select grantee || ':' || privilege_type
+    from information_schema.role_table_grants
+    where table_schema = 'public' and table_name = 'tax_document_files'
+      and grantee in ('anon', 'authenticated', 'service_role')
+  $$,
+  'no API role reads or writes the tax document files directly'
+);
+
 select is_empty(
   $$
     select n.nspname || '.' || p.proname
@@ -277,7 +289,9 @@ select set_eq(
       ('public.platform_credit_tax_invoice_in_error'),
       ('public.platform_record_razorpay_payment'),
       ('public.platform_record_razorpay_refund'),
-      ('public.platform_dismiss_razorpay_finding')
+      ('public.platform_dismiss_razorpay_finding'),
+      -- the PDFs: owners and money.view, through the function only
+      ('public.tax_document_pdf')
   $$,
   'authenticated can execute only the allowlisted functions'
 );
@@ -323,7 +337,8 @@ from unnest(array[
   'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
   'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
   'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
-  'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'razorpay_unrecorded_refunds'
+  'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'razorpay_unrecorded_refunds',
+  'tax_document_emails'
 ]) as t;
 
 select is_empty(
@@ -339,7 +354,7 @@ select is_empty(
       'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
       'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
       'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'subscription_refunds',
-      'razorpay_unrecorded_payments', 'razorpay_unrecorded_refunds'
+      'razorpay_unrecorded_payments', 'razorpay_unrecorded_refunds', 'tax_document_emails'
     ]) as t
     where not exists (
       select 1

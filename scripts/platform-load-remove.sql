@@ -19,6 +19,25 @@ begin
   -- table's owner, on the local stack only. So do refunds recorded for one and their credit
   -- notes (SA-110), which point at its payments and invoices.
   delete from public.tax_document_pending where restaurant_id in (select id from load_ids);
+  -- Their PDFs and the emails for them (SA-103, SA-109), which point at the documents.
+  if exists (
+    select 1 from public.tax_document_files f
+    where f.invoice_id in (select i.id from public.tax_invoices i where i.restaurant_id in (select id from load_ids))
+      or f.credit_note_id in (
+        select c.id from public.tax_credit_notes c where c.restaurant_id in (select id from load_ids))
+  ) then
+    alter table public.tax_document_files disable trigger tax_document_files_insert_only;
+    delete from public.tax_document_files f
+    where f.invoice_id in (select i.id from public.tax_invoices i where i.restaurant_id in (select id from load_ids))
+      or f.credit_note_id in (
+        select c.id from public.tax_credit_notes c where c.restaurant_id in (select id from load_ids));
+    alter table public.tax_document_files enable trigger tax_document_files_insert_only;
+  end if;
+  if exists (select 1 from public.tax_document_emails where restaurant_id in (select id from load_ids)) then
+    alter table public.tax_document_emails disable trigger tax_document_emails_kept;
+    delete from public.tax_document_emails where restaurant_id in (select id from load_ids);
+    alter table public.tax_document_emails enable trigger tax_document_emails_kept;
+  end if;
   if exists (select 1 from public.tax_credit_notes where restaurant_id in (select id from load_ids)) then
     alter table public.tax_credit_notes disable trigger tax_credit_notes_insert_only;
     delete from public.tax_credit_notes where restaurant_id in (select id from load_ids);

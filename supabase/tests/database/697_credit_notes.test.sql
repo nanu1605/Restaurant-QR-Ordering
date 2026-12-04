@@ -968,7 +968,8 @@ select throws_ok(
   'P0001', 'TAX_DOCUMENT_IMMUTABLE', 'nor deleted'
 );
 select throws_ok(
-  'truncate public.tax_credit_notes, public.tax_document_pending',
+  'truncate public.tax_credit_notes, public.tax_document_pending, public.tax_document_files, '
+    || 'public.tax_document_emails',
   'P0001', 'TAX_DOCUMENT_IMMUTABLE', 'nor truncated'
 );
 select throws_ok(
@@ -984,7 +985,8 @@ select throws_ok(
   'P0001', 'TAX_DOCUMENT_IMMUTABLE', 'nor deleted'
 );
 select throws_ok(
-  'truncate public.subscription_refunds, public.tax_credit_notes, public.tax_document_pending',
+  'truncate public.subscription_refunds, public.tax_credit_notes, public.tax_document_pending, '
+    || 'public.tax_document_files, public.tax_document_emails',
   'P0001', 'TAX_DOCUMENT_IMMUTABLE', 'nor truncated'
 );
 select id as lost_refund from public.subscription_refunds where razorpay_refund_id = 'rfnd_Sa697lost' \gset
@@ -1125,11 +1127,12 @@ select tests.clear_auth();
 -- ─── 14. Health ─────────────────────────────────────────────────────────────
 select is(
   (select array_agg(k order by k) from jsonb_object_keys(private.tax_document_health()) as k),
-  array['credit_notes_pending', 'oldest_pending_at', 'pending', 'razorpay_paid_count_gaps',
-    'razorpay_unrecorded', 'razorpay_unrecorded_refunds', 'refunds_held', 'refunds_unissued',
-    'refunds_withheld', 'series', 'unissued', 'unmatched_refunds'],
-  'Health says how invoices, credit notes and refunds stand, and Razorpay payments and refunds '
-    || 'not recorded'
+  array['credit_notes_pending', 'oldest_pdf_waiting_at', 'oldest_pending_at', 'pdfs_waiting',
+    'pending', 'razorpay_paid_count_gaps', 'razorpay_unrecorded', 'razorpay_unrecorded_refunds',
+    'refunds_held', 'refunds_unissued', 'refunds_withheld', 'series', 'unissued',
+    'unmatched_refunds'],
+  'Health says how invoices, credit notes and refunds stand, which wait for a PDF, and Razorpay '
+    || 'payments and refunds not recorded'
 );
 select (private.tax_document_health() ->> 'refunds_unissued')::int as unissued_before \gset
 alter table public.subscription_refunds disable trigger issue_credit_note;

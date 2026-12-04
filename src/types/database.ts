@@ -3458,6 +3458,7 @@ export type Database = {
           place_of_supply_name: string
           purpose: string
           rate_bps: number
+          razorpay_refund_id: string | null
           reason: string
           recipient_address_line1: string | null
           recipient_address_line2: string | null
@@ -3471,6 +3472,9 @@ export type Database = {
           recipient_state_name: string
           recipient_trade_name: string | null
           refund_id: string | null
+          refund_mode: Database["public"]["Enums"]["manual_payment_mode"] | null
+          refund_source: string | null
+          refunded_at: string | null
           restaurant_id: string
           reverse_charge: boolean
           review_reasons: string[]
@@ -3517,6 +3521,7 @@ export type Database = {
           place_of_supply_name: string
           purpose: string
           rate_bps: number
+          razorpay_refund_id?: string | null
           reason: string
           recipient_address_line1?: string | null
           recipient_address_line2?: string | null
@@ -3530,6 +3535,11 @@ export type Database = {
           recipient_state_name: string
           recipient_trade_name?: string | null
           refund_id?: string | null
+          refund_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          refund_source?: string | null
+          refunded_at?: string | null
           restaurant_id: string
           reverse_charge?: boolean
           review_reasons?: string[]
@@ -3576,6 +3586,7 @@ export type Database = {
           place_of_supply_name?: string
           purpose?: string
           rate_bps?: number
+          razorpay_refund_id?: string | null
           reason?: string
           recipient_address_line1?: string | null
           recipient_address_line2?: string | null
@@ -3589,6 +3600,11 @@ export type Database = {
           recipient_state_name?: string
           recipient_trade_name?: string | null
           refund_id?: string | null
+          refund_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          refund_source?: string | null
+          refunded_at?: string | null
           restaurant_id?: string
           reverse_charge?: boolean
           review_reasons?: string[]
@@ -3682,6 +3698,121 @@ export type Database = {
           last_seq?: number
         }
         Relationships: []
+      }
+      tax_document_emails: {
+        Row: {
+          attempts: number
+          created_at: string
+          credit_note_id: string | null
+          id: string
+          invoice_id: string | null
+          last_error: string | null
+          next_attempt_at: string | null
+          provider_id: string | null
+          restaurant_id: string
+          sent_at: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          credit_note_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          last_error?: string | null
+          next_attempt_at?: string | null
+          provider_id?: string | null
+          restaurant_id: string
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          credit_note_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          last_error?: string | null
+          next_attempt_at?: string | null
+          provider_id?: string | null
+          restaurant_id?: string
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_document_emails_credit_note_id_fkey"
+            columns: ["credit_note_id"]
+            isOneToOne: true
+            referencedRelation: "tax_credit_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_emails_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: true
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_emails_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tax_document_files: {
+        Row: {
+          bytes: string
+          created_at: string
+          created_by: string | null
+          credit_note_id: string | null
+          id: string
+          invoice_id: string | null
+          sha256: string
+          variant: string
+        }
+        Insert: {
+          bytes: string
+          created_at?: string
+          created_by?: string | null
+          credit_note_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          sha256?: string
+          variant: string
+        }
+        Update: {
+          bytes?: string
+          created_at?: string
+          created_by?: string | null
+          credit_note_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          sha256?: string
+          variant?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_document_files_credit_note_id_fkey"
+            columns: ["credit_note_id"]
+            isOneToOne: false
+            referencedRelation: "tax_credit_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_files_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       tax_document_pending: {
         Row: {
@@ -3783,6 +3914,7 @@ export type Database = {
           layout_version: number
           needs_review: boolean
           number: string
+          paid_at: string | null
           payment_id: string
           payment_mode:
             | Database["public"]["Enums"]["manual_payment_mode"]
@@ -3847,6 +3979,7 @@ export type Database = {
           layout_version?: number
           needs_review: boolean
           number: string
+          paid_at?: string | null
           payment_id: string
           payment_mode?:
             | Database["public"]["Enums"]["manual_payment_mode"]
@@ -3911,6 +4044,7 @@ export type Database = {
           layout_version?: number
           needs_review?: boolean
           number?: string
+          paid_at?: string | null
           payment_id?: string
           payment_mode?:
             | Database["public"]["Enums"]["manual_payment_mode"]
@@ -4945,6 +5079,10 @@ export type Database = {
         Args: { p_request_id: string; p_status: string }
         Returns: Json
       }
+      store_unsigned_tax_document: {
+        Args: { p_id: string; p_kind: string; p_pdf: string }
+        Returns: Json
+      }
       storefront_photos_to_remove: {
         Args: { p_limit?: number }
         Returns: string[]
@@ -4990,6 +5128,10 @@ export type Database = {
         Returns: string[]
       }
       support_sessions_close_expired: { Args: never; Returns: number }
+      tax_document_pdf: {
+        Args: { p_id: string; p_kind: string; p_variant?: string }
+        Returns: Json
+      }
     }
     Enums: {
       actor_type: "staff" | "customer" | "system" | "platform_admin"
