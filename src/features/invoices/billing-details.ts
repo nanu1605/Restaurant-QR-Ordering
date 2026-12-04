@@ -10,8 +10,15 @@ import { PRINTABLE_ASCII, printableText, tidy } from './printable';
  * may save them for a restaurant (money.record). The database applies the same rules
  * (public.admin_save_billing_details and platform_save_billing_details, and the table's checks).
  * Required before checkout, a payment link or a payment recorded by hand (the owner's choice,
- * 2026-12-04).
+ * 2026-12-04; ./gate.ts).
  */
+
+/** What those say without billing details, with this code for the screen that adds them. */
+export const BILLING_DETAILS_REQUIRED = 'BILLING_DETAILS_REQUIRED';
+export const BILLING_DETAILS_FIRST = {
+  owner: 'Add your billing details first: your GST invoice is made out to them.',
+  team: 'Add the restaurant’s billing details first: its GST invoice is made out to them.',
+} as const;
 
 export const GSTIN_PROBLEMS: Record<GstinProblem, string> = {
   format: 'A GSTIN has 15 characters, e.g. 23AAHCJ6800H1ZS.',

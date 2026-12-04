@@ -8,7 +8,7 @@ import { RESTAURANT_CODE_PATTERN, USERNAME_PATTERN } from '@/lib/auth/staff-emai
 import { addDays, isDate } from '@/lib/date-range';
 import { hasNoHiddenCharacters } from '@/lib/person-name';
 
-import { ACQUISITION_CHANNELS, MANUAL_MODES } from './platform';
+import { ACQUISITION_CHANNELS, MANUAL_MODES, todayInIndia } from './platform';
 
 /** Super-admin forms (spec §13.4), shared by the dialogs and the server actions. */
 
@@ -37,6 +37,18 @@ export const changePlanSchema = z.object({
 });
 export type ChangePlanInput = z.input<typeof changePlanSchema>;
 
+/**
+ * What is wrong with a day money was received, or null: a date, not after today in India, and
+ * not more than a year back. The database checks the same.
+ */
+export function receivedOnMessage(day: string, now = new Date()): string | null {
+  const today = todayInIndia(now);
+  if (!isDate(day)) return 'Choose a date.';
+  if (day > today) return 'Choose today or an earlier day.';
+  if (day < addDays(today, -365)) return 'Choose a day in the last year.';
+  return null;
+}
+
 export const manualPaymentSchema = z
   .object({
     // A setup fee has no billing cycle or period (docs/DECISIONS.md SA-8).
@@ -51,8 +63,17 @@ export const manualPaymentSchema = z
     periodStart: z.string(),
     periodEnd: z.string(),
     notes: z.string().trim().max(500, 'Use 500 characters or fewer.'),
+    // The day the money arrived ('YYYY-MM-DD', India), the payment date on its tax invoice
+    // (docs/DECISIONS.md SA-101): today when left out, as the form leaves it until it asks.
+    receivedOn: z.string().optional(),
+    // One per form opened, so a payment sent twice is recorded once.
+    clientRequestId: z.uuid().optional(),
   })
   .superRefine((value, ctx) => {
+    const receivedOnProblem = value.receivedOn && receivedOnMessage(value.receivedOn);
+    if (receivedOnProblem) {
+      ctx.addIssue({ code: 'custom', path: ['receivedOn'], message: receivedOnProblem });
+    }
     if (value.purpose === 'setup_fee') return;
     for (const key of ['periodStart', 'periodEnd'] as const) {
       if (!isDate(value[key]))

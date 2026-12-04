@@ -20,6 +20,10 @@ insert into public.subscription_payments (
 ) values (:'rest', 'manual', 'upi', 105082, 'pay_SA640search', now(), now() + interval '30 days', now());
 insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city, state_code, pincode)
 values (:'rest', 'Sa640 Foods', '1 Mall Road', 'Indore', '23', '452001');
+-- The payment's tax invoice was issued as it was recorded; a row as if one were waiting too.
+insert into public.tax_document_pending (kind, restaurant_id, payment_id, error)
+select 'invoice', :'rest', p.id, 'Sa640 waiting' from public.subscription_payments p
+where p.restaurant_id = :'rest';
 insert into public.site_leads (name, restaurant_name, city, phone, channel, stage)
 values ('Sa640 lead', 'Sa640 Cafe', 'Indore', '9640640640', 'phone', 'new');
 insert into public.metrics_platform_daily (day, signups_started) values ('2001-01-01', 1)
@@ -150,10 +154,12 @@ select is(
     jsonb_array_length(public.platform_search('Sa640 lead') -> 'leads'),
     (select count(*)::int from public.subscription_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.site_leads where name = 'Sa640 lead'),
-    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest')
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest')
   ],
-  array[0, 1, 0, 1, 0],
-  'Sales finds and reads leads, never payments or billing details'
+  array[0, 1, 0, 1, 0, 0, 0],
+  'Sales finds and reads leads, never payments, billing details or tax invoices'
 );
 select is(public.platform_home() -> 'mrr_paise', 'null'::jsonb, 'Sales sees no MRR on Home');
 select is(
@@ -176,10 +182,12 @@ select is(
     jsonb_array_length(public.platform_search('Sa640 lead') -> 'leads'),
     (select count(*)::int from public.subscription_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.site_leads where name = 'Sa640 lead'),
-    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest')
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest')
   ],
-  array[1, 0, 1, 0, 1],
-  'Finance finds and reads payments and billing details, never leads'
+  array[1, 0, 1, 0, 1, 1, 1],
+  'Finance finds and reads payments, billing details and tax invoices, never leads'
 );
 select tests.authenticate_as_platform_admin(:'support');
 select is(
@@ -188,10 +196,12 @@ select is(
     (select count(*)::int from public.metrics_subscription_daily where restaurant_id = :'rest'),
     (select count(*)::int from public.metrics_platform_daily where day = '2001-01-01'),
     (select count(*)::int from public.restaurants where id = :'rest'),
-    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest')
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest')
   ],
-  array[0, 0, 0, 1, 0],
-  'Support reads restaurants but no money, no billing details and no funnel'
+  array[0, 0, 0, 1, 0, 0, 0],
+  'Support reads restaurants but no money, no billing details, no tax invoices and no funnel'
 );
 select tests.clear_auth();
 

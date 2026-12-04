@@ -34,7 +34,8 @@ from unnest(array[
   'public.order_items', 'public.invoice_counters', 'public.bills', 'public.bill_payments',
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
-  'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups'
+  'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
+  'public.tax_invoices', 'public.tax_document_pending'
 ]) as t;
 
 select tests.authenticate_as(:'a_manager');
@@ -46,7 +47,8 @@ from unnest(array[
   'public.order_items', 'public.invoice_counters', 'public.bills', 'public.bill_payments',
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
-  'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups'
+  'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
+  'public.tax_invoices', 'public.tax_document_pending'
 ]) as t;
 
 select tests.authenticate_as(:'a_waiter');
@@ -161,6 +163,10 @@ select is(
 select is(
   (select count(*) from public.subscription_payments), 1::bigint,
   'owner reads their subscription payments'
+);
+select is(
+  (select count(*) from public.tax_invoices), 1::bigint,
+  'owner reads the tax invoice for it'
 );
 
 -- ─── Waiter and kitchen of A ────────────────────────────────────────────────

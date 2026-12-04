@@ -148,5 +148,50 @@ select is(
   'only setup fees are paid without a period'
 );
 
+-- ─── On the tax invoice (docs/DECISIONS.md SA-101, SA-104) ──────────────────
+select is(
+  (select array[count(p.id), count(i.id)] from public.subscription_payments p
+   left join public.tax_invoices i on i.payment_id = p.id where p.restaurant_id = :'rest'),
+  array[5, 5]::bigint[],
+  'every payment recorded here has its tax invoice'
+);
+select is(
+  (select count(*) from public.subscription_payments p join public.tax_invoices i on i.payment_id = p.id
+   where p.restaurant_id = :'rest'
+     and (i.taxable_paise <> p.base_paise or i.cgst_paise + i.sgst_paise + i.igst_paise <> p.gst_paise
+       or i.total_paise <> p.amount_paise or i.rate_bps <> p.gst_bps)),
+  0::bigint,
+  'each invoice: the payment''s base is its taxable value, its GST the taxes, its total what was paid'
+);
+
+-- The split itself: the same cases as tests/unit/tax-split.test.ts.
+select is(
+  (select array_agg(row(s.taxable_paise, s.cgst_paise, s.sgst_paise, s.igst_paise)::text order by c.n)
+   from (values (1, 106082::bigint, true), (2, 106082, false), (3, 58882, true), (4, 50000, true),
+                (5, 30000, true), (6, 50000, false), (7, 0, true), (8, 1, true)) as c(n, total, intra),
+     lateral private.tax_split(c.total, c.intra) as s),
+  array['(89900,8091,8091,0)', '(89900,0,0,16182)', '(49900,4491,4491,0)', '(42373,3813,3814,0)',
+        '(25424,2288,2288,0)', '(42373,0,0,7627)', '(0,0,0,0)', '(1,0,0,0)'],
+  'Growth in Madhya Pradesh and outside it, the discounted setup fee, 500 typed by hand, a 300 refund'
+);
+select is(
+  (select row(a.taxable_paise - b.taxable_paise, a.cgst_paise - b.cgst_paise, a.sgst_paise - b.sgst_paise)::text
+   from private.tax_split(58882, true) as a, private.tax_split(30000, true) as b),
+  '(24476,2203,2203)',
+  'what a 300 refund leaves of the setup fee''s invoice'
+);
+select is(
+  (select count(*) from generate_series(0, 30000) as t,
+     lateral private.tax_split(t, true) as a, lateral private.tax_split(t + 1, true) as b,
+     lateral private.tax_split(t, false) as c, lateral private.tax_split(t + 1, false) as d
+   where b.taxable_paise < a.taxable_paise or b.cgst_paise < a.cgst_paise or b.sgst_paise < a.sgst_paise
+     or d.igst_paise < c.igst_paise
+     or a.taxable_paise + a.cgst_paise + a.sgst_paise + a.igst_paise <> t
+     or a.taxable_paise <> round(t * 10000.0 / 11800)::bigint),
+  0::bigint,
+  'each part only grows with the amount, the parts add up, and the taxable value is the base'
+);
+select throws_ok('select private.tax_split(-1, true)', 'P0001', 'INVALID_INPUT', 'never below nothing');
+
 select * from finish();
 rollback;

@@ -2,6 +2,7 @@
 
 import { refresh } from 'next/cache';
 
+import { refuseWithoutBillingDetails } from '@/features/invoices/gate';
 import { parsePriceInput } from '@/features/menu/schemas';
 import { autopayState } from '@/features/subscriptions/autopay';
 import { withGst } from '@/features/subscriptions/gst';
@@ -144,7 +145,12 @@ export async function changePlan(
   return actionOk();
 }
 
-/** Whether the payment moved the paid period forward (it may cover time already paid). */
+/**
+ * Whether the payment moved the paid period forward (it may cover time already paid). Its tax
+ * invoice is issued as it is recorded (docs/DECISIONS.md SA-101), so the restaurant's billing
+ * details come first. The day received is today unless given; the same request id twice records
+ * the payment once.
+ */
 export async function recordManualPayment(
   restaurantId: string,
   input: ManualPaymentInput,
@@ -154,7 +160,13 @@ export async function recordManualPayment(
   const parsed = manualPaymentSchema.safeParse(input);
   if (!id.success) return actionError(GENERIC_ERROR);
   if (!parsed.success) return fromZodError(parsed.error);
+  const refused = await refuseWithoutBillingDetails(id.data, 'team');
+  if (refused) return refused;
 
+  const received = {
+    received_on: parsed.data.receivedOn || null,
+    client_request_id: parsed.data.clientRequestId ?? null,
+  };
   const supabase = await createClient();
   if (parsed.data.purpose === 'setup_fee') {
     // The fee and discount in force, so launch-offer use can be counted (SA-8).
@@ -167,6 +179,7 @@ export async function recordManualPayment(
         notes: parsed.data.notes || null,
         list_price_paise: fee.feePaise,
         discount_paise: fee.discountPaise,
+        ...received,
       },
     });
     if (error) return fromDbError(error, 'platform_record_setup_fee');
@@ -182,6 +195,7 @@ export async function recordManualPayment(
       period_start: parsed.data.periodStart,
       period_end: parsed.data.periodEnd,
       notes: parsed.data.notes || null,
+      ...received,
     },
   });
   if (error) return fromDbError(error, 'platform_record_manual_payment');
@@ -530,6 +544,9 @@ export async function sendPaymentLink(
       'Autopay is on, so a subscription link would charge twice. Cancel autopay first, or send a setup fee link.',
     );
   }
+  // Its payment is invoiced as it arrives (docs/DECISIONS.md SA-101).
+  const refused = await refuseWithoutBillingDetails(id.data, 'team');
+  if (refused) return refused;
 
   const amountPaise = parsePriceInput(parsed.data.amount) as number;
   // A setup fee link carries the fee and discount in force; the paid webhook

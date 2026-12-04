@@ -197,6 +197,20 @@ select is(
   1,
   'one audit row per payment'
 );
+-- Its tax invoice, once, and the rest of what Razorpay said (docs/DECISIONS.md SA-101).
+select is(
+  (select row(count(*), min(i.total_paise), min(i.razorpay_payment_id))::text
+   from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_One1'),
+  '(1,39900,pay_One1)',
+  'a charge has one tax invoice, for what was paid'
+);
+select is(
+  (select (p.razorpay_subscription_id, p.paid_at)::text
+   from public.subscription_payments p where p.razorpay_payment_id = 'pay_One1'),
+  (select ('sub_Main1', '2026-10-10 15:01+05:30'::timestamptz)::text),
+  'and keeps its subscription and, without a time of its own, the event''s'
+);
 
 -- ─── Pending and halted: grace counts from the event ────────────────────────
 select public.razorpay_record_webhook(
@@ -239,6 +253,12 @@ select is(
   (select count(*)::int from public.subscription_payments where razorpay_payment_id = 'pay_Late1'),
   1,
   'a stale charge still records its payment'
+);
+select is(
+  (select count(*)::int from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_Late1'),
+  1,
+  'and its tax invoice'
 );
 
 -- ─── Charged again: back to active, grace and cancel cleared ────────────────
@@ -329,6 +349,13 @@ select is(
   1,
   'but its payment is recorded'
 );
+select is(
+  (select (count(*), min(p.razorpay_subscription_id))::text
+   from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_OldB1'),
+  '(1,sub_OldB1)',
+  'with its tax invoice, under the subscription that charged it'
+);
 
 -- ─── Razorpay never cuts a trial or grace short ─────────────────────────────
 select pg_temp.attach(:'rest3', 'sub_Trial1', 'authenticated');
@@ -391,6 +418,12 @@ select is(
   '2026-11-11 04:00+05:30'::timestamptz,
   'so the period is extended once'
 );
+select is(
+  (select count(*)::int from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_Link1'),
+  1,
+  'and invoiced once'
+);
 select public.razorpay_record_webhook(
   'evt_link2', pg_temp.link_event(:'rest5', '{"purpose": "subscription", "months": 3}', 'pay_Link2', 269700)
 );
@@ -449,6 +482,13 @@ select is(
   (select count(*)::int from public.subscription_payments where razorpay_payment_id like 'pay_Bad%'),
   0,
   'refused links record nothing'
+);
+select is(
+  (select count(*)::int from public.tax_invoices where razorpay_payment_id like 'pay_Bad%')
+    + (select count(*)::int from public.tax_document_pending d
+       join public.subscription_payments p on p.id = d.payment_id where p.razorpay_payment_id like 'pay_Bad%'),
+  0,
+  'and invoice nothing'
 );
 
 -- ─── A snapshot from the API doesn't make webhooks stale ────────────────────

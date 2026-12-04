@@ -253,6 +253,24 @@ select is(
   row(:'starter'::uuid, 'monthly'::public.billing_cycle)::text,
   'a Razorpay charge: the plan its mandate was set up with'
 );
+-- Their tax invoices name the same (docs/DECISIONS.md SA-101).
+select is(
+  (select array_agg(row(i.plan_name, i.billing_cycle, i.period_first_day = current_date,
+     i.period_last_day = current_date + 364, i.description)::text order by i.seq)
+   from public.tax_invoices i where i.payment_id in (:'yearly_id', :'fee_id')),
+  array[
+    row('Growth', 'yearly', true, true, 'MenuMesh Growth plan subscription (yearly), '
+      || to_char(current_date, 'FMDD Mon YYYY') || ' to ' || to_char(current_date + 364, 'FMDD Mon YYYY'))::text,
+    row(null::text, null::text, null::boolean, null::boolean,
+      'MenuMesh setup fee (onboarding and printed QR codes)')::text
+  ],
+  'the invoices: Growth for the year paid for, and the setup fee'
+);
+select is(
+  (select row(plan_name, billing_cycle, payment_source)::text from public.tax_invoices where payment_id = :'charge_id'),
+  '(Starter,monthly,razorpay)',
+  'and the charge''s, the plan its mandate was set up with'
+);
 
 select tests.authenticate_as_platform_admin(:'admin');
 select public.platform_list_payments('{"q": "sa550-pay"}') as p_all \gset

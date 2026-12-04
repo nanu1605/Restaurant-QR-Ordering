@@ -98,14 +98,23 @@ export function runJobs(
 
 /**
  * A fresh restaurant per test (unique restaurant code), so tests never depend
- * on each other or on the demo seed (docs/DECISIONS.md P2-17).
+ * on each other or on the demo seed (docs/DECISIONS.md P2-17). It has billing
+ * details, which checkout, payment links and payments recorded by hand need
+ * first (SA-105); pass billingDetails: false for one without.
  */
 export async function createTestRestaurant({
   prefix = 'e2e',
   plan = 'growth',
   cuisine = 'north_indian',
   ownerEmail,
-}: { prefix?: string; plan?: string; cuisine?: CuisineSet; ownerEmail?: string } = {}) {
+  billingDetails = true,
+}: {
+  prefix?: string;
+  plan?: string;
+  cuisine?: CuisineSet;
+  ownerEmail?: string;
+  billingDetails?: boolean;
+} = {}) {
   const unique = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const slug = `${prefix}-${unique}`.slice(0, 32);
   const result = await onboardRestaurant(adminClient(), {
@@ -119,7 +128,26 @@ export async function createTestRestaurant({
     cuisine,
     staffEmailDomain: process.env.STAFF_EMAIL_DOMAIN || 'tableorder.test',
   });
+  if (billingDetails) await addBillingDetails(result.restaurantId, `E2E ${prefix} ${unique}`);
   return { ...result, name: `E2E ${prefix} ${unique}`, password: TEST_PASSWORD };
+}
+
+/**
+ * Billing details as the owner would save them (unregistered, in Madhya Pradesh), straight into
+ * the table: the forms for them come with the invoice screens.
+ */
+export async function addBillingDetails(restaurantId: string, legalName = 'E2E Foods') {
+  await adminClient()
+    .from('restaurant_billing_details')
+    .insert({
+      restaurant_id: restaurantId,
+      legal_name: legalName,
+      address_line1: '1 Test Street',
+      city: 'Indore',
+      state_code: '23',
+      pincode: '452001',
+    })
+    .throwOnError();
 }
 
 // Login tab panels are labelled by their tab; scope controls to the one in use

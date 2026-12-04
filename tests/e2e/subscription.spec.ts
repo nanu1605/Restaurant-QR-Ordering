@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
+  addBillingDetails,
   adminClient,
   createTestRestaurant,
   DEVANAGARI,
@@ -405,6 +406,14 @@ test('a visitor signs up from the pricing page and sets up autopay for the plan 
     .getByRole('listitem', { name: 'Growth' });
   await expect(growth.getByText('Your choice')).toBeVisible();
   await expect(page.getByTestId('subscription-status')).toHaveText('Free trial');
+  // Checkout needs billing details first (SA-105); their form comes with the invoice screens.
+  const { data: signedUp } = await adminClient()
+    .from('restaurants')
+    .select('id')
+    .eq('name', `Signup Café ${unique}`)
+    .single()
+    .throwOnError();
+  await addBillingDetails(signedUp.id, `Signup Cafe ${unique}`);
   await growth.getByRole('button', { name: 'Subscribe to Growth' }).click();
   await expect(page.getByText('Autopay is set up', { exact: true })).toBeVisible();
 

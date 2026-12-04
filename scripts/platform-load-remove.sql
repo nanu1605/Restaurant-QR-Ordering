@@ -14,6 +14,15 @@ begin
   delete from public.menu_items where restaurant_id in (select id from load_ids);
   delete from public.menu_categories where restaurant_id in (select id from load_ids);
   delete from public.waiters where restaurant_id in (select id from load_ids);
+  -- Tax invoices are never deleted (docs/DECISIONS.md SA-103); the load issues none, but one
+  -- made by hand for a load restaurant goes with it here, the insert-only trigger off as the
+  -- table's owner, on the local stack only.
+  delete from public.tax_document_pending where restaurant_id in (select id from load_ids);
+  if exists (select 1 from public.tax_invoices where restaurant_id in (select id from load_ids)) then
+    alter table public.tax_invoices disable trigger tax_invoices_insert_only;
+    delete from public.tax_invoices where restaurant_id in (select id from load_ids);
+    alter table public.tax_invoices enable trigger tax_invoices_insert_only;
+  end if;
   delete from public.subscription_payments where restaurant_id in (select id from load_ids);
   delete from public.subscription_reminders where restaurant_id in (select id from load_ids);
   delete from public.restaurant_subscriptions where restaurant_id in (select id from load_ids);
