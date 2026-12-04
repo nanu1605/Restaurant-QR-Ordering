@@ -5,8 +5,10 @@
 -- its invoice, the invoice's PDFs, its email and a pending row for it) that another connection
 -- holds. The main session's calls that take the committed rows run inside savepoints it rolls
 -- back (keeping their answers in psql variables), so it holds nothing the clean-up waits for. The
--- fixture is deleted at the end, with the insert-only and keep triggers off as the tables' owner
--- (local only); the invoice's number stays used.
+-- committed email and pending row fall due only a hundred years on, the time those calls pass as
+-- p_at, so that a dev server's minute job running meanwhile takes neither. The fixture is deleted
+-- at the end, with the insert-only and keep triggers off as the tables' owner (local only); the
+-- invoice's number stays used.
 begin;
 
 create extension if not exists pgtap with schema extensions;
@@ -21,6 +23,8 @@ select format(
 
 select substr(md5(random()::text), 1, 10) as tag \gset
 select 'sa701-' || :'tag' as slug \gset
+-- When the fixture's email and pending row fall due: no real run's clock gets there.
+select (now() + interval '100 years')::text as due_at \gset
 
 select extensions.dblink_connect('setup', :'conn');
 select extensions.dblink_connect('holder', :'conn');
@@ -88,7 +92,8 @@ $f$, :'rest')) as pay \gset
 select pg_temp.setup(format(
   'select id::text from public.tax_invoices where payment_id = %L', :'pay')) as invoice \gset
 -- Its PDFs, both copies (the restaurant receives the signed one or the unsigned one, by the mode
--- it was issued in), its email due a minute ago, and a pending row as if its issuing had failed.
+-- it was issued in), its email and a pending row as if its issuing had failed, both falling due
+-- a hundred years on.
 select pg_temp.setup(format($f$
   insert into public.tax_document_files (invoice_id, variant, bytes)
   values (%1$L, 'unsigned', convert_to('%%PDF-1.7 Sa701 unsigned', 'UTF8')),
@@ -97,14 +102,14 @@ select pg_temp.setup(format($f$
 $f$, :'invoice'));
 select pg_temp.setup(format($f$
   insert into public.tax_document_emails (restaurant_id, invoice_id, next_attempt_at)
-  values (%L, %L, now() - interval '1 minute')
+  values (%L, %L, %L)
   returning id::text
-$f$, :'rest', :'invoice')) as email \gset
+$f$, :'rest', :'invoice', :'due_at')) as email \gset
 select pg_temp.setup(format($f$
   insert into public.tax_document_pending (kind, restaurant_id, payment_id, error, last_attempt_at)
-  values ('invoice', %L, %L, 'Sa701 waiting', now() - interval '1 hour')
+  values ('invoice', %L, %L, 'Sa701 waiting', %L::timestamptz - interval '1 hour')
   returning id::text
-$f$, :'rest', :'pay')) as pending \gset
+$f$, :'rest', :'pay', :'due_at')) as pending \gset
 
 -- Waiting would be a failure here, not a hang.
 set local lock_timeout = '5s';
@@ -117,7 +122,7 @@ select pg_temp.hold(format(
 savepoint held_email;
 update public.tax_document_emails set next_attempt_at = 'infinity'
 where status = 'pending' and id <> :'email';
-select public.tax_document_email_claim(now()) as claim_held \gset
+select public.tax_document_email_claim(:'due_at') as claim_held \gset
 select attempts as attempts_held from public.tax_document_emails where id = :'email' \gset
 rollback to savepoint held_email;
 select is(:'claim_held'::jsonb -> 'email', 'null'::jsonb,
@@ -128,7 +133,7 @@ select extensions.dblink_exec('holder', 'rollback');
 savepoint free_email;
 update public.tax_document_emails set next_attempt_at = 'infinity'
 where status = 'pending' and id <> :'email';
-select public.tax_document_email_claim(now()) as claim_free \gset
+select public.tax_document_email_claim(:'due_at') as claim_free \gset
 rollback to savepoint free_email;
 select is(
   array[:'claim_free'::jsonb #>> '{email,id}', :'claim_free'::jsonb #>> '{email,attempt}'],
@@ -143,7 +148,7 @@ select pg_temp.hold(format(
 savepoint held_payment;
 update public.tax_document_pending set last_attempt_at = 'infinity'
 where resolved_at is null and hold is null and id <> :'pending';
-select coalesce(public.tax_document_pending_retry(now())::text, 'none') as retry_payment_held \gset
+select coalesce(public.tax_document_pending_retry(:'due_at')::text, 'none') as retry_payment_held \gset
 select attempts as attempts_payment_held from public.tax_document_pending where id = :'pending' \gset
 rollback to savepoint held_payment;
 select is(:'retry_payment_held'::text, 'none',
@@ -157,7 +162,7 @@ select pg_temp.hold(format(
 savepoint held_row;
 update public.tax_document_pending set last_attempt_at = 'infinity'
 where resolved_at is null and hold is null and id <> :'pending';
-select coalesce(public.tax_document_pending_retry(now())::text, 'none') as retry_row_held \gset
+select coalesce(public.tax_document_pending_retry(:'due_at')::text, 'none') as retry_row_held \gset
 rollback to savepoint held_row;
 select is(:'retry_row_held'::text, 'none', 'as is one whose row another run holds');
 select extensions.dblink_exec('holder', 'rollback');
@@ -165,7 +170,7 @@ select extensions.dblink_exec('holder', 'rollback');
 savepoint free_row;
 update public.tax_document_pending set last_attempt_at = 'infinity'
 where resolved_at is null and hold is null and id <> :'pending';
-select public.tax_document_pending_retry(now()) as retry_free \gset
+select public.tax_document_pending_retry(:'due_at') as retry_free \gset
 select (resolved_at is not null and invoice_id = :'invoice') as resolved_free
 from public.tax_document_pending where id = :'pending' \gset
 rollback to savepoint free_row;

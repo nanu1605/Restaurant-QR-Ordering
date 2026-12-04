@@ -42,6 +42,12 @@ const auth = vi.hoisted(() => ({ requirePlatformPermission: vi.fn(async () => ({
 const db = vi.hoisted(() => ({ rpc: vi.fn() }));
 const cache = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('next/cache', () => cache);
+// What an action leaves for after its answer: the tax documents job (docs/DECISIONS.md SA-109).
+const next = vi.hoisted(() => ({ tasks: [] as (() => Promise<unknown>)[] }));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => Promise<unknown>) => next.tasks.push(task),
+}));
 vi.mock('@/lib/auth/guards', () => auth);
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ rpc: db.rpc }) }));
 
@@ -377,6 +383,7 @@ describe('the team’s actions', () => {
     db.rpc.mockReset();
     cache.refresh.mockReset();
     auth.requirePlatformPermission.mockClear();
+    next.tasks = [];
   });
 
   it('record a refund made by hand, with money.record', async () => {
@@ -397,6 +404,8 @@ describe('the team’s actions', () => {
       },
     });
     expect(cache.refresh).toHaveBeenCalled();
+    // Its credit note was issued (or waits): the tax documents job starts after the answer.
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('send nothing for a payment that isn’t one, or a form with mistakes', async () => {
@@ -425,6 +434,7 @@ describe('the team’s actions', () => {
     expect(razorpay).toMatchObject({ ok: false, code: 'REFUND_IN_RAZORPAY' });
     expect(razorpay).not.toHaveProperty('fieldErrors.amount');
     expect(cache.refresh).not.toHaveBeenCalled();
+    expect(next.tasks).toHaveLength(0);
   });
 
   it('correct and reissue an invoice', async () => {
@@ -444,6 +454,7 @@ describe('the team’s actions', () => {
       p_invoice_id: INVOICE,
       p_request: { reason: 'The GSTIN was missing', client_request_id: REQUEST },
     });
+    expect(next.tasks).toHaveLength(1);
 
     db.rpc.mockResolvedValue(refused('REASON_REQUIRED'));
     expect(await reissueTaxInvoice(INVOICE, input)).toHaveProperty('fieldErrors.reason');
@@ -452,6 +463,8 @@ describe('the team’s actions', () => {
       ok: false,
       code: 'INVOICE_ALREADY_CREDITED',
     });
+    // Only the one that went through started it.
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('credit in full an invoice issued in error', async () => {
@@ -467,6 +480,7 @@ describe('the team’s actions', () => {
       p_request: { reason: 'Recorded for the wrong restaurant', client_request_id: REQUEST },
     });
     expect(auth.requirePlatformPermission).toHaveBeenCalledWith('money.record');
+    expect(next.tasks).toHaveLength(1);
 
     await expect(creditTaxInvoiceInError('MM/2026-27/00009', input)).resolves.toEqual({
       ok: false,

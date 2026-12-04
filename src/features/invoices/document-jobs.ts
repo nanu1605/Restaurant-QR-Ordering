@@ -12,15 +12,8 @@ import { runExclusive, type JobRun } from '@/lib/jobs';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database';
 
-import {
-  drawAndStoreUnsignedPdf,
-  getTaxDocumentSnapshot,
-  TAX_DOCUMENT_KINDS,
-  TaxDocumentPdfMismatchError,
-} from './documents';
+import { drawAndStoreUnsignedPdf, getTaxDocumentSnapshot, TAX_DOCUMENT_KINDS } from './documents';
 import { taxDocumentEmail, taxDocumentEmailKey } from './email';
-import { PdfLayoutError } from './pdf/layout';
-import { PdfTextError } from './pdf/render';
 import { taxDocumentFilename, type TaxDocumentSnapshot } from './pdf/snapshot';
 
 /**
@@ -30,8 +23,10 @@ import { taxDocumentFilename, type TaxDocumentSnapshot } from './pdf/snapshot';
  * due, one at a time, at least 600 ms apart (Resend takes two a second), each with the PDF the
  * restaurant receives attached. The database decides what is due and when an email is tried again
  * (public.tax_document_email_claim, public.tax_document_email_outcome); a run takes one row at a
- * time with `for update skip locked` and a lease, so two runs never send the same email. A run
- * logs one line, of counts and document numbers, when it did anything.
+ * time with `for update skip locked` and a lease, so two runs never send the same email. The three
+ * steps go whatever happened in the one before, and what goes wrong with one document is that
+ * document's alone, so no document holds back another's PDF or email. A run logs one line, of
+ * counts and document numbers, when it did anything.
  */
 
 type Admin = SupabaseClient<Database>;
@@ -53,7 +48,10 @@ const UNAVAILABLE_TO_STOP = 3;
 /** Refusals in a row that point at the setup (EMAIL_FROM) rather than at addresses. */
 const REFUSALS_TO_PAUSE = 3;
 const PAUSE_MS = 30 * 60_000;
-/** How long this server leaves alone a document it couldn't draw (a bug: Health shows it). */
+/**
+ * How long this server leaves alone a document it couldn't draw, for whatever reason (most likely
+ * a bug, which Health's PDFs waiting shows): it is tried again after, and no other waits on it.
+ */
 const UNDRAWABLE_WAIT_MS = 6 * 60 * 60_000;
 
 // In this process, as the job gates are (on globalThis: Next can bundle this file more than once):
@@ -99,7 +97,7 @@ const claimSchema = z.object({
 });
 type ClaimedEmail = NonNullable<z.infer<typeof claimSchema>['email']>;
 
-const statusSchema = z.enum(['sent', 'refused', 'pending', 'failed', 'stale']);
+const statusSchema = z.enum(['sent', 'refused', 'pending', 'failed', 'no_recipient', 'stale']);
 
 export type TaxDocumentsRun = {
   /** Documents whose issuing failed, tried again: issued, still failing, or held for the CA. */
@@ -118,19 +116,12 @@ export type TaxDocumentsRun = {
     failed: number;
     noRecipient: number;
   };
-  /** Why the run stopped early: a database call failed, Resend kept failing, or refused three. */
+  /**
+   * Why a step ended early: a database call failed (issuing again or drawing ended there, and the
+   * steps after still ran), Resend kept failing, or it refused three in a row.
+   */
   stopped?: 'database' | 'unavailable' | 'refused';
 };
-
-/** Errors that mean one document can't be drawn: the renderer's refusals, a changed drawing. */
-function undrawable(error: unknown): boolean {
-  return (
-    error instanceof PdfTextError ||
-    error instanceof PdfLayoutError ||
-    error instanceof TaxDocumentPdfMismatchError ||
-    error instanceof z.ZodError
-  );
-}
 
 /** Step 1: documents whose issuing failed and are due again, one at a time. False: the database. */
 async function retryIssuing(
@@ -141,16 +132,22 @@ async function retryIssuing(
 ): Promise<boolean> {
   while (counts.tried < limit && !run.stopping()) {
     const { data, error } = await admin.rpc('tax_document_pending_retry', {});
-    if (error) return false;
-    const tried = retriedSchema.parse(data);
-    if (!tried) break;
+    const tried = retriedSchema.safeParse(data);
+    if (error || !tried.success) return false;
+    if (!tried.data) break;
     counts.tried += 1;
-    counts[tried.outcome === 'unmatched' ? 'pending' : tried.outcome] += 1;
+    counts[tried.data.outcome === 'unmatched' ? 'pending' : tried.data.outcome] += 1;
   }
   return true;
 }
 
-/** Step 2: documents with no unsigned PDF, drawn from their copies and stored. */
+/**
+ * Step 2: documents with no unsigned PDF, drawn from their copies and stored. False only when the
+ * list of them can't be had: whatever stops one document (the renderer refusing its text or layout,
+ * a drawing that changed, a bug, the database refusing or failing to store it) is that document's,
+ * which this server then leaves alone for 6 hours, naming it in the round's line, and draws the
+ * rest. (Signing on the PC draws a document's PDF itself when it has none, so none waits on this.)
+ */
 async function drawPdfs(
   admin: Admin,
   run: JobRun,
@@ -165,8 +162,9 @@ async function drawPdfs(
     p_limit: limit,
     p_exclude: [...skipped.keys()],
   });
-  if (error) return false;
-  for (const doc of toDrawSchema.parse(data)) {
+  const listed = toDrawSchema.safeParse(data);
+  if (error || !listed.success) return false;
+  for (const doc of listed.data) {
     if (run.stopping()) break;
     try {
       const snapshot = await getTaxDocumentSnapshot(admin, doc.id, doc.kind);
@@ -174,8 +172,7 @@ async function drawPdfs(
       if (!snapshot) continue;
       await drawAndStoreUnsignedPdf(snapshot, admin);
       counts.drawn += 1;
-    } catch (error) {
-      if (!undrawable(error)) return false;
+    } catch {
       skipped.set(doc.id, at + UNDRAWABLE_WAIT_MS);
       counts.failed.push(doc.number);
     }
@@ -184,21 +181,37 @@ async function drawPdfs(
 }
 
 type Outcome = {
-  outcome: 'sent' | 'refused' | 'retry' | 'expired';
+  outcome: 'sent' | 'refused' | 'retry' | 'expired' | 'no_recipient';
   /** How the try went, for the run's own counts. */
-  why: 'sent' | 'already_sent' | 'refused' | 'unavailable' | 'in_flight' | 'unreadable' | 'expired';
+  why:
+    | 'sent'
+    | 'already_sent'
+    | 'refused'
+    | 'unavailable'
+    | 'in_flight'
+    | 'unreadable'
+    | 'expired'
+    | 'no_recipient';
   providerId?: string;
   error?: string;
 };
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
+/** Whether text is an address (zod's pattern, which the database's list of recipients keeps to). */
+const isAddress = (text: string | null) => z.email().safeParse(text ?? '').success;
+
 /** The reply address when it is one: it becomes a header (Resend's reply_to). */
-const replyTo = (address: string | null) => z.email().safeParse(address ?? '').data;
+const replyTo = (address: string | null) => (isAddress(address) ? address! : undefined);
+
+const UNREADABLE = 'The document’s copy could not be read';
 
 /**
  * One try of a claimed email: sent under its key with its PDF, or why not. `started` marks a send
- * starting, for the pacing. Throws when the database can't be read (the email waits out its lease).
+ * starting, for the pacing. Only addresses go in `to` (one that isn't would have Resend refuse the
+ * email for everyone); with none left there is no one to send it to. A copy that can't be read (a
+ * database error, or one that doesn't parse) is a try again on the email's schedule; were the
+ * database down, recording that fails too and the round's sends end there.
  */
 async function tryEmail(
   admin: Admin,
@@ -211,26 +224,28 @@ async function tryEmail(
   if (now() - Date.parse(email.first_attempt_at) >= EMAIL_WINDOW_MS) {
     return { outcome: 'expired', why: 'expired' };
   }
+  const to = email.recipients.filter(isAddress);
+  if (to.length === 0) return { outcome: 'no_recipient', why: 'no_recipient' };
   let doc: TaxDocumentSnapshot | null;
   try {
     doc = await getTaxDocumentSnapshot(admin, email.document_id, email.kind);
-  } catch (error) {
-    if (!(error instanceof z.ZodError)) throw error;
+  } catch {
     doc = null;
   }
   if (!doc || doc.number !== email.number) {
-    return { outcome: 'retry', why: 'unreadable', error: 'The document’s copy could not be read' };
+    return { outcome: 'retry', why: 'unreadable', error: UNREADABLE };
   }
   const pdf = Buffer.from(email.pdf, 'base64');
   if (sha256(pdf) !== email.sha256) {
     return { outcome: 'retry', why: 'unreadable', error: 'The PDF did not arrive whole' };
   }
+  const content = taxDocumentEmail(doc, appUrl);
 
   started();
   try {
     const id = await sendEmail(config, {
-      to: email.recipients,
-      ...taxDocumentEmail(doc, appUrl),
+      to,
+      ...content,
       replyTo: replyTo(email.reply_to),
       attachments: [{ filename: taxDocumentFilename(email.number), content: pdf }],
       idempotencyKey: taxDocumentEmailKey(email.kind, email.document_id, email.generation),
@@ -267,8 +282,9 @@ async function sendEmails(
     if (run.stopping()) break;
 
     const claimed = await admin.rpc('tax_document_email_claim', {});
-    if (claimed.error) return 'database';
-    const claim = claimSchema.parse(claimed.data);
+    const parsed = claimSchema.safeParse(claimed.data);
+    if (claimed.error || !parsed.success) return 'database';
+    const claim = parsed.data;
     counts.failed += claim.failed;
     counts.noRecipient += claim.no_recipient;
     const email = claim.email;
@@ -279,7 +295,9 @@ async function sendEmails(
     try {
       tried = await tryEmail(admin, config, appUrl, email, now, () => (lastStart = now()));
     } catch {
-      return 'database';
+      // A bug writing this document's email, say. A send's own errors are its outcome, so this
+      // threw before sending: a try again on the email's schedule, holding back no other email.
+      tried = { outcome: 'retry', why: 'unreadable', error: 'The email could not be prepared' };
     }
     const recorded = await admin.rpc('tax_document_email_outcome', {
       p_email_id: email.id,
@@ -290,12 +308,13 @@ async function sendEmails(
       ...(tried.error ? { p_error: tried.error } : {}),
     });
     // Sent but not recorded: the next run sends it again under its key, and Resend sends no other.
-    if (recorded.error) return 'database';
-    const status = statusSchema.parse(recorded.data);
-    if (status === 'sent') counts[tried.why === 'already_sent' ? 'alreadySent' : 'sent'] += 1;
-    else if (status === 'refused') counts.refused += 1;
-    else if (status === 'pending') counts.retried += 1;
-    else if (status === 'failed') counts.failed += 1;
+    const status = statusSchema.safeParse(recorded.data);
+    if (recorded.error || !status.success) return 'database';
+    if (status.data === 'sent') counts[tried.why === 'already_sent' ? 'alreadySent' : 'sent'] += 1;
+    else if (status.data === 'refused') counts.refused += 1;
+    else if (status.data === 'pending') counts.retried += 1;
+    else if (status.data === 'failed') counts.failed += 1;
+    else if (status.data === 'no_recipient') counts.noRecipient += 1;
 
     if (tried.outcome === 'sent') {
       refusedInARow = 0;
@@ -324,7 +343,8 @@ function report(result: TaxDocumentsRun) {
     Object.values(emails).reduce((sum, count) => sum + count, 0);
   if (done === 0 && !result.stopped) return;
   const line = JSON.stringify(result);
-  // A document that can't be drawn is a bug, and three refusals in a row point at EMAIL_FROM.
+  // A document that couldn't be drawn is most likely a bug, a database step that failed needs a
+  // look if it lasts, and three refusals in a row point at EMAIL_FROM.
   if (pdfs.failed.length > 0 || result.stopped === 'database' || result.stopped === 'refused') {
     console.error('[tax-documents]', line);
   } else {
@@ -334,8 +354,9 @@ function report(result: TaxDocumentsRun) {
 
 /**
  * One run of the job, starting no work once `run` says stop: issuing again, drawing, then the
- * emails (when Resend is set up, and not paused after three refusals in a row in this process).
- * A database call that fails ends the run, which the next one resumes.
+ * emails (when Resend is set up, and not paused after three refusals in a row in this process),
+ * each step whatever happened in the one before: a database call that fails ends its step, which
+ * the next run resumes, and the claim of the emails fails on its own if the database is down.
  */
 export async function runTaxDocumentJobs(
   admin: Admin,
@@ -360,31 +381,30 @@ export async function runTaxDocumentJobs(
     pdfs: { drawn: 0, failed: [] },
     emails: { sent: 0, alreadySent: 0, refused: 0, retried: 0, failed: 0, noRecipient: 0 },
   };
-  let stopped: TaxDocumentsRun['stopped'];
-  if (!(await retryIssuing(admin, run, limits.retries, result.issued))) stopped = 'database';
-  if (!stopped && !(await drawPdfs(admin, run, limits.draws, now(), result.pdfs))) {
-    stopped = 'database';
-  }
-  if (!stopped && email && now() >= state().emailsPausedUntil) {
-    stopped = await sendEmails(
-      admin,
-      email,
-      appUrl,
-      run,
-      { limit: limits.sends, pauseMs, now },
-      result.emails,
-    );
-  }
+  const issuing = await retryIssuing(admin, run, limits.retries, result.issued);
+  const drawing = await drawPdfs(admin, run, limits.draws, now(), result.pdfs);
+  const sending =
+    email && now() >= state().emailsPausedUntil
+      ? await sendEmails(
+          admin,
+          email,
+          appUrl,
+          run,
+          { limit: limits.sends, pauseMs, now },
+          result.emails,
+        )
+      : undefined;
+  const stopped = issuing && drawing ? sending : 'database';
   if (stopped) result.stopped = stopped;
   report(result);
   return result;
 }
 
 /**
- * Runs the job once the action has answered (a signed PDF uploaded, a payment recorded by hand,
- * an email queued again), so that what it queued goes at once. One run at a time in this
- * process; a request while one runs makes it go once more. What a run leaves, the minute job
- * takes.
+ * Runs the job once the action has answered (a signed PDF uploaded; a payment or a refund recorded
+ * by hand or from Razorpay; an invoice reissued or credited in error; an email queued again), so
+ * that what it issued or queued is drawn and sent at once. One run at a time in this process; a
+ * request while one runs makes it go once more. What a run leaves, the minute job takes.
  */
 export function startTaxDocumentJobs(): void {
   after(() =>

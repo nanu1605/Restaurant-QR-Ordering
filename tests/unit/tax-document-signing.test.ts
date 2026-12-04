@@ -334,6 +334,36 @@ describe('the batch to sign (money.record)', () => {
     );
   });
 
+  it('leaves out a document whatever keeps it out, and signs the rest', async () => {
+    db.invoiceRows.set(TWO, { ...invoiceRow(TWO), number: 'MM/2026-27/00002' });
+    answer({
+      platform_tax_documents_to_sign: () => ({
+        waiting: 2,
+        oldest_issued_at: '2026-12-04T05:31:12+00:00',
+        documents: [
+          waiting(TWO, 'MM/2026-27/00002', null),
+          waiting(ONE, 'MM/2026-27/00001', unsignedOne),
+        ],
+      }),
+      tax_document_pdf: () => storedPdf(ONE, 'MM/2026-27/00001', unsignedOne),
+    });
+    // Storing the first's PDF fails for a reason no one foresaw: it is that document's alone.
+    db.adminRpc.mockResolvedValue({
+      data: null,
+      error: { code: '23514', message: 'violates check constraint "unforeseen"' },
+    });
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const response = await batchGet();
+    expect(response.status).toBe(200);
+    expect(Object.keys(readZipFiles(Buffer.from(await response.arrayBuffer())))).toEqual([
+      'MM-2026-27-00001.pdf',
+      'manifest.csv',
+    ]);
+    expect(log.mock.calls[0]?.[1]).toBe(
+      JSON.stringify({ documents: 1, drawn: 0, failed: ['MM/2026-27/00002'], waiting: 2 }),
+    );
+  });
+
   it('says so when nothing waits, or none can be drawn', async () => {
     answer({
       platform_tax_documents_to_sign: () => ({ waiting: 0, oldest_issued_at: null, documents: [] }),

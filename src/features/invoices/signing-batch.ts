@@ -13,10 +13,7 @@ import {
   getTaxDocumentPdf,
   getTaxDocumentSnapshot,
   TAX_DOCUMENT_KINDS,
-  TaxDocumentPdfMismatchError,
 } from './documents';
-import { PdfLayoutError } from './pdf/layout';
-import { PdfTextError } from './pdf/render';
 import { taxDocumentFilename, type TaxDocumentKind } from './pdf/snapshot';
 import { sha256Hex, type UnsignedPdf } from './signed-pdf';
 import { SIGNING_BATCH_MAX } from './signing';
@@ -143,22 +140,15 @@ export type SigningBatch = {
   waiting: number;
 };
 
-/** Errors that mean one document can't be drawn (the renderer's refusals, a changed drawing). */
-function undrawable(error: unknown): boolean {
-  return (
-    error instanceof PdfTextError ||
-    error instanceof PdfLayoutError ||
-    error instanceof TaxDocumentPdfMismatchError
-  );
-}
-
 /**
  * The batch to sign: the unsigned PDFs of the oldest documents waiting, at most SIGNING_BATCH_MAX,
  * each named by its number (MM-2026-27-00001.pdf, as the upload expects it back), and
  * manifest.csv. A document with no PDF yet has it drawn from its copy and stored first, with the
- * service role (once: the same copy always draws the same bytes); one that can't be drawn is left
- * out and named in `failed`. Null when nothing waits. As the team member (money.record checked by
- * the route; the database checks money.view).
+ * service role (once: the same copy always draws the same bytes). Whatever keeps one document out
+ * (the renderer refusing its text or layout, a drawing that changed, a bug, its copy or PDF that
+ * can't be read or stored) is that document's alone: it is left out and named in `failed`, and
+ * the rest are signed. Null when nothing waits. As the team member (money.record checked by the
+ * route; the database checks money.view).
  */
 export async function buildSigningBatch(
   supabase: Client,
@@ -183,8 +173,8 @@ export async function buildSigningBatch(
           drawn += 1;
         }
       }
-    } catch (error) {
-      if (!undrawable(error)) throw error;
+    } catch {
+      bytes = null;
     }
     if (!bytes) {
       failed.push(doc.number);

@@ -45,7 +45,8 @@ import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput 
  * rules, refuses a closed account's details, and audits what changed. Refunds recorded by hand,
  * and invoices corrected and reissued or credited as issued in error (SA-110; money.record).
  * Signed PDFs uploaded from the PC (SA-108; money.record). A document's email sent again (SA-109;
- * money.record).
+ * money.record). Each action that issues a document or queues an email starts the tax documents
+ * job once it has answered, to draw and send what it can at once (SA-109).
  */
 
 /** The error with its message on the form field the database names (its DETAIL, or its code). */
@@ -175,6 +176,7 @@ export async function recordRefund(
     p_refund: refundPatch(parsed.data),
   });
   if (error) return onField(error, 'platform_record_refund', REFUND_FIELDS);
+  startTaxDocumentJobs();
   refresh();
   return actionOk(parseRefundRecorded(data));
 }
@@ -199,6 +201,7 @@ export async function reissueTaxInvoice(
     p_request: invoiceCorrectionPatch(parsed.data),
   });
   if (error) return onField(error, 'platform_reissue_tax_invoice', CORRECTION_FIELDS);
+  startTaxDocumentJobs();
   refresh();
   return actionOk(parseInvoiceReissued(data));
 }
@@ -220,6 +223,7 @@ export async function creditTaxInvoiceInError(
     p_request: invoiceCorrectionPatch(parsed.data),
   });
   if (error) return onField(error, 'platform_credit_tax_invoice_in_error', CORRECTION_FIELDS);
+  startTaxDocumentJobs();
   refresh();
   return actionOk(parseCreditNoteIssued(data));
 }

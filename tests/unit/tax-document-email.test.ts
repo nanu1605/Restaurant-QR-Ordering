@@ -57,6 +57,19 @@ vi.mock('@/lib/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/env')>()),
   getPublicEnv: () => ({ NEXT_PUBLIC_APP_URL: APP }),
 }));
+// The renderer as it is, unless a case makes it throw for a document (a bug, say).
+const renderer = vi.hoisted(() => ({ throwFor: new Map<string, Error>() }));
+vi.mock('@/features/invoices/pdf/render', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/invoices/pdf/render')>();
+  return {
+    ...actual,
+    renderTaxDocumentPdf: async (doc: TaxDocumentSnapshot) => {
+      const error = renderer.throwFor.get(doc.id);
+      if (error) throw error;
+      return actual.renderTaxDocumentPdf(doc);
+    },
+  };
+});
 
 const APP = 'https://menumesh.test';
 const OWNERS = ['accounts@example.test', 'owner@example.test'];
@@ -106,8 +119,9 @@ function claim(doc: TaxDocumentSnapshot, overrides: Partial<Claimed> = {}): Clai
 
 /**
  * The service role's database: the job's four functions, answering in turn from what is given,
- * the documents' copies, and storing a PDF. `fail` gives a function an error. Each outcome
- * answers as the database would (sent, refused, pending for a try again, failed).
+ * the documents' copies, and storing a PDF. `fail` gives a function an error; `unreadable` the
+ * reads of those documents' copies, and `refuseStore` the storing of their PDFs. Each outcome
+ * answers as the database would (sent, refused, pending for a try again, failed, no one).
  */
 function fakeDb({
   retries = [],
@@ -115,12 +129,16 @@ function fakeDb({
   documents = [],
   claims = [],
   fail,
+  unreadable = [],
+  refuseStore = [],
 }: {
   retries?: (Retried | null)[];
   toDraw?: ToDraw[];
   documents?: TaxDocumentSnapshot[];
   claims?: Claim[];
   fail?: string;
+  unreadable?: string[];
+  refuseStore?: string[];
 } = {}) {
   const rows = new Map(documents.map((doc) => [doc.id, { kind: doc.kind, row: documentRow(doc) }]));
   const waiting = { retries: [...retries], claims: [...claims] };
@@ -134,6 +152,9 @@ function fakeDb({
         return { data: left.slice(0, args.p_limit as number), error: null };
       }
       case 'store_unsigned_tax_document': {
+        if (refuseStore.includes(args.p_id as string)) {
+          return { data: null, error: { code: '23514', message: 'violates check constraint' } };
+        }
         const bytes = Buffer.from(args.p_pdf as string, 'base64');
         return { data: { stored: true, sha256: sha256(bytes), email_queued: true }, error: null };
       }
@@ -143,7 +164,13 @@ function fakeDb({
           error: null,
         };
       case 'tax_document_email_outcome': {
-        const status = { sent: 'sent', refused: 'refused', retry: 'pending', expired: 'failed' };
+        const status = {
+          sent: 'sent',
+          refused: 'refused',
+          retry: 'pending',
+          expired: 'failed',
+          no_recipient: 'no_recipient',
+        };
         return { data: status[args.p_outcome as keyof typeof status], error: null };
       }
     }
@@ -153,6 +180,8 @@ function fakeDb({
     select: () => ({
       eq: (_column: string, id: string) => ({
         maybeSingle: async () => {
+          if (unreadable.includes(id))
+            return { data: null, error: { message: 'connection reset' } };
           const found = rows.get(id);
           const kind = table === 'tax_invoices' ? 'invoice' : 'credit_note';
           return { data: found?.kind === kind ? found.row : null, error: null };
@@ -219,6 +248,7 @@ beforeEach(() => {
   delete holder[Symbol.for('menumesh.drain')];
   delete holder[Symbol.for('menumesh.jobGates')];
   delete holder[Symbol.for('menumesh.taxDocumentJobs')];
+  renderer.throwFor.clear();
   next.tasks = [];
   cache.refresh.mockReset();
   db.memberRpc.mockReset();
@@ -718,13 +748,31 @@ describe('a round of the tax documents job', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('ends at a database failure, with one error line, leaving the rest to the next round', async () => {
-    for (const fail of [
-      'tax_document_pending_retry',
-      'tax_documents_to_draw',
-      'tax_document_email_claim',
-      'tax_document_email_outcome',
-    ]) {
+  it('ends a step at a database failure, and still goes on to the steps after it', async () => {
+    for (const fail of ['tax_document_pending_retry', 'tax_documents_to_draw']) {
+      error.mockClear();
+      const invoice = intraInvoice();
+      const { admin, rpc } = fakeDb({
+        retries: [{ kind: 'invoice', outcome: 'issued' }],
+        documents: [invoice],
+        claims: [claim(invoice)],
+        fail,
+      });
+      const fetchImpl = resend();
+      await expect(round(admin, fetchImpl)).resolves.toMatchObject({
+        stopped: 'database',
+        emails: { sent: 1 },
+      });
+      expect(summary(error)).toMatchObject({ stopped: 'database', emails: { sent: 1 } });
+      // The failing step asked once; the next ones went on, and the due email went.
+      expect(rpc.mock.calls.filter(([fn]) => fn === fail)).toHaveLength(1);
+      expect(rpc.mock.calls.map(([fn]) => fn)).toContain('tax_documents_to_draw');
+      expect(fetchImpl).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('ends its sends at a database failure, with one error line, leaving the rest to the next round', async () => {
+    for (const fail of ['tax_document_email_claim', 'tax_document_email_outcome']) {
       error.mockClear();
       const invoice = intraInvoice();
       const { admin, rpc } = fakeDb({
@@ -741,6 +789,114 @@ describe('a round of the tax documents job', () => {
       // A send that couldn't be recorded goes again under its key: Resend sends no other.
       expect(fetchImpl).toHaveBeenCalledTimes(fail === 'tax_document_email_outcome' ? 1 : 0);
     }
+  });
+
+  it('holds back no other document for one it couldn’t draw, whatever stopped it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // A bug in the renderer for one, the database refusing to store another's PDF, a copy that
+    // can't be read for a third; the fourth is drawn, and the email due goes.
+    const buggy = interInvoice();
+    const refused = setupFeeInvoice();
+    const unread = refundCreditNote();
+    const fine = intraInvoice({
+      id: '4d5e6f7a-8b9c-4d1e-8f2a-6b7c8d9e0f1a',
+      number: 'MM/2026-27/00004',
+    });
+    const due = intraInvoice();
+    renderer.throwFor.set(
+      buggy.id,
+      new TypeError("Cannot read properties of undefined (reading 'width')"),
+    );
+    const toDraw = [buggy, refused, unread, fine].map(({ kind, id, number }) => ({
+      kind,
+      id,
+      number,
+    }));
+    const { admin, calls } = fakeDb({
+      toDraw,
+      documents: [buggy, refused, unread, fine, due],
+      claims: [claim(due)],
+      refuseStore: [refused.id],
+      unreadable: [unread.id],
+    });
+    const fetchImpl = resend();
+
+    const result = await round(admin, fetchImpl);
+    expect(result).toEqual({
+      issued: { tried: 0, issued: 0, pending: 0, held: 0 },
+      pdfs: { drawn: 1, failed: [buggy.number, refused.number, unread.number] },
+      emails: { sent: 1, alreadySent: 0, refused: 0, retried: 0, failed: 0, noRecipient: 0 },
+    });
+    expect(calls('store_unsigned_tax_document').map((args) => args.p_id)).toEqual([
+      refused.id,
+      fine.id,
+    ]);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    // One error line for the round, naming the documents and nothing of what went wrong.
+    expect(summary(error)).toMatchObject({
+      pdfs: { failed: [buggy.number, refused.number, unread.number] },
+      emails: { sent: 1 },
+    });
+    expect(JSON.stringify(error.mock.calls)).not.toMatch(/width|constraint|reset|Sample/);
+    expect(info).not.toHaveBeenCalled();
+
+    // Left out of the next rounds for six hours, and quiet meanwhile.
+    error.mockClear();
+    await round(admin, null);
+    expect(calls('tax_documents_to_draw')[1]).toEqual({
+      p_limit: 20,
+      p_exclude: [buggy.id, refused.id, unread.id],
+    });
+    expect(error).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000);
+    await round(admin, null);
+    expect(calls('tax_documents_to_draw')[2]).toEqual({ p_limit: 20, p_exclude: [] });
+  });
+
+  it('sends only to addresses, and records no one to send to when none is left', async () => {
+    const invoice = intraInvoice();
+    const note = refundCreditNote();
+    const { admin, calls } = fakeDb({
+      documents: [invoice, note],
+      claims: [
+        claim(invoice, { recipients: ['a,b<x>@example.test', 'owner@example.test'] }),
+        claim(note, { recipients: ['a,b<x>@example.test', 'kitchen'] }),
+      ],
+    });
+    const fetchImpl = resend();
+
+    await expect(round(admin, fetchImpl)).resolves.toMatchObject({
+      emails: { sent: 1, noRecipient: 1, refused: 0 },
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(sentBody(fetchImpl).to).toEqual(['owner@example.test']);
+    expect(calls('tax_document_email_outcome').map((args) => args.p_outcome)).toEqual([
+      'sent',
+      'no_recipient',
+    ]);
+    expect(JSON.stringify(info.mock.calls)).not.toContain('@');
+  });
+
+  it('tries again later an email whose copy can’t be read, and sends the next', async () => {
+    const unread = intraInvoice();
+    const other = interInvoice();
+    const { admin, calls } = fakeDb({
+      documents: [unread, other],
+      claims: [claim(unread), claim(other)],
+      unreadable: [unread.id],
+    });
+    const fetchImpl = resend();
+
+    await expect(round(admin, fetchImpl)).resolves.toMatchObject({
+      emails: { sent: 1, retried: 1 },
+    });
+    expect(
+      calls('tax_document_email_outcome').map((args) => [args.p_outcome, args.p_error ?? null]),
+    ).toEqual([
+      ['retry', 'The document’s copy could not be read'],
+      ['sent', null],
+    ]);
+    expect(keySent(fetchImpl)).toBe(`tax_invoice/${other.id}`);
   });
 
   it('doesn’t send a PDF that didn’t arrive whole, or an email whose copy can’t be read', async () => {
@@ -833,7 +989,8 @@ describe('Send again', () => {
     });
     await expect(sendTaxDocumentAgain(ID)).resolves.toMatchObject({
       ok: false,
-      error: 'The email of MM/2026-27/00001 is on its way already. Refresh the page in a minute.',
+      error:
+        'The email of MM/2026-27/00001 is on its way already: it is being sent, or will be within 5 minutes. Refresh the page then.',
       code: 'EMAIL_PENDING',
     });
     expect(next.tasks).toHaveLength(0);
@@ -865,7 +1022,7 @@ describe('Send again', () => {
     expect(
       dbErrorMessage({ code: 'P0001', message: 'NO_EMAIL_RECIPIENT', details: 'CN/2026-27/00004' }),
     ).toBe(
-      'There’s no one to send CN/2026-27/00004 to: the restaurant has no email address and no active owner. Add an address first, or download the PDF and send it yourself.',
+      'There’s no one to send CN/2026-27/00004 to: the restaurant has no active owner, and no email address or not a valid one. Add or correct its address first, or download the PDF and send it yourself.',
     );
   });
 });

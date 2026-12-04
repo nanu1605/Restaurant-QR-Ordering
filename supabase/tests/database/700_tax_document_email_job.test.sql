@@ -2,8 +2,9 @@
 -- issuing again what failed, on its schedule, a credit note held past its time limit never tried;
 -- the documents still to draw; taking an email for its try (who it goes to, the reply address, the
 -- PDF the restaurant receives, the lease); how each try went, the schedule after the first try and
--- the 23 hours, refused, failed, no one to send to; "Send again" and its audit row; email_log's
--- kinds; the minute job's test; Health; grants. Another connection holding a row is 701's.
+-- the 23 hours, refused, failed, no one to send to, a late word that it was sent; "Send again", an
+-- email brought forward, and their audit rows; email_log's kinds; the minute job's test; Health;
+-- grants. Another connection holding a row is 701's.
 -- p_at stands in for the clock, always counted from now() (this transaction's start). Numbers are
 -- never compared: other tests and e2e runs share the series. Restaurants here are named sa700-*.
 begin;
@@ -120,10 +121,11 @@ select is(
     has_function_privilege('authenticated', 'private.tax_documents_waiting()', 'execute'),
     has_function_privilege('authenticated', 'private.tax_document_retry_delay(integer)', 'execute'),
     has_function_privilege('authenticated',
-      'private.tax_document_email_retry_at(timestamp with time zone, timestamp with time zone)', 'execute')
+      'private.tax_document_email_retry_at(timestamp with time zone, timestamp with time zone)', 'execute'),
+    has_function_privilege('authenticated', 'private.tax_document_email_timed_out(text)', 'execute')
   ],
   array[true, true, true, true, false, false, false, false, false, true, false, false, false, false,
-    false, false],
+    false, false, false],
   'the job''s functions are the server''s alone; "Send again" is for signed-in users, checked inside'
 );
 select tests.authenticate_as_platform_admin(:'admin');
@@ -326,6 +328,15 @@ select is(
   row(true, true, true)::text,
   'with the PDF the restaurant receives, as base64 on one line, and its SHA-256'
 );
+-- An address that isn't one (the column checks only for an @ and a dot) would have Resend refuse
+-- the email for everyone: it is left out, and the owner still gets it.
+update public.restaurants set email = 'a,b<x>@example.test' where id in (:'rest', :'lone');
+select is(private.tax_document_recipients(:'rest'), array['sa700owner@sa700-a.test'],
+  'a restaurant address that isn''t one is left out, the owner''s kept');
+select is(private.tax_document_recipients(:'lone'), null::text[],
+  'and with no address left, there is no one to send to');
+update public.restaurants set email = ' Accounts@Example.TEST ' where id = :'rest';
+update public.restaurants set email = null where id = :'lone';
 select is(
   (select row(e.status, e.attempts, e.first_attempt_at = now(),
      e.next_attempt_at = now() + interval '5 minutes', e.generation)::text
@@ -400,7 +411,9 @@ select is(
 select is(
   (select row(e.status, e.attempts, e.next_attempt_at, e.last_error, e.sent_at)::text
    from pg_temp.email(:'inv_b') as e),
-  row('failed', 7, null::timestamptz, 'Resend answered 500', null::timestamptz)::text,
+  row('failed', 7, null::timestamptz,
+    'Not sent within 23 hours of its first try. Last error: Resend answered 500',
+    null::timestamptz)::text,
   'after the seventh it has failed, for the team: no try 23 hours or more after the first'
 );
 select is(
@@ -425,9 +438,38 @@ select is(pg_temp.claim('23 hours 5 minutes'), '{"failed": 1, "no_recipient": 0,
   'then failed, not taken: 23 hours have passed since its first try');
 select is(
   (select row(e.status, e.next_attempt_at, e.last_error)::text from pg_temp.email(:'inv_a') as e),
-  row('failed', null::timestamptz, 'Resend answered 502')::text,
-  'keeping its last error'
+  row('failed', null::timestamptz,
+    'Not sent within 23 hours of its first try. Last error: Resend answered 502')::text,
+  'saying so, and keeping its last error'
 );
+
+-- One the sweep skipped (another transaction held it then) and let go before a turn: no turn takes
+-- it 23 hours or more after its first try either, and the next call's sweep fails it. A trigger
+-- stands in for the other transaction, keeping the sweep from changing that one row.
+select pg_temp.pay(:'rest') as held_pay \gset
+select pg_temp.invoice(:'held_pay') as inv_h \gset
+select pg_temp.draw('invoice', :'inv_h');
+select is(pg_temp.claim() #>> '{email,document_id}', :'inv_h', 'an email taken for its first try');
+create function public.sa700_sweep_skips() returns trigger language plpgsql as $$
+begin
+  if new.status = 'failed' and new.invoice_id = current_setting('sa700.held')::uuid then
+    return null;
+  end if;
+  return new;
+end;
+$$;
+select set_config('sa700.held', :'inv_h', true);
+create trigger sa700_sweep_skips before update on public.tax_document_emails
+  for each row execute function public.sa700_sweep_skips();
+select is(pg_temp.claim('23 hours 6 minutes'),
+  '{"failed": 0, "no_recipient": 0, "email": null}'::jsonb,
+  'one the sweep left, due 23 hours after its first try, isn''t taken for another try');
+select is((select row(e.status, e.attempts)::text from pg_temp.email(:'inv_h') as e),
+  row('pending', 1)::text, 'and stays as it was');
+drop trigger sa700_sweep_skips on public.tax_document_emails;
+drop function public.sa700_sweep_skips();
+select is(pg_temp.claim('23 hours 6 minutes'), '{"failed": 1, "no_recipient": 0, "email": null}'::jsonb,
+  'until the next sweep fails it');
 
 -- Sent: when, and Resend's id.
 update public.tax_document_emails set next_attempt_at = now() where credit_note_id = :'cn_a';
@@ -480,7 +522,43 @@ select is((select e.last_error from pg_temp.email(:'inv_l') as e),
 select throws_ok(
   format($$select public.tax_document_email_outcome(%L, 1, 1, 'bounced')$$,
     :'l_1'::jsonb #>> '{email,id}'),
-  'P0001', 'INVALID_INPUT', 'only the four outcomes'
+  'P0001', 'INVALID_INPUT', 'only the five outcomes'
+);
+
+-- A try that ran on past its lease and the 23 hours, its email failed meanwhile: Resend did send
+-- it, so that word is kept (and "Send again" needn't send a second copy by mistake).
+select pg_temp.pay(:'rest') as slow_pay \gset
+select pg_temp.invoice(:'slow_pay') as inv_s \gset
+select pg_temp.draw('invoice', :'inv_s');
+select pg_temp.claim() as s_1 \gset
+select is(pg_temp.claim('23 hours 6 minutes'), '{"failed": 1, "no_recipient": 0, "email": null}'::jsonb,
+  'an email failed for time while its try ran on');
+select is(pg_temp.outcome(:'s_1', 'retry', '23 hours 7 minutes', 'Resend answered 500'), 'stale',
+  'any other word of that try changes nothing');
+select is(pg_temp.outcome(:'s_1', 'sent', '23 hours 7 minutes', null, 'em_late'), 'sent',
+  'but that it was sent is kept');
+select is(
+  (select row(e.status, e.provider_id, e.sent_at = now() + interval '23 hours 7 minutes',
+     e.next_attempt_at, e.last_error)::text from pg_temp.email(:'inv_s') as e),
+  row('sent', 'em_late', true, null::timestamptz, null::text)::text,
+  'sent, when, with Resend''s id'
+);
+select is(pg_temp.outcome(:'s_1', 'sent', '23 hours 8 minutes', null, 'em_again'), 'stale',
+  'and a second word of it changes nothing');
+
+-- No address the server would send to (none passed its own check): no one to send to, for the
+-- team, the try counted.
+select pg_temp.pay(:'rest') as nobody_pay \gset
+select pg_temp.invoice(:'nobody_pay') as inv_n \gset
+select pg_temp.draw('invoice', :'inv_n');
+select pg_temp.claim() as n_1 \gset
+select is(pg_temp.outcome(:'n_1', 'no_recipient', '1 second'), 'no_recipient',
+  'an email the server found no address for');
+select is(
+  (select row(e.status, e.attempts, e.next_attempt_at, e.last_error)::text
+   from pg_temp.email(:'inv_n') as e),
+  row('no_recipient', 1, null::timestamptz, null::text)::text,
+  'is set aside as having no one to send to'
 );
 
 -- No one to send to: no_recipient, untried, and the next email is taken.
@@ -569,7 +647,7 @@ select tests.authenticate_as_platform_admin(:'finance');
 select throws_ok(format('select public.platform_send_tax_document_again(%L)', gen_random_uuid()),
   'P0001', 'NOT_FOUND', 'a document that isn''t one');
 select throws_ok(format('select public.platform_send_tax_document_again(%L)', :'inv_q'),
-  'P0001', 'EMAIL_PENDING', 'refused while its email is on its way');
+  'P0001', 'EMAIL_PENDING', 'refused while its email is on its way (due now)');
 select throws_ok(format('select public.platform_send_tax_document_again(%L)', :'inv_u'),
   'P0001', 'EMAIL_NOT_QUEUED', 'and before it is queued (still being signed)');
 select throws_ok(format('select public.platform_send_tax_document_again(%L)', :'inv_lone'),
@@ -660,14 +738,68 @@ select tests.authenticate_as_platform_admin(:'finance');
 select is(public.platform_send_tax_document_again(:'inv_lone') ->> 'generation', '2',
   'once the restaurant has an address, an email that had no one goes again');
 select tests.clear_auth();
+update public.tax_document_emails set next_attempt_at = 'infinity' where invoice_id = :'inv_lone';
+
+-- An email waiting for its next try after Resend failed: one due within 5 minutes (as while a run
+-- has it) is still on its way; one whose next try is hours away is brought forward to now, under
+-- the same generation and key, its tries and its first try's time kept.
+update public.tax_document_emails
+set attempts = 4, first_attempt_at = now() - interval '1 hour',
+  next_attempt_at = now() + interval '4 minutes', last_error = 'Resend answered 503'
+where invoice_id = :'inv_q';
+select tests.authenticate_as_platform_admin(:'finance');
+select throws_ok(format('select public.platform_send_tax_document_again(%L)', :'inv_q'),
+  'P0001', 'EMAIL_PENDING', 'an email whose next try is within 5 minutes is on its way');
+select tests.clear_auth();
+update public.tax_document_emails set next_attempt_at = now() + interval '1 hour'
+where invoice_id = :'inv_q';
+select tests.authenticate_as_platform_admin(:'finance');
+select public.platform_send_tax_document_again(:'inv_q') as sooner_q \gset
+select tests.clear_auth();
+select is(
+  :'sooner_q'::jsonb,
+  jsonb_build_object('kind', 'invoice', 'id', :'inv_q',
+    'number', (select number from public.tax_invoices where id = :'inv_q'), 'generation', 1),
+  'one whose next try is an hour away is brought forward, its generation the same'
+);
+select is(
+  (select row(e.status, e.generation, e.attempts, e.first_attempt_at = now() - interval '1 hour',
+     e.next_attempt_at = now(), e.last_error)::text from pg_temp.email(:'inv_q') as e),
+  row('pending', 1, 4, true, true, 'Resend answered 503')::text,
+  'due now, its tries and its first try''s time kept'
+);
+select is(
+  (select row(a.entity_type, a.actor_user_id, (a.before ->> 'next_attempt_at')::timestamptz,
+     a.after ->> 'generation', (a.after ->> 'next_attempt_at')::timestamptz)::text
+   from public.audit_logs a
+   where a.action = 'tax_document.email_sent_again' and a.entity_id = :'inv_q'),
+  row('tax_invoice', :'finance', now() + interval '1 hour', '1', now())::text,
+  'audited as sent again, the same generation, brought forward'
+);
+select pg_temp.claim() as sooner_1 \gset
+select is(
+  array[:'sooner_1'::jsonb #>> '{email,document_id}', :'sooner_1'::jsonb #>> '{email,generation}',
+    :'sooner_1'::jsonb #>> '{email,attempt}',
+    ((:'sooner_1'::jsonb #>> '{email,first_attempt_at}')::timestamptz = now() - interval '1 hour')::text],
+  array[:'inv_q', '1', '5', 'true'],
+  'and taken now for its fifth try, under its key, its 23 hours counted as before'
+);
 
 -- ─── 8. Health ──────────────────────────────────────────────────────────────
+-- Since when the email failing longest has been failing (one queued long ago may fail only now).
+update public.tax_document_emails set created_at = '2001-01-01 00:00:00+00'
+where invoice_id = :'inv_l';
 select is(
   (select array[(private.tax_document_health() ->> 'emails_failing')::bigint,
      extract(epoch from (private.tax_document_health() ->> 'oldest_email_failing_at')::timestamptz)::bigint]),
-  (select array[count(*), extract(epoch from min(e.created_at))::bigint]
+  (select array[count(*), extract(epoch from min(e.updated_at))::bigint]
    from public.tax_document_emails e where e.status in ('refused', 'failed', 'no_recipient')),
-  'Health counts the emails that need the team (refused, failed, no one to send to), and the oldest'
+  'Health counts the emails that need the team (refused, failed, no one to send to), and since '
+    || 'when the oldest has been failing'
+);
+select ok(
+  (private.tax_document_health() ->> 'oldest_email_failing_at')::timestamptz > '2001-01-01 00:00:00+00',
+  'not since when it was queued'
 );
 select ok((private.tax_document_health() ->> 'emails_failing')::int >= 3,
   'here, three failed: past the 23 hours, by the run''s clock, and with no PDF to attach');

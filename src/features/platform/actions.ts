@@ -749,6 +749,7 @@ export async function recordFromRazorpay(
     recordedNow.razorpayRefundedPaise > recordedNow.refundedPaise
       ? await refundsNotRecorded(config, supabase, paymentId)
       : [];
+  startTaxDocumentJobs();
   refresh();
   return actionOk({ ...recordedNow, synced, refundsToRecord });
 }
@@ -811,6 +812,7 @@ export async function recordRefundFromRazorpay(
     p_event: loaded.event as unknown as Json,
   });
   if (error) return onRefundId(fromDbError(error, 'platform_record_razorpay_refund'));
+  startTaxDocumentJobs();
   refresh();
   return actionOk(parseRefundRecordedFromRazorpay(data));
 }

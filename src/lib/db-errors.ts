@@ -201,11 +201,11 @@ const MESSAGES: Record<string, Message> = {
     `The PDF of ${number || 'this document'} hasn’t been drawn yet. Download a batch, then sign the file from it.`,
   // Emailing invoices and credit notes (docs/DECISIONS.md SA-109)
   EMAIL_PENDING: (number) =>
-    `The email of ${number || 'this document'} is on its way already. Refresh the page in a minute.`,
+    `The email of ${number || 'this document'} is on its way already: it is being sent, or will be within 5 minutes. Refresh the page then.`,
   EMAIL_NOT_QUEUED: (number) =>
     `${number || 'This document'} isn’t ready to email yet: it goes by itself once the copy the restaurant receives is ready (signed, for a document signed on the PC).`,
   NO_EMAIL_RECIPIENT: (number) =>
-    `There’s no one to send ${number || 'it'} to: the restaurant has no email address and no active owner. Add an address first, or download the PDF and send it yourself.`,
+    `There’s no one to send ${number || 'it'} to: the restaurant has no active owner, and no email address or not a valid one. Add or correct its address first, or download the PDF and send it yourself.`,
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',

@@ -504,6 +504,12 @@ const db = vi.hoisted(() => ({
 const cache = vi.hoisted(() => ({ refresh: vi.fn() }));
 const sync = vi.hoisted(() => ({ syncSubscription: vi.fn() }));
 vi.mock('next/cache', () => cache);
+// What an action leaves for after its answer: the tax documents job (docs/DECISIONS.md SA-109).
+const next = vi.hoisted(() => ({ tasks: [] as (() => Promise<unknown>)[] }));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => Promise<unknown>) => next.tasks.push(task),
+}));
 vi.mock('@/lib/auth/guards', () => auth);
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -552,6 +558,7 @@ describe('the team’s action', () => {
     auth.requirePlatformPermission.mockClear();
     sync.syncSubscription.mockReset();
     sync.syncSubscription.mockResolvedValue({ ok: true });
+    next.tasks = [];
   });
 
   it('records the payment as its event, with money.record', async () => {
@@ -566,6 +573,8 @@ describe('the team’s action', () => {
       p_event: subscriptionChargedEvent(payment, invoice, subscription),
     });
     expect(cache.refresh).toHaveBeenCalled();
+    // Its invoice was issued as it was recorded: the tax documents job starts after the answer.
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('then saves what Razorpay says of the autopay now, so a cancel scheduled since stays', async () => {
@@ -721,6 +730,7 @@ describe('the team’s action', () => {
     });
     expect(failed).not.toHaveProperty('fieldErrors.paymentId');
     expect(cache.refresh).not.toHaveBeenCalled();
+    expect(next.tasks).toHaveLength(0);
   });
 
   it('says when Razorpay can’t be reached', async () => {
@@ -759,6 +769,7 @@ describe('the team’s refund action', () => {
     db.config = razorpayAt(REFUND).config;
     cache.refresh.mockReset();
     auth.requirePlatformPermission.mockClear();
+    next.tasks = [];
   });
 
   it('records the refund as its event, with money.record', async () => {
@@ -779,6 +790,8 @@ describe('the team’s refund action', () => {
       p_event: refundProcessedEvent(refund, refundedPayment),
     });
     expect(cache.refresh).toHaveBeenCalled();
+    // Its credit note was issued (or held) as it was recorded: the job starts after the answer.
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('asks nothing for an id that isn’t a refund’s, nor for a refund recorded already', async () => {
@@ -820,6 +833,7 @@ describe('the team’s refund action', () => {
       },
     });
     expect(cache.refresh).not.toHaveBeenCalled();
+    expect(next.tasks).toHaveLength(0);
   });
 
   it('needs the Razorpay keys, and says when Razorpay can’t be reached', async () => {
