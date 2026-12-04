@@ -149,6 +149,9 @@ select throws_ok(format($$select public.platform_set_deal(%L, '{"plan_code": "gr
 select throws_ok(format($$select public.platform_set_deal(%L, '{"plan_code": "growth",
   "billing_cycle": "monthly", "price_paise": 70000}')$$, :'manual'),
   'P0001', 'INVALID_INPUT', 'a custom price needs a reason');
+select throws_ok(format($$select public.platform_set_deal(%L, '{"plan_code": "growth",
+  "billing_cycle": "monthly", "price_paise": 69950, "reason": "x"}')$$, :'manual'),
+  'P0001', 'INVALID_INPUT', 'a custom price is whole rupees (docs/DECISIONS.md SA-104)');
 select public.platform_record_manual_payment(:'manual', jsonb_build_object(
   'amount_paise', 82600, 'mode', 'upi', 'billing_cycle', 'monthly',
   'period_start', current_date + 30, 'period_end', current_date + 59));
@@ -177,6 +180,10 @@ select is(
    where p.restaurant_id = :'manual' and p.amount_paise = 82600),
   array[89900, 19900, 70000]::bigint[],
   'and its tax invoice shows them'
+);
+select throws_ok(
+  format('update public.subscription_deals set price_paise = 69950 where restaurant_id = %L', :'manual'),
+  'P0001', 'INVALID_INPUT', 'the table holds whole-rupee deal prices for any writer'
 );
 select tests.authenticate_as_platform_admin(:'admin');
 select public.platform_change_plan(:'manual', 'starter');

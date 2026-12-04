@@ -3,6 +3,7 @@
  * the place of supply on MenuMesh's own invoices. The database's copy is public.gst_states
  * (supabase/migrations/20261205100000_gst_billing_details.sql); tests/unit/billing-details.test.ts
  * holds the two together. 25 and 28 are old codes, still accepted in a GSTIN but never offered.
+ * They have the plain names a document prints; the code printed beside the name tells 28 from 37.
  */
 
 export type GstStateKind = 'state' | 'ut' | 'other';
@@ -40,10 +41,10 @@ export const GST_STATES: readonly GstState[] = [
   { code: '22', name: 'Chhattisgarh', kind: 'state', selectable: true },
   { code: '23', name: 'Madhya Pradesh', kind: 'state', selectable: true },
   { code: '24', name: 'Gujarat', kind: 'state', selectable: true },
-  { code: '25', name: 'Daman and Diu (old code)', kind: 'ut', selectable: false },
+  { code: '25', name: 'Daman and Diu', kind: 'ut', selectable: false },
   { code: '26', name: 'Dadra and Nagar Haveli and Daman and Diu', kind: 'ut', selectable: true },
   { code: '27', name: 'Maharashtra', kind: 'state', selectable: true },
-  { code: '28', name: 'Andhra Pradesh (old code)', kind: 'state', selectable: false },
+  { code: '28', name: 'Andhra Pradesh', kind: 'state', selectable: false },
   { code: '29', name: 'Karnataka', kind: 'state', selectable: true },
   { code: '30', name: 'Goa', kind: 'state', selectable: true },
   { code: '31', name: 'Lakshadweep', kind: 'ut', selectable: true },
@@ -75,9 +76,12 @@ export function gstStateLabel(code: string): string {
   return state ? `${state.name} (${state.code})` : code;
 }
 
-// A state as people write it in the restaurant's free-text address: case, spacing, "&" and
-// punctuation don't matter, and the usual short forms are known.
-const ALIASES: Record<string, string> = {
+/**
+ * A state as people write it in the restaurant's free-text address: case, spacing, "&" and
+ * punctuation don't matter, and the usual short forms are known. The database's
+ * private.gst_state_code_from_name has the same short forms.
+ */
+export const GST_STATE_ALIASES: Readonly<Record<string, string>> = {
   'andaman and nicobar': '35',
   'dadra and nagar haveli': '26',
   'daman and diu': '26',
@@ -103,7 +107,7 @@ export function gstStateCodeFromName(name: string | null | undefined): string | 
   if (!name) return null;
   const wanted = simplified(name);
   if (!wanted) return null;
-  const alias = ALIASES[wanted];
-  if (alias) return alias;
+  // Own keys only: "Constructor" names no state.
+  if (Object.hasOwn(GST_STATE_ALIASES, wanted)) return GST_STATE_ALIASES[wanted] ?? null;
   return SELECTABLE_GST_STATES.find((state) => simplified(state.name) === wanted)?.code ?? null;
 }

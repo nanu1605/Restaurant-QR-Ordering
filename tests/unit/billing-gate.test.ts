@@ -130,6 +130,7 @@ describe('recordManualPayment', () => {
         notes: null,
         received_on: receivedOn,
         client_request_id: REQUEST,
+        invoiced_by_hand: false,
       },
     });
   });
@@ -147,7 +148,36 @@ describe('recordManualPayment', () => {
         discount_paise: 50000,
         received_on: null,
         client_request_id: null,
+        invoiced_by_hand: false,
       },
+    });
+  });
+
+  it('says when money received before tax invoices began was invoiced by hand', async () => {
+    await recordManualPayment(RESTAURANT, {
+      ...payment,
+      receivedOn: '2026-11-30',
+      invoicedByHand: true,
+    });
+    expect(db.rpc).toHaveBeenCalledWith(
+      'platform_record_manual_payment',
+      expect.objectContaining({
+        p_payment: expect.objectContaining({ received_on: '2026-11-30', invoiced_by_hand: true }),
+      }),
+    );
+  });
+
+  it('asks for that when the database says the money came before tax invoices', async () => {
+    db.rpc.mockResolvedValue({
+      data: null,
+      error: { code: 'P0001', message: 'RECEIVED_BEFORE_TAX_INVOICES', details: '2026-12-10' },
+    });
+    const result = await recordManualPayment(RESTAURANT, { ...payment, receivedOn: '2026-11-30' });
+    expect(result).toMatchObject({
+      ok: false,
+      error:
+        'Money received before 2026-12-10 was invoiced by hand (the MMH series). Record it as invoiced by hand.',
+      code: 'RECEIVED_BEFORE_TAX_INVOICES',
     });
   });
 
@@ -192,5 +222,7 @@ describe('the day a payment was received', () => {
     expect(wrong.success).toBe(false);
     expect(wrong.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['receivedOn']);
     expect(manualPaymentSchema.safeParse({ ...form, clientRequestId: 'x' }).success).toBe(false);
+    expect(manualPaymentSchema.safeParse({ ...form, invoicedByHand: true }).success).toBe(true);
+    expect(manualPaymentSchema.safeParse({ ...form, invoicedByHand: 'yes' }).success).toBe(false);
   });
 });

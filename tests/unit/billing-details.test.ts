@@ -11,6 +11,7 @@ import {
   type BillingDetailsInput,
 } from '@/features/invoices/billing-details';
 import {
+  GST_STATE_ALIASES,
   GST_STATES,
   gstState,
   gstStateCodeFromName,
@@ -105,10 +106,15 @@ describe('GST states', () => {
     expect(GST_STATES.every((state) => /^[\x20-\x7E]+$/.test(state.name))).toBe(true);
   });
 
-  it('print as name and code', () => {
+  it('print as name and code, so the old codes print plain names', () => {
     expect(gstStateLabel('23')).toBe('Madhya Pradesh (23)');
+    expect(gstStateLabel('28')).toBe('Andhra Pradesh (28)');
+    expect(gstStateLabel('37')).toBe('Andhra Pradesh (37)');
+    expect(gstStateLabel('25')).toBe('Daman and Diu (25)');
     expect(gstState('97')?.kind).toBe('other');
     expect(gstState('99')).toBeUndefined();
+    const offered = SELECTABLE_GST_STATES.map((state) => state.name);
+    expect(new Set(offered).size).toBe(offered.length);
   });
 
   it('read from a free-text state', () => {
@@ -119,9 +125,22 @@ describe('GST states', () => {
     expect(gstStateCodeFromName('Orissa')).toBe('21');
     expect(gstStateCodeFromName('Andaman & Nicobar Islands')).toBe('35');
     expect(gstStateCodeFromName('Daman and Diu')).toBe('26');
+    expect(gstStateCodeFromName('Andhra Pradesh')).toBe('37');
+    expect(gstStateCodeFromName('Gujarat\n')).toBe('24');
     expect(gstStateCodeFromName('मध्य प्रदेश')).toBeNull();
     expect(gstStateCodeFromName('Atlantis')).toBeNull();
+    expect(gstStateCodeFromName('Constructor')).toBeNull();
     expect(gstStateCodeFromName(null)).toBeNull();
+  });
+
+  it('know the same short forms as the database', () => {
+    // private.gst_state_code_from_name, for invoices made out from a restaurant's profile.
+    const sql = /function private\.gst_state_code_from_name[\s\S]*?\$\$;/.exec(MIGRATION)?.[0];
+    const aliases = [...(sql ?? '').matchAll(/\('([a-z ]+)', '(\d{2})'\)/g)].map((m) => [
+      m[1],
+      m[2],
+    ]);
+    expect(aliases).toEqual(Object.entries(GST_STATE_ALIASES));
   });
 });
 

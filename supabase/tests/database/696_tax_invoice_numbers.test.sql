@@ -103,6 +103,28 @@ as $$
 $$;
 
 -- ─── Committed fixture ──────────────────────────────────────────────────────
+-- First what a run that stopped before its clean-up left behind (any sa696-* restaurant), the same
+-- way as the clean-up below.
+select extensions.dblink_exec('setup', $f$
+  begin;
+  create temp table sa696_left on commit drop as
+    select id from public.restaurants where slug like 'sa696-%';
+  alter table public.tax_invoices disable trigger tax_invoices_insert_only;
+  delete from public.tax_document_pending where restaurant_id in (select id from sa696_left);
+  delete from public.tax_invoices where restaurant_id in (select id from sa696_left);
+  alter table public.tax_invoices enable trigger tax_invoices_insert_only;
+  delete from public.subscription_payments where restaurant_id in (select id from sa696_left);
+  delete from public.restaurant_billing_details where restaurant_id in (select id from sa696_left);
+  delete from public.audit_logs where restaurant_id in (select id from sa696_left);
+  delete from public.restaurant_subscriptions where restaurant_id in (select id from sa696_left);
+  delete from public.restaurants where id in (select id from sa696_left);
+  commit;
+$f$);
+select is(
+  pg_temp.setup($$select count(*)::text from public.restaurants where slug like 'sa696-%'$$), '0',
+  'no restaurant is left from an earlier run'
+);
+
 select pg_temp.setup(format('select tests.create_restaurant(%L)', :'slug')) as rest \gset
 select pg_temp.setup(format($f$
   insert into public.restaurant_billing_details (

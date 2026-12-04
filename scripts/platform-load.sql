@@ -120,6 +120,8 @@ begin
   -- Monthly (or yearly) payments from two weeks after joining, and a setup fee
   -- from every other paying restaurant. All of it is history from before tax invoices, so none
   -- is issued for it (docs/DECISIONS.md SA-101): thousands of invoices would hold the series.
+  -- Only a transaction that says so may record such payments (private.guard_before_tax_invoices).
+  perform set_config('tableorder.before_tax_invoices', 'on', true);
   insert into public.subscription_payments (
     restaurant_id, source, amount_paise, razorpay_payment_id, manual_mode, period_start,
     period_end, created_at, before_tax_invoices
@@ -164,6 +166,7 @@ begin
          true
   from load_r r
   where r.n % 2 = 0 and (r.kind like 'paid%' or r.kind in ('payment_failed', 'cancelled'));
+  perform set_config('tableorder.before_tax_invoices', '', true);
 
   -- Why the cancelled restaurants turned autopay off, ten days before leaving.
   update public.restaurant_subscriptions s set

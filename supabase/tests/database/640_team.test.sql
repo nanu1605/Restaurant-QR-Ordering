@@ -156,11 +156,14 @@ select is(
     (select count(*)::int from public.site_leads where name = 'Sa640 lead'),
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
-    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest')
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.gst_states)
   ],
-  array[0, 1, 0, 1, 0, 0, 0],
-  'Sales finds and reads leads, never payments, billing details or tax invoices'
+  array[0, 1, 0, 1, 0, 0, 0, 39],
+  'Sales finds and reads leads and the GST states, never payments, billing details or tax invoices'
 );
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'nor the tax invoice counters');
 select is(public.platform_home() -> 'mrr_paise', 'null'::jsonb, 'Sales sees no MRR on Home');
 select is(
   (select count(*)::int from public.metrics_platform_daily where day = '2001-01-01'), 1,
@@ -184,11 +187,14 @@ select is(
     (select count(*)::int from public.site_leads where name = 'Sa640 lead'),
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
-    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest')
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.gst_states)
   ],
-  array[1, 0, 1, 0, 1, 1, 1],
-  'Finance finds and reads payments, billing details and tax invoices, never leads'
+  array[1, 0, 1, 0, 1, 1, 1, 39],
+  'Finance finds and reads payments, billing details, tax invoices and the GST states, never leads'
 );
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'but not the tax invoice counters, which only the database reads');
 select tests.authenticate_as_platform_admin(:'support');
 select is(
   array[
@@ -198,11 +204,28 @@ select is(
     (select count(*)::int from public.restaurants where id = :'rest'),
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
-    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest')
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.gst_states)
   ],
-  array[0, 0, 0, 1, 0, 0, 0],
-  'Support reads restaurants but no money, no billing details, no tax invoices and no funnel'
+  array[0, 0, 0, 1, 0, 0, 0, 39],
+  'Support reads restaurants and the GST states but no money, no billing details, no tax invoices '
+    || 'and no funnel'
 );
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'nor the tax invoice counters');
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  array[
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.gst_states)
+  ],
+  array[1, 1, 1, 39],
+  'an Admin reads billing details, tax invoices and the GST states'
+);
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'and no one reads the tax invoice counters, an Admin neither');
 select tests.clear_auth();
 
 -- ─── Inviting and joining ───────────────────────────────────────────────────

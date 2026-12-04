@@ -114,6 +114,8 @@ const MESSAGES: Record<string, Message> = {
       ? 'Unsigned invoices are for local testing only. Keep the daily PC batches.'
       : 'No signing service is set up yet. Keep the daily PC batches.',
   PAYMENT_ALREADY_RECORDED: 'This payment is recorded already. Refresh the page to see it.',
+  RECEIVED_BEFORE_TAX_INVOICES: (day) =>
+    `Money received before ${day || 'GST invoices began'} was invoiced by hand (the MMH series). Record it as invoiced by hand.`,
   SERIES_FULL: (series) =>
     `The ${series || 'year’s'} series has used all 99,999 numbers. Contact the developer to add a series.`,
 

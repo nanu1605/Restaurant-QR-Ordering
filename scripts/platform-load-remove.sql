@@ -25,6 +25,8 @@ begin
   end if;
   delete from public.subscription_payments where restaurant_id in (select id from load_ids);
   delete from public.subscription_reminders where restaurant_id in (select id from load_ids);
+  -- Billing details saved for a load restaurant, to record a payment for it or send it a link.
+  delete from public.restaurant_billing_details where restaurant_id in (select id from load_ids);
   delete from public.restaurant_subscriptions where restaurant_id in (select id from load_ids);
   delete from public.metrics_usage_daily where restaurant_id in (select id from load_ids);
   delete from public.metrics_subscription_daily where restaurant_id in (select id from load_ids);

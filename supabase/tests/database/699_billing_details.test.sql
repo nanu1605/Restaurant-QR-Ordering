@@ -40,8 +40,44 @@ select is(
 select is(
   (select name from public.gst_states where code = '23'), 'Madhya Pradesh', 'MenuMesh''s state'
 );
-select ok((select bool_and(private.printable_ascii(name)) from public.gst_states),
+select ok((select bool_and(private.printable_line(name)) from public.gst_states),
   'every name prints');
+select is(
+  (select array_agg(name order by code) from public.gst_states where code in ('25', '28', '37')),
+  array['Daman and Diu', 'Andhra Pradesh', 'Andhra Pradesh'],
+  'the old codes print plain names: the code beside the name tells 28 from 37'
+);
+select throws_ok(
+  $$insert into public.gst_states (code, name, kind, selectable) values ('98', 'Gujarat', 'state', true)$$,
+  '23505', null, 'the names offered are unique'
+);
+-- A state as written in a restaurant's free-text address: the same cases as
+-- tests/unit/billing-details.test.ts.
+select is(
+  array[
+    private.gst_state_code_from_name('Madhya Pradesh'),
+    private.gst_state_code_from_name('  madhya   pradesh. '),
+    private.gst_state_code_from_name('MP'),
+    private.gst_state_code_from_name('Jammu & Kashmir'),
+    private.gst_state_code_from_name('Orissa'),
+    private.gst_state_code_from_name('Andaman & Nicobar Islands'),
+    private.gst_state_code_from_name('Daman and Diu'),
+    private.gst_state_code_from_name('Andhra Pradesh'),
+    private.gst_state_code_from_name(E'Gujarat\n')
+  ],
+  array['23', '23', '23', '01', '21', '35', '26', '37', '24'],
+  'a free-text state names its code: case, spaces, "&" and the usual short forms don''t matter'
+);
+select is(
+  array[
+    private.gst_state_code_from_name('मध्य प्रदेश'),
+    private.gst_state_code_from_name('Atlantis'),
+    private.gst_state_code_from_name(''),
+    private.gst_state_code_from_name(null)
+  ],
+  array[null, null, null, null]::text[],
+  'and none for one it doesn''t name'
+);
 -- private.gstin_valid writes the codes out: they must be the table's.
 select is(
   (select array_agg(c order by c)
@@ -145,6 +181,26 @@ select throws_ok(format('select public.admin_save_billing_details(%L)',
   'in every printed field');
 select throws_ok(format('select public.admin_save_billing_details(%L)',
   :'details'::jsonb || '{"city": "  "}'), 'P0001', 'INVALID_INPUT', 'a city');
+-- White space of any kind is no value: a tab or a line break alone is refused, as spaces are.
+select throws_ok(format('select public.admin_save_billing_details(%L)',
+  :'details'::jsonb || jsonb_build_object('legal_name', E'\t')), 'P0001', 'INVALID_INPUT',
+  'a legal name that is only a tab');
+select throws_ok(format('select public.admin_save_billing_details(%L)',
+  :'details'::jsonb || jsonb_build_object('address_line1', E'\n')), 'P0001', 'INVALID_INPUT',
+  'an address that is only a line break');
+select throws_ok(format('select public.admin_save_billing_details(%L)',
+  :'details'::jsonb || jsonb_build_object('city', E' \r\n\t ')), 'P0001', 'INVALID_INPUT',
+  'a city of white space');
+-- The details saved last, with tabs and line breaks around and inside them: the same details, so
+-- nothing changes (and nothing is audited).
+select is(
+  (select row(d ->> 'legal_name', d ->> 'trade_name', d ->> 'address_line1', d ->> 'city')::text
+   from public.admin_save_billing_details(:'details'::jsonb - 'address_line2' - 'is_sez' - 'gstin'
+     || jsonb_build_object('state_code', '23', 'legal_name', E'\tSa699 Foods\nLLP\n',
+       'trade_name', E'\t', 'address_line1', E'1 Mall\tRoad ', 'city', E'\nPune')) as d),
+  row('Sa699 Foods LLP', null::text, '1 Mall Road', 'Pune')::text,
+  'tabs and line breaks are tidied like spaces: one line, nothing at either end'
+);
 select throws_ok(format('select public.admin_save_billing_details(%L)',
   :'details'::jsonb || '{"gstin": "27AAPFU0939F1ZW"}'), 'P0001', 'GSTIN_INVALID',
   'a wrong check character');
@@ -203,6 +259,20 @@ select throws_ok(format(
 select throws_ok(format(
   'insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city, state_code, pincode, is_sez) values (%L, %L, %L, %L, %L, %L, true)',
   :'other', 'Other', '1 Road', 'Indore', '23', '452001'), '23514', null, 'an SEZ without a GSTIN');
+select throws_ok(format(
+  'insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city, state_code, pincode) values (%L, %L, %L, %L, %L, %L)',
+  :'other', ' ', '1 Road', 'Indore', '23', '452001'), '23514', null, 'a blank legal name');
+select throws_ok(format(
+  'insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city, state_code, pincode) values (%L, %L, %L, %L, %L, %L)',
+  :'other', 'Other', ' 1 Road', 'Indore', '23', '452001'), '23514', null,
+  'a space at the start of a printed field');
+select throws_ok(format(
+  'insert into public.restaurant_billing_details (restaurant_id, legal_name, trade_name, address_line1, city, state_code, pincode) values (%L, %L, %L, %L, %L, %L, %L)',
+  :'other', 'Other', 'Other ', '1 Road', 'Indore', '23', '452001'), '23514', null,
+  'or at its end');
+select throws_ok(format(
+  'insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city, state_code, pincode) values (%L, %L, %L, %L, %L, %L)',
+  :'other', 'Other', '1 Road', E'In\tdore', '23', '452001'), '23514', null, 'or a tab inside it');
 
 -- ─── Who saves ──────────────────────────────────────────────────────────────
 select tests.authenticate_as(:'manager');

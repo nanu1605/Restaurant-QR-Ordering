@@ -166,6 +166,8 @@ export async function recordManualPayment(
   const received = {
     received_on: parsed.data.receivedOn || null,
     client_request_id: parsed.data.clientRequestId ?? null,
+    // Money received before tax invoices began, invoiced by hand: no MM invoice (SA-101).
+    invoiced_by_hand: parsed.data.invoicedByHand ?? false,
   };
   const supabase = await createClient();
   if (parsed.data.purpose === 'setup_fee') {

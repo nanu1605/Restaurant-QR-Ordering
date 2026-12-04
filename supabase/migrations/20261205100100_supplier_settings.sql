@@ -50,17 +50,17 @@ alter table public.platform_settings
   alter column supplier_email set not null,
   alter column supplier_website set not null,
   add constraint platform_settings_supplier_legal_name_check check (
-    char_length(supplier_legal_name) between 1 and 160 and private.printable_ascii(supplier_legal_name)),
+    char_length(supplier_legal_name) between 1 and 160 and private.printable_line(supplier_legal_name)),
   add constraint platform_settings_supplier_trade_name_check check (
-    char_length(supplier_trade_name) between 1 and 160 and private.printable_ascii(supplier_trade_name)),
+    char_length(supplier_trade_name) between 1 and 160 and private.printable_line(supplier_trade_name)),
   add constraint platform_settings_supplier_address_line1_check check (
     char_length(supplier_address_line1) between 1 and 200
-    and private.printable_ascii(supplier_address_line1)),
+    and private.printable_line(supplier_address_line1)),
   add constraint platform_settings_supplier_address_line2_check check (
     char_length(supplier_address_line2) between 1 and 200
-    and private.printable_ascii(supplier_address_line2)),
+    and private.printable_line(supplier_address_line2)),
   add constraint platform_settings_supplier_city_check check (
-    char_length(supplier_city) between 1 and 80 and private.printable_ascii(supplier_city)),
+    char_length(supplier_city) between 1 and 80 and private.printable_line(supplier_city)),
   add constraint platform_settings_supplier_pincode_check check (supplier_pincode ~ '^[1-9][0-9]{5}$'),
   add constraint platform_settings_supplier_gstin_check check (private.gstin_valid(supplier_gstin)),
   add constraint platform_settings_supplier_gstin_state_check check (
@@ -98,7 +98,8 @@ alter table public.platform_settings
 
 -- ─── Redefined from its live definition ─────────────────────────────────────
 -- public.platform_update_settings (20261030100000_system_health.sql): the supplier, the SACs and
--- signing join the allow-list, each checked as its column is; the rest is unchanged.
+-- signing join the allow-list, each checked as its column is; the rest is unchanged. (Whole-rupee
+-- setup fees are the table's own rule: 20261205100300_whole_rupee_prices.sql.)
 CREATE OR REPLACE FUNCTION public.platform_update_settings(p_patch jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -220,37 +221,38 @@ begin
     end if;
   end if;
 
-  -- The supplier (SA-106): printable ASCII, spaces tidied; only the second address line may be empty.
+  -- The supplier (SA-106): printable ASCII, tidied to one line (tabs and line breaks too); only
+  -- the second address line may be empty.
   if v_patch ? 'supplier_legal_name' then
-    v_new.supplier_legal_name := private.tidy_text(private.json_text(v_patch, 'supplier_legal_name'));
+    v_new.supplier_legal_name := private.tidy_line(private.json_text(v_patch, 'supplier_legal_name'));
     if v_new.supplier_legal_name is null or char_length(v_new.supplier_legal_name) > 160
        or not private.printable_ascii(v_new.supplier_legal_name) then
       perform private.fail('INVALID_INPUT', 'supplier_legal_name');
     end if;
   end if;
   if v_patch ? 'supplier_trade_name' then
-    v_new.supplier_trade_name := private.tidy_text(private.json_text(v_patch, 'supplier_trade_name'));
+    v_new.supplier_trade_name := private.tidy_line(private.json_text(v_patch, 'supplier_trade_name'));
     if v_new.supplier_trade_name is null or char_length(v_new.supplier_trade_name) > 160
        or not private.printable_ascii(v_new.supplier_trade_name) then
       perform private.fail('INVALID_INPUT', 'supplier_trade_name');
     end if;
   end if;
   if v_patch ? 'supplier_address_line1' then
-    v_new.supplier_address_line1 := private.tidy_text(private.json_text(v_patch, 'supplier_address_line1'));
+    v_new.supplier_address_line1 := private.tidy_line(private.json_text(v_patch, 'supplier_address_line1'));
     if v_new.supplier_address_line1 is null or char_length(v_new.supplier_address_line1) > 200
        or not private.printable_ascii(v_new.supplier_address_line1) then
       perform private.fail('INVALID_INPUT', 'supplier_address_line1');
     end if;
   end if;
   if v_patch ? 'supplier_address_line2' then
-    v_new.supplier_address_line2 := private.tidy_text(private.json_text(v_patch, 'supplier_address_line2'));
+    v_new.supplier_address_line2 := private.tidy_line(private.json_text(v_patch, 'supplier_address_line2'));
     if char_length(v_new.supplier_address_line2) > 200
        or not private.printable_ascii(v_new.supplier_address_line2) then
       perform private.fail('INVALID_INPUT', 'supplier_address_line2');
     end if;
   end if;
   if v_patch ? 'supplier_city' then
-    v_new.supplier_city := private.tidy_text(private.json_text(v_patch, 'supplier_city'));
+    v_new.supplier_city := private.tidy_line(private.json_text(v_patch, 'supplier_city'));
     if v_new.supplier_city is null or char_length(v_new.supplier_city) > 80
        or not private.printable_ascii(v_new.supplier_city) then
       perform private.fail('INVALID_INPUT', 'supplier_city');
@@ -289,13 +291,13 @@ begin
     end if;
   end if;
   if v_patch ? 'supplier_phone' then
-    v_new.supplier_phone := private.tidy_text(private.json_text(v_patch, 'supplier_phone'));
+    v_new.supplier_phone := private.tidy_line(private.json_text(v_patch, 'supplier_phone'));
     if v_new.supplier_phone is null or v_new.supplier_phone !~ '^\+?[0-9][0-9 -]{6,17}[0-9]$' then
       perform private.fail('INVALID_INPUT', 'supplier_phone');
     end if;
   end if;
   if v_patch ? 'supplier_email' then
-    v_new.supplier_email := private.tidy_text(private.json_text(v_patch, 'supplier_email'));
+    v_new.supplier_email := private.tidy_line(private.json_text(v_patch, 'supplier_email'));
     if v_new.supplier_email is null or char_length(v_new.supplier_email) > 254
        or not private.printable_ascii(v_new.supplier_email)
        or v_new.supplier_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
@@ -303,7 +305,7 @@ begin
     end if;
   end if;
   if v_patch ? 'supplier_website' then
-    v_new.supplier_website := lower(private.tidy_text(private.json_text(v_patch, 'supplier_website')));
+    v_new.supplier_website := lower(private.tidy_line(private.json_text(v_patch, 'supplier_website')));
     if v_new.supplier_website is null or char_length(v_new.supplier_website) > 100
        or v_new.supplier_website !~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' then
       perform private.fail('INVALID_INPUT', 'supplier_website');

@@ -68,6 +68,9 @@ export const manualPaymentSchema = z
     receivedOn: z.string().optional(),
     // One per form opened, so a payment sent twice is recorded once.
     clientRequestId: z.uuid().optional(),
+    // Money received before tax invoices began, whose invoice was made by hand (the MMH series):
+    // recorded with no MM invoice. The database refuses it for money received since.
+    invoicedByHand: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     const receivedOnProblem = value.receivedOn && receivedOnMessage(value.receivedOn);
@@ -263,10 +266,24 @@ export function suggestRestaurantCode(name: string): string {
 }
 
 // ─── Plans editor (spec §13.4, docs/DECISIONS.md P7-10) ─────────────────────
+/**
+ * Whether a price typed in rupees is whole rupees (docs/DECISIONS.md SA-104; the owner's choice,
+ * 2026-12-04): plan prices, the setup fee and its discount carry no paise, so the GST on each
+ * charge splits into equal CGST and SGST. The database refuses a new or changed price with paise.
+ */
+export function isWholeRupees(text: string): boolean {
+  const paise = parsePriceInput(text);
+  return paise !== null && paise % 100 === 0;
+}
+
+export const WHOLE_RUPEES = 'Use whole rupees, e.g. 899, with no paise.';
+
+// A price in whole rupees.
 const rupeesSchema = z
   .string()
   .trim()
-  .refine((text) => parsePriceInput(text) !== null, 'Enter an amount in rupees, e.g. 899.');
+  .refine((text) => parsePriceInput(text) !== null, 'Enter an amount in rupees, e.g. 899.')
+  .refine((text) => parsePriceInput(text) === null || isWholeRupees(text), WHOLE_RUPEES);
 const limitSchema = z
   .string()
   .trim()

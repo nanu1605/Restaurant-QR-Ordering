@@ -1677,6 +1677,7 @@ export type Database = {
           supplier_website: string
           support_email: string | null
           support_phone: string | null
+          tax_invoices_from: string
           trial_days: number
           updated_at: string
         }
@@ -1711,6 +1712,7 @@ export type Database = {
           supplier_website: string
           support_email?: string | null
           support_phone?: string | null
+          tax_invoices_from: string
           trial_days?: number
           updated_at?: string
         }
@@ -1745,6 +1747,7 @@ export type Database = {
           supplier_website?: string
           support_email?: string | null
           support_phone?: string | null
+          tax_invoices_from?: string
           trial_days?: number
           updated_at?: string
         }

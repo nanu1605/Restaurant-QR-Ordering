@@ -43,7 +43,8 @@ set trial_days = 14, grace_days = 7, setup_fee_paise = 99900, setup_fee_discount
     invoice_sac_setup_fee = '998313', invoice_signing = 'pc_batch',
     invoice_signing_none_allowed = false
 where id = 1;
--- What the invoice settings add to the row (14a), left out where a check is about the others.
+-- What the invoice settings add to the row (14a), left out where a check is about the others,
+-- as is when tax invoices began (tax_invoices_from, set once by its migration).
 select array['supplier_legal_name', 'supplier_trade_name', 'supplier_address_line1',
   'supplier_address_line2', 'supplier_city', 'supplier_pincode', 'supplier_state_code',
   'supplier_gstin', 'supplier_cin', 'supplier_phone', 'supplier_email', 'supplier_website',
@@ -60,7 +61,7 @@ select public.platform_update_settings('{
 select is(
   -- The health thresholds (stop 12d) are 560's, the plan limits (14d) 670's.
   :'updated'::jsonb - array['health_setup_days', 'health_inactive_days', 'health_slowing_percent', 'health_slowing_min_orders']
-    - array['db_limit_mb', 'storage_limit_mb'] - :'invoice_keys'::text[],
+    - array['db_limit_mb', 'storage_limit_mb'] - :'invoice_keys'::text[] - 'tax_invoices_from',
   '{"trial_days": 21, "grace_days": 5, "setup_fee_paise": 149900, "setup_fee_discount_paise": 0,
     "setup_fee_discount_ends_at": "2026-12-31T18:30:00+00:00", "support_phone": "+91 98765 43210",
     "support_email": "help@menumesh.test"}'::jsonb,
@@ -101,7 +102,7 @@ select is(
   public.platform_update_settings('{"support_phone": " ", "support_email": null, "setup_fee_discount_ends_at": null}')
     - array['trial_days', 'grace_days', 'setup_fee_paise', 'setup_fee_discount_paise']
     - array['health_setup_days', 'health_inactive_days', 'health_slowing_percent', 'health_slowing_min_orders']
-    - array['db_limit_mb', 'storage_limit_mb'] - :'invoice_keys'::text[],
+    - array['db_limit_mb', 'storage_limit_mb'] - :'invoice_keys'::text[] - 'tax_invoices_from',
   '{"support_phone": null, "support_email": null, "setup_fee_discount_ends_at": null}'::jsonb,
   'blank or null clears the contacts and the end'
 );
@@ -219,6 +220,8 @@ select public.platform_update_settings(
 select is(
   array[
     pg_temp.settings_error('{"supplier_legal_name": "  "}'),
+    pg_temp.settings_error(jsonb_build_object('supplier_legal_name', E'\n')),
+    pg_temp.settings_error(jsonb_build_object('supplier_city', E'\t\r\n')),
     pg_temp.settings_error('{"supplier_legal_name": null}'),
     pg_temp.settings_error(jsonb_build_object('supplier_legal_name', repeat('A', 161))),
     pg_temp.settings_error('{"supplier_legal_name": "जैनव इन्फोटेक"}'),
@@ -246,6 +249,7 @@ select is(
   ],
   array[
     'INVALID_INPUT supplier_legal_name', 'INVALID_INPUT supplier_legal_name',
+    'INVALID_INPUT supplier_city', 'INVALID_INPUT supplier_legal_name',
     'INVALID_INPUT supplier_legal_name', 'INVALID_INPUT supplier_legal_name',
     'INVALID_INPUT supplier_trade_name', 'INVALID_INPUT supplier_address_line1',
     'INVALID_INPUT supplier_address_line2', 'INVALID_INPUT supplier_city',
@@ -258,8 +262,50 @@ select is(
     'INVALID_INPUT invoice_sac_setup_fee', 'INVALID_INPUT invoice_sac_setup_fee',
     'INVALID_INPUT invoice_signing', 'INVALID_INPUT invoice_signing_none_allowed'
   ],
-  'each particular is checked as its column is; the unsigned switch is not a setting'
+  'each particular is checked as its column is, a tab or a line break alone is no value; the '
+    || 'unsigned switch is not a setting'
 );
+select is(
+  public.platform_update_settings(jsonb_build_object(
+    'supplier_trade_name', E'\tMenuMesh\n', 'supplier_address_line2', E'Near\tBangali\r\nSquare '))
+    - array(select k from jsonb_object_keys(:'invoices'::jsonb) as k
+            where k not in ('supplier_trade_name', 'supplier_address_line2')),
+  '{"supplier_trade_name": "MenuMesh", "supplier_address_line2": "Near Bangali Square"}'::jsonb,
+  'tabs and line breaks are tidied like spaces: one line, nothing at either end'
+);
+
+-- ─── Whole-rupee fees (SA-104) ──────────────────────────────────────────────
+-- A new or changed fee or discount is whole rupees, so CGST and SGST on it are equal halves.
+select public.platform_update_settings('{"setup_fee_paise": 99900, "setup_fee_discount_paise": 50000}');
+select is(
+  array[
+    pg_temp.settings_error('{"setup_fee_paise": 99950}'),
+    pg_temp.settings_error('{"setup_fee_discount_paise": 50050}'),
+    pg_temp.settings_error('{"setup_fee_paise": 149999, "setup_fee_discount_paise": 50000}')
+  ],
+  array['INVALID_INPUT setup_fee_paise', 'INVALID_INPUT setup_fee_discount_paise',
+    'INVALID_INPUT setup_fee_paise'],
+  'a fee or a discount with paise is refused'
+);
+-- One stored with paise before the rule (written past it here, as only its owner can) stays
+-- until it is changed: the form sends every setting each time, and the rest still saves.
+select tests.clear_auth();
+alter table public.platform_settings disable trigger whole_rupee_prices;
+update public.platform_settings set setup_fee_paise = 99950 where id = 1;
+alter table public.platform_settings enable trigger whole_rupee_prices;
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  pg_temp.settings_error(
+    '{"setup_fee_paise": 99950, "setup_fee_discount_paise": 50000, "grace_days": 6}'),
+  'saved', 'a fee stored with paise stays while the other settings are saved'
+);
+select is(pg_temp.settings_error('{"setup_fee_paise": 99960}'), 'INVALID_INPUT setup_fee_paise',
+  'but a change to it is whole rupees');
+select is(pg_temp.settings_error('{"setup_fee_paise": 99900}'), 'saved', 'as the change back is');
+select tests.clear_auth();
+select throws_ok($$ update public.platform_settings set setup_fee_discount_paise = 40050 $$,
+  'P0001', 'INVALID_INPUT', 'and the table holds the rule for any other writer');
+select tests.authenticate_as_platform_admin(:'admin');
 
 -- Signing: no signing service is set up, and unsigned invoices only where the seed allows them.
 select is(pg_temp.settings_error('{"invoice_signing": "remote"}'),
@@ -296,6 +342,10 @@ select throws_ok($$ update public.platform_settings set supplier_state_code = '2
   '23514', null, 'and the state that goes with it');
 select throws_ok($$ update public.platform_settings set supplier_city = 'Indore ✓' $$,
   '23514', null, 'and printable ASCII');
+select throws_ok($$ update public.platform_settings set supplier_city = 'Indore ' $$,
+  '23514', null, 'with no space at either end');
+select throws_ok($$ update public.platform_settings set supplier_legal_name = ' ' $$,
+  '23514', null, 'and never blank');
 select throws_ok($$ update public.platform_settings set supplier_cin = null $$,
   '23502', null, 'and every particular but the second address line');
 

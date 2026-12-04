@@ -9,14 +9,17 @@
 -- ─── GST state codes ────────────────────────────────────────────────────────
 -- The first two digits of a GSTIN, and the place of supply. 25 (Daman and Diu before the merger)
 -- and 28 (Andhra Pradesh before the split) are still accepted in a GSTIN but never offered for an
--- address without one. src/features/invoices/gst-states.ts is the app's copy, held to this one by
--- tests/unit/billing-details.test.ts; private.gstin_valid below holds the same codes.
+-- address without one. Their names are the plain ones a document prints: the code printed beside
+-- the name tells 28 from 37, so only the names offered are unique. src/features/invoices/
+-- gst-states.ts is the app's copy, held to this one by tests/unit/billing-details.test.ts;
+-- private.gstin_valid below holds the same codes.
 create table public.gst_states (
   code text primary key check (code ~ '^[0-9]{2}$'),
-  name text not null unique check (name ~ '^[\x20-\x7E]{1,60}$'),
+  name text not null check (name ~ '^[\x20-\x7E]{1,60}$'),
   kind text not null check (kind in ('state', 'ut', 'other')),
   selectable boolean not null
 );
+create unique index gst_states_selectable_name_key on public.gst_states (name) where selectable;
 
 insert into public.gst_states (code, name, kind, selectable) values
   ('01', 'Jammu and Kashmir', 'ut', true),
@@ -43,10 +46,10 @@ insert into public.gst_states (code, name, kind, selectable) values
   ('22', 'Chhattisgarh', 'state', true),
   ('23', 'Madhya Pradesh', 'state', true),
   ('24', 'Gujarat', 'state', true),
-  ('25', 'Daman and Diu (old code)', 'ut', false),
+  ('25', 'Daman and Diu', 'ut', false),
   ('26', 'Dadra and Nagar Haveli and Daman and Diu', 'ut', true),
   ('27', 'Maharashtra', 'state', true),
-  ('28', 'Andhra Pradesh (old code)', 'state', false),
+  ('28', 'Andhra Pradesh', 'state', false),
   ('29', 'Karnataka', 'state', true),
   ('30', 'Goa', 'state', true),
   ('31', 'Lakshadweep', 'ut', true),
@@ -75,6 +78,69 @@ parallel safe
 set search_path = ''
 as $$
   select p_text ~ '^[\x20-\x7E]*$';
+$$;
+
+-- One printed line: printable ASCII with something on it and no space at either end. Null for
+-- null, so a check lets an empty optional field through.
+create function private.printable_line(p_text text)
+returns boolean
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select p_text ~ '^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$';
+$$;
+
+-- Text tidied to one line: every run of white space, tabs and line breaks too, becomes one space,
+-- none is left at either end, and nothing left is null. private.tidy_text trims spaces before it
+-- folds the rest, so a tab or line break at an end stays as a space; printed fields use this.
+create function private.tidy_line(p_text text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select nullif(btrim(regexp_replace(p_text, '\s+', ' ', 'g')), '');
+$$;
+
+-- The code of the state a free-text address names, as people write it: case, spacing, "&" and
+-- punctuation don't matter, and the usual short forms are known. Null when it names none of the
+-- states offered. src/features/invoices/gst-states.ts (gstStateCodeFromName) is the same, held to
+-- this one by tests/unit/billing-details.test.ts.
+create function private.gst_state_code_from_name(p_name text)
+returns text
+language sql
+stable
+parallel safe
+set search_path = ''
+as $$
+  with wanted as (
+    select btrim(regexp_replace(replace(lower(p_name), '&', ' and '), '[^a-z]+', ' ', 'g')) as name
+  )
+  select coalesce(
+    (select a.code
+     from wanted w
+     join (values
+       ('andaman and nicobar', '35'),
+       ('dadra and nagar haveli', '26'),
+       ('daman and diu', '26'),
+       ('jammu kashmir', '01'),
+       ('mp', '23'),
+       ('new delhi', '07'),
+       ('nct of delhi', '07'),
+       ('orissa', '21'),
+       ('pondicherry', '34'),
+       ('uttaranchal', '05'),
+       ('up', '09')
+     ) as a (name, code) on a.name = w.name),
+    (select s.code
+     from wanted w
+     join public.gst_states s
+       on s.selectable
+      and btrim(regexp_replace(replace(lower(s.name), '&', ' and '), '[^a-z]+', ' ', 'g')) = w.name)
+  );
 $$;
 
 -- A GSTIN's 15th character from its first 14: Luhn mod 36 over 0-9 and A-Z, weights 1 and 2 from
@@ -126,20 +192,21 @@ $$;
 -- One row a restaurant, saved by its owner or by the team (money.record), each change audited. It
 -- stays when a closed account's personal data goes, as the legal name, GSTIN and address do
 -- (W-21.4), so it has no foreign key to a login.
+-- Every printed field is one printed line: never blank, no space at either end.
 create table public.restaurant_billing_details (
   restaurant_id uuid primary key references public.restaurants (id),
   legal_name text not null
-    check (char_length(legal_name) between 1 and 160 and private.printable_ascii(legal_name)),
+    check (char_length(legal_name) between 1 and 160 and private.printable_line(legal_name)),
   -- The name the restaurant trades under, when it isn't the legal name.
   trade_name text
-    check (char_length(trade_name) between 1 and 160 and private.printable_ascii(trade_name)),
+    check (char_length(trade_name) between 1 and 160 and private.printable_line(trade_name)),
   -- Empty for an unregistered restaurant (a B2C invoice).
   gstin text check (gstin is null or private.gstin_valid(gstin)),
   address_line1 text not null
-    check (char_length(address_line1) between 1 and 200 and private.printable_ascii(address_line1)),
+    check (char_length(address_line1) between 1 and 200 and private.printable_line(address_line1)),
   address_line2 text
-    check (char_length(address_line2) between 1 and 200 and private.printable_ascii(address_line2)),
-  city text not null check (char_length(city) between 1 and 80 and private.printable_ascii(city)),
+    check (char_length(address_line2) between 1 and 200 and private.printable_line(address_line2)),
+  city text not null check (char_length(city) between 1 and 80 and private.printable_line(city)),
   state_code text not null references public.gst_states (code),
   pincode text not null check (pincode ~ '^[1-9][0-9]{5}$'),
   -- An SEZ unit or developer: always IGST, even in Madhya Pradesh (IGST Act s.7(5)(b)).
@@ -184,10 +251,10 @@ alter policy "managers and platform admins read audit logs" on public.audit_logs
 -- ─── Saving ─────────────────────────────────────────────────────────────────
 -- Checks and saves one restaurant's details for the two functions below, which lock the
 -- restaurant and refuse a closed one first. Every key is optional; a missing one is empty, and
--- is_sez false. Text is tidied (spaces, as names are), the GSTIN upper-cased without spaces. The
--- state is the GSTIN's own; without a GSTIN it is one the form offers. Nothing changed: nothing is
--- written. Returns the details and, when something changed, the changed fields before (null the
--- first time) and after, for the caller's audit row.
+-- is_sez false. Text is tidied to one line (private.tidy_line: tabs and line breaks too), the
+-- GSTIN upper-cased without spaces. The state is the GSTIN's own; without a GSTIN it is one the
+-- form offers. Nothing changed: nothing is written. Returns the details and, when something
+-- changed, the changed fields before (null the first time) and after, for the caller's audit row.
 create function private.save_billing_details(
   p_restaurant_id uuid,
   p_details jsonb,
@@ -213,13 +280,13 @@ begin
   ]);
 
   v_new.restaurant_id := p_restaurant_id;
-  v_new.legal_name := private.tidy_text(private.json_text(p_details, 'legal_name'));
-  v_new.trade_name := private.tidy_text(private.json_text(p_details, 'trade_name'));
+  v_new.legal_name := private.tidy_line(private.json_text(p_details, 'legal_name'));
+  v_new.trade_name := private.tidy_line(private.json_text(p_details, 'trade_name'));
   v_new.gstin := nullif(upper(regexp_replace(
     coalesce(private.json_text(p_details, 'gstin'), ''), '\s', '', 'g')), '');
-  v_new.address_line1 := private.tidy_text(private.json_text(p_details, 'address_line1'));
-  v_new.address_line2 := private.tidy_text(private.json_text(p_details, 'address_line2'));
-  v_new.city := private.tidy_text(private.json_text(p_details, 'city'));
+  v_new.address_line1 := private.tidy_line(private.json_text(p_details, 'address_line1'));
+  v_new.address_line2 := private.tidy_line(private.json_text(p_details, 'address_line2'));
+  v_new.city := private.tidy_line(private.json_text(p_details, 'city'));
   v_new.state_code := btrim(private.json_text(p_details, 'state_code'));
   v_new.pincode := regexp_replace(coalesce(private.json_text(p_details, 'pincode'), ''), '\s', '', 'g');
   v_new.is_sez := case when p_details ? 'is_sez' then private.json_bool(p_details, 'is_sez') else false end;
@@ -362,6 +429,10 @@ $$;
 -- The checks run as the writer: a function's owner, or the service role writing a table itself.
 revoke execute on function private.printable_ascii(text) from public, anon, authenticated;
 grant execute on function private.printable_ascii(text) to service_role;
+revoke execute on function private.printable_line(text) from public, anon, authenticated;
+grant execute on function private.printable_line(text) to service_role;
+revoke execute on function private.tidy_line(text) from public, anon, authenticated;
+revoke execute on function private.gst_state_code_from_name(text) from public, anon, authenticated;
 revoke execute on function private.gstin_check_character(text) from public, anon, authenticated;
 grant execute on function private.gstin_check_character(text) to service_role;
 revoke execute on function private.gstin_valid(text) from public, anon, authenticated;

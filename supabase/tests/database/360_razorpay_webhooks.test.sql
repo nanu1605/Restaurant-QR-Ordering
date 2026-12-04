@@ -432,6 +432,13 @@ select is(
   '2027-02-11 04:00+05:30'::timestamptz,
   'a second link carries on from the paid period'
 );
+select is(
+  (select row(i.billing_cycle, i.description like '% plan subscription, 11 Nov 2026 to 10 Feb 2027')::text
+   from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_Link2'),
+  '(,t)',
+  'its tax invoice gives the three months'' days, not a monthly cycle (docs/DECISIONS.md SA-101)'
+);
 select public.razorpay_record_webhook(
   'evt_fee', pg_temp.link_event(:'rest5', '{"purpose": "setup_fee"}', 'pay_Fee1', 149900)
 );

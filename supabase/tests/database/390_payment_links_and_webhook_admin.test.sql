@@ -27,8 +27,10 @@ select throws_ok(
   '23514', null,
   'the discount is less than the fee'
 );
+-- Whole rupees here, as the fee and its discount are from 14a on (docs/DECISIONS.md SA-104), so
+-- that each check below is the one that refuses.
 select throws_ok(
-  $$update public.platform_settings set setup_fee_discount_paise = -1 where id = 1$$,
+  $$update public.platform_settings set setup_fee_discount_paise = -100 where id = 1$$,
   '23514', null,
   'the discount is not negative'
 );
@@ -42,9 +44,14 @@ select lives_ok(
   'the discount can end'
 );
 select throws_ok(
-  $$update public.platform_settings set setup_fee_paise = 50 where id = 1$$,
+  $$update public.platform_settings set setup_fee_paise = 0 where id = 1$$,
   '23514', null,
   'the setup fee is at least ₹1'
+);
+select throws_ok(
+  $$update public.platform_settings set setup_fee_paise = 99950 where id = 1$$,
+  'P0001', 'INVALID_INPUT',
+  'and whole rupees'
 );
 
 -- ─── Payment link audit ─────────────────────────────────────────────────────

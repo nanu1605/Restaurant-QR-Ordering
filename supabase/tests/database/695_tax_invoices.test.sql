@@ -61,6 +61,10 @@ select row(supplier_legal_name, supplier_trade_name, supplier_address_line1, sup
   invoice_signing as signing
 from public.platform_settings where id = 1 \gset
 
+-- Tax invoices began well before every day used here, whenever this database was migrated; the
+-- section on money received before them moves the start.
+update public.platform_settings set tax_invoices_from = now() - interval '400 days' where id = 1;
+
 -- Razorpay's events, as 360 builds them.
 create function pg_temp.charged(p_sub text, p_payment jsonb) returns jsonb language sql as $$
   select jsonb_build_object(
@@ -110,9 +114,10 @@ select is(
 select is(
   (select row(i.description, i.plan_name, i.billing_cycle, i.period_first_day, i.period_last_day)::text
    from pg_temp.invoice(:'manual_pay') i),
-  row('MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027', 'Growth', 'monthly',
+  row('MenuMesh Growth plan subscription, 4 Dec 2026 to 3 Jan 2027', 'Growth', null::text,
     '2026-12-04'::date, '2027-01-03'::date)::text,
-  'the line names the plan, the cycle and the period''s first and last days'
+  'the line names the plan and the period''s first and last days: a payment by hand may pay for '
+    || 'any stretch, so no cycle'
 );
 select is(
   (select paid_at from public.subscription_payments where id = :'manual_pay'),
@@ -218,6 +223,12 @@ select is(
   row('sub_Sa695mh', 'inv_Sa695mh1', 'order_Sa695mh1', 'upi', '2026-12-01 09:30+05:30'::timestamptz)::text,
   'the payment keeps its Razorpay subscription, invoice and order, its method and its own time'
 );
+select is(
+  (select row(i.billing_cycle, i.description like 'MenuMesh Growth plan subscription (monthly), % to %')::text
+   from pg_temp.invoice(:'charge_pay') i),
+  '(monthly,t)',
+  'an autopay charge pays for exactly one cycle, which its line names'
+);
 
 -- The same payment again, as another event: nothing new, and nothing it keeps changes.
 select tests.as_service_role();
@@ -262,6 +273,25 @@ select is(
   '(,t)',
   'a method of an odd shape is left out, and the payment is still recorded, with the event''s time'
 );
+-- A later event for the same payment fills in what the first lacked, and keeps what it gave.
+select paid_at as sez_paid_at from public.subscription_payments where id = :'sez_pay' \gset
+select tests.as_service_role();
+select public.razorpay_record_webhook('evt_sa695_3b', pg_temp.charged('sub_Sa695sez', jsonb_build_object(
+  'id', 'pay_Sa695sez', 'amount', 106082, 'method', 'netbanking', 'invoice_id', 'inv_Sa695sez',
+  'order_id', 'order_Sa695sez',
+  'created_at', extract(epoch from '2026-12-02 09:30+05:30'::timestamptz)::bigint)));
+select tests.clear_auth();
+select is(
+  (select row(razorpay_subscription_id, razorpay_invoice_id, razorpay_order_id, method,
+     paid_at = :'sez_paid_at'::timestamptz)::text
+   from public.subscription_payments where id = :'sez_pay'),
+  '(sub_Sa695sez,inv_Sa695sez,order_Sa695sez,netbanking,t)',
+  'a later event fills in the invoice, order and method the first lacked, and keeps its time'
+);
+select is(
+  (select count(*)::int from public.tax_invoices where payment_id = :'sez_pay'), 1,
+  'and issues nothing new'
+);
 
 -- ─── 4. A payment link: setup fee with the discount, unregistered in Gujarat ─
 select tests.as_service_role();
@@ -298,9 +328,10 @@ select is(
      recipient_city, recipient_pincode, recipient_state_code, place_of_supply_code, supply_type,
      recipient_source, needs_review, review_reasons)::text
    from pg_temp.invoice(:'bare_pay')),
-  row('Rajwada Cafe - Foods', '??????? Rajwada', null::text, '5 Rajwada', 'Indore', '452002', '23', '23',
+  row('Rajwada Cafe - Foods', null::text, null::text, '5 Rajwada', 'Indore', '452002', '23', '23',
     'intra', 'restaurant_profile', true, '{no_billing_details,text_replaced}'::text[])::text,
-  'no billing details: the profile, made printable, Madhya Pradesh, and marked for review'
+  'no billing details: the profile, made printable, Madhya Pradesh, and marked for review; the '
+    || 'Hindi name is no trade name, which is printed only as it is'
 );
 insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode, purpose)
 values (:'profile', 'manual', 58882, 'cash', 'setup_fee')
@@ -319,6 +350,38 @@ values (:'bare', 'Rajwada Foods', '5 Rajwada', 'Indore', '23', '452002');
 select is(
   (select recipient_legal_name from pg_temp.invoice(:'bare_pay')), 'Rajwada Cafe - Foods',
   'an invoice keeps the recipient it was issued to'
+);
+-- An address on record in Gujarat, without a GSTIN: its state is the place of supply (IGST Act
+-- s.12(2)(b)(i)), so the invoice doesn't name Vadodara in Madhya Pradesh.
+select tests.create_restaurant('sa695-vadodara') as vadodara \gset
+update public.restaurants
+set legal_name = 'Vadodara Foods', address_line = '7 Alkapuri', city = 'Vadodara', state = ' gujarat ',
+    pincode = '390007'
+where id = :'vadodara';
+insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode, purpose)
+values (:'vadodara', 'manual', 58882, 'cash', 'setup_fee')
+returning id as vadodara_pay \gset
+select is(
+  (select row(recipient_city, recipient_pincode, recipient_state_code, recipient_state_name,
+     place_of_supply_code, supply_type, cgst_paise, sgst_paise, igst_paise, review_reasons)::text
+   from pg_temp.invoice(:'vadodara_pay')),
+  row('Vadodara', '390007', '24', 'Gujarat', '24', 'inter', 0, 0, 8982, '{no_billing_details}'::text[])::text,
+  'no billing details, an address in Gujarat: its state, and IGST'
+);
+-- Tabs and line breaks in the profile, and a state no one knows: one-line text, Madhya Pradesh.
+select tests.create_restaurant('sa695-tabs') as tabs \gset
+update public.restaurants
+set name = E'\tTabs\nCafe\n', address_line = E' 9 MG Road\t', city = E'Indore\r\n', state = 'Atlantis'
+where id = :'tabs';
+insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode, purpose)
+values (:'tabs', 'manual', 58882, 'cash', 'setup_fee')
+returning id as tabs_pay \gset
+select is(
+  (select row(recipient_legal_name, recipient_trade_name, recipient_address_line1, recipient_city,
+     place_of_supply_code, supply_type, review_reasons)::text
+   from pg_temp.invoice(:'tabs_pay')),
+  row('Tabs Cafe', null::text, '9 MG Road', 'Indore', '23', 'intra', '{no_billing_details}'::text[])::text,
+  'white space tidied to one line, the name the legal name, and the supplier''s state'
 );
 
 -- Every invoice so far: printable, whole, and in number order.
@@ -349,9 +412,22 @@ select is(
 );
 
 -- ─── A payment before tax invoices gets none ────────────────────────────────
-insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode, before_tax_invoices)
-values (:'mp', 'manual', 106082, 'upi', true)
+-- Only a transaction that says so records one, as the load script and the functions for money
+-- received before tax invoices do; a payment can't say it for itself.
+select throws_ok(
+  format($f$insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode,
+    before_tax_invoices) values (%L, 'manual', 106082, 'upi', true)$f$, :'mp'),
+  'P0001', 'INVALID_INPUT', 'a payment marked as before tax invoices by itself is refused'
+);
+select set_config('tableorder.before_tax_invoices', 'on', true);
+insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode)
+values (:'mp', 'manual', 106082, 'upi')
 returning id as old_pay \gset
+select set_config('tableorder.before_tax_invoices', '', true);
+select is(
+  (select before_tax_invoices from public.subscription_payments where id = :'old_pay'), true,
+  'a transaction that says so records its payments as before tax invoices'
+);
 select is(
   (select count(*)::int from public.tax_invoices where payment_id = :'old_pay')
     + (select count(*)::int from public.tax_document_pending where payment_id = :'old_pay'),
@@ -361,6 +437,19 @@ select is(
 select throws_ok(
   format('select private.issue_tax_invoice(%L)', :'old_pay'),
   'P0001', 'INVALID_INPUT', 'nor one asked for'
+);
+select throws_ok(
+  format('update public.subscription_payments set before_tax_invoices = false where id = %L', :'old_pay'),
+  'P0001', 'INVALID_INPUT', 'the mark never changes: not to issue one late'
+);
+select throws_ok(
+  format('update public.subscription_payments set before_tax_invoices = true where id = %L', :'manual_pay'),
+  'P0001', 'INVALID_INPUT', 'nor to hide a payment from the health check'
+);
+select lives_ok(
+  format('update public.subscription_payments set before_tax_invoices = false, notes = %L where id = %L',
+    'Sa695 note', :'manual_pay'),
+  'writing the mark it has is no change'
 );
 select is(
   (select row(a.attmissingval::text, pg_get_expr(d.adbin, d.adrelid))::text
@@ -650,6 +739,33 @@ select tests.authenticate_as_platform_admin(:'admin');
 select ok((select count(*) >= 3 from public.tax_document_pending), 'the team with money.view reads them');
 select tests.clear_auth();
 
+-- A failure after the number was taken: the insert itself is refused (a check added for the
+-- test). The number goes back with the failed block, the pending row names the check and no
+-- more (not the row it refused), and the next try takes that same number.
+select coalesce((select last_seq from public.tax_document_counters
+  where kind = 'invoice' and financial_year = :'fy'), 0) as seq_before \gset
+alter table public.tax_invoices add constraint sa695_refused check (false) not valid;
+insert into public.subscription_payments (restaurant_id, source, amount_paise, manual_mode)
+values (:'sez', 'manual', 106082, 'upi')
+returning id as refused_pay \gset
+select is(
+  (select row(d.error, (select count(*) from public.tax_invoices i where i.payment_id = :'refused_pay'),
+     coalesce((select c.last_seq from public.tax_document_counters c
+       where c.kind = 'invoice' and c.financial_year = :'fy'), 0))::text
+   from public.tax_document_pending d where d.payment_id = :'refused_pay'),
+  row('SQLSTATE 23514 (sa695_refused)', 0, :seq_before)::text,
+  'a refused insert: a pending row naming the check, no invoice, and the number not used'
+);
+alter table public.tax_invoices drop constraint sa695_refused;
+select private.issue_tax_invoice(:'refused_pay') as refused_invoice \gset
+select is(
+  (select row(i.seq, d.resolved_at is not null, d.invoice_id = i.id)::text
+   from public.tax_invoices i join public.tax_document_pending d on d.payment_id = i.payment_id
+   where i.id = :'refused_invoice'),
+  row(:seq_before + 1, true, true)::text,
+  'the next try takes the next number and resolves the pending row'
+);
+
 -- ─── The received-on day ────────────────────────────────────────────────────
 select tests.authenticate_as_platform_admin(:'admin');
 select throws_ok(
@@ -683,6 +799,131 @@ select is(
    where action = 'subscription.payment_recorded' and entity_id = :'today_pay'),
   ((now() at time zone 'Asia/Kolkata')::date)::text,
   'and the audit row says so'
+);
+
+-- ─── Money received before tax invoices began ───────────────────────────────
+-- Its invoice was made by hand (the MMH series): recorded only as invoiced by hand, then with no
+-- MM invoice. From the first day on, every payment has an MM invoice.
+update public.platform_settings set tax_invoices_from = now() - interval '10 days' where id = 1;
+select ((now() - interval '10 days') at time zone 'Asia/Kolkata')::date as first_day \gset
+create function pg_temp.refusal(p_sql text) returns text language plpgsql as $$
+declare
+  v_detail text;
+begin
+  execute p_sql;
+  return 'recorded';
+exception when others then
+  get stacked diagnostics v_detail = pg_exception_detail;
+  return sqlerrm || coalesce(' ' || nullif(v_detail, ''), '');
+end;
+$$;
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  pg_temp.refusal(format($f$select public.platform_record_manual_payment(%L, %L::jsonb)$f$, :'mp',
+    jsonb_build_object('amount_paise', 106082, 'mode', 'upi', 'billing_cycle', 'monthly',
+      'period_start', '2027-01-04', 'period_end', '2027-02-03',
+      'received_on', (:'first_day'::date - 1)::text))),
+  'RECEIVED_BEFORE_TAX_INVOICES ' || :'first_day',
+  'money received the day before tax invoices began is refused, naming the first day'
+);
+select is(
+  pg_temp.refusal(format($f$select public.platform_record_setup_fee(%L, %L::jsonb)$f$, :'mp',
+    jsonb_build_object('amount_paise', 58882, 'mode', 'upi',
+      'received_on', (:'first_day'::date - 30)::text, 'invoiced_by_hand', false))),
+  'RECEIVED_BEFORE_TAX_INVOICES ' || :'first_day',
+  'a setup fee too, unless it says it was invoiced by hand'
+);
+select public.platform_record_manual_payment(:'mp', jsonb_build_object(
+  'amount_paise', 106082, 'mode', 'upi', 'billing_cycle', 'monthly',
+  'period_start', '2027-01-04', 'period_end', '2027-02-03',
+  'received_on', (:'first_day'::date - 1)::text, 'invoiced_by_hand', true
+)) ->> 'payment_id' as hand_pay \gset
+select public.platform_record_setup_fee(:'mp', jsonb_build_object(
+  'amount_paise', 58882, 'mode', 'upi', 'received_on', (:'first_day'::date - 30)::text,
+  'invoiced_by_hand', true
+)) ->> 'payment_id' as hand_fee \gset
+select is(
+  pg_temp.refusal(format($f$select public.platform_record_setup_fee(%L, %L::jsonb)$f$, :'mp',
+    jsonb_build_object('amount_paise', 58882, 'mode', 'upi', 'invoiced_by_hand', true))),
+  'INVALID_INPUT invoiced_by_hand',
+  'money received after the first day is never invoiced by hand'
+);
+select is(
+  pg_temp.refusal(format($f$select public.platform_record_setup_fee(%L, %L::jsonb)$f$, :'mp',
+    jsonb_build_object('amount_paise', 58882, 'mode', 'upi', 'received_on', :'first_day',
+      'invoiced_by_hand', 'yes'))),
+  'INVALID_INPUT invoiced_by_hand',
+  'invoiced by hand is true or false'
+);
+-- On the first day itself either is right: payments that morning may have been invoiced by hand.
+select public.platform_record_setup_fee(:'mp', jsonb_build_object(
+  'amount_paise', 58882, 'mode', 'upi', 'received_on', :'first_day', 'invoiced_by_hand', true
+)) ->> 'payment_id' as first_hand \gset
+select public.platform_record_setup_fee(:'mp', jsonb_build_object(
+  'amount_paise', 58882, 'mode', 'upi', 'received_on', :'first_day'
+)) ->> 'payment_id' as first_mm \gset
+select tests.clear_auth();
+select is(
+  (select array_agg(row(p.before_tax_invoices,
+     (select count(*) from public.tax_invoices i where i.payment_id = p.id)
+       + (select count(*) from public.tax_document_pending d where d.payment_id = p.id),
+     (p.paid_at at time zone 'Asia/Kolkata')::date - :'first_day'::date)::text
+     order by p.paid_at, p.before_tax_invoices desc)
+   from public.subscription_payments p where p.id in (:'hand_pay', :'hand_fee', :'first_hand', :'first_mm')),
+  array['(t,0,-30)', '(t,0,-1)', '(t,0,0)', '(f,1,0)'],
+  'invoiced by hand: recorded as before tax invoices, on the day received, with no MM invoice; '
+    || 'otherwise an MM invoice'
+);
+select is(
+  (select array_agg(after ->> 'invoiced_by_hand' order by created_at, after ->> 'invoiced_by_hand' desc)
+   from public.audit_logs
+   where action = 'subscription.payment_recorded' and entity_id in (:'hand_pay', :'first_mm')),
+  array['true', 'false'],
+  'the audit row says how it was invoiced'
+);
+select is(
+  coalesce(current_setting('tableorder.before_tax_invoices', true), ''), '',
+  'and the setting that marked them is off again'
+);
+
+-- A failed event received before tax invoices began and run again: its payment is recorded as
+-- before tax invoices. One received since: an MM invoice.
+insert into public.webhook_events (provider, event_id, event_type, payload, received_at, processing_error)
+values
+  ('razorpay', 'evt_sa695_old', 'payment_link.paid', pg_temp.link_paid(:'b2c',
+    '{"purpose": "setup_fee", "list_price_paise": "99900", "discount_paise": "50000"}',
+    '{"id": "pay_Sa695old", "amount": 58882}',
+    extract(epoch from now() - interval '20 days')::bigint), now() - interval '20 days',
+    'RESTAURANT_NOT_FOUND'),
+  ('razorpay', 'evt_sa695_new', 'payment_link.paid', pg_temp.link_paid(:'b2c',
+    '{"purpose": "setup_fee", "list_price_paise": "99900", "discount_paise": "50000"}',
+    '{"id": "pay_Sa695new", "amount": 58882}',
+    extract(epoch from now() - interval '2 days')::bigint), now() - interval '2 days',
+    'RESTAURANT_NOT_FOUND');
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  array[
+    public.platform_reprocess_webhook((select id from public.webhook_events where event_id = 'evt_sa695_old')),
+    public.platform_reprocess_webhook((select id from public.webhook_events where event_id = 'evt_sa695_new'))
+  ],
+  array['{"error": null, "result": "applied"}', '{"error": null, "result": "applied"}']::jsonb[],
+  'both events are applied when run again'
+);
+select tests.clear_auth();
+select is(
+  (select array_agg(row(p.razorpay_payment_id, p.before_tax_invoices,
+     (select count(*) from public.tax_invoices i where i.payment_id = p.id))::text
+     order by p.razorpay_payment_id desc)
+   from public.subscription_payments p where p.razorpay_payment_id in ('pay_Sa695old', 'pay_Sa695new')),
+  array['(pay_Sa695old,t,0)', '(pay_Sa695new,f,1)'],
+  'the one received before tax invoices began gets no MM invoice; the later one does'
+);
+select is(
+  (select array_agg(a.after ->> 'before_tax_invoices' order by e.event_id desc)
+   from public.audit_logs a join public.webhook_events e on e.id = a.entity_id
+   where a.action = 'webhook.reprocessed' and e.event_id in ('evt_sa695_old', 'evt_sa695_new')),
+  array['true', 'false'],
+  'and the audit rows say which'
 );
 
 -- ─── The functions stay inside the database ─────────────────────────────────
