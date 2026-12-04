@@ -7,7 +7,10 @@ import { getServerEnv } from '@/lib/env.server';
 /**
  * A small Razorpay REST client over fetch, for platform subscriptions only
  * (spec §14, docs/DECISIONS.md P8-1): plans, subscriptions, payment links and
- * the two signature checks. Server-side only: it carries the key secret.
+ * the two signature checks; and the reads that find payments the webhook
+ * missed (SA-111): a payment, an invoice, a payment link, and the lists of
+ * subscriptions and of a subscription's invoices. Server-side only: it carries
+ * the key secret.
  */
 
 export type RazorpayConfig = {
@@ -62,6 +65,85 @@ const paymentLinkEntitySchema = z.looseObject({
   status: z.string(),
 });
 export type PaymentLinkEntity = z.infer<typeof paymentLinkEntitySchema>;
+
+// ─── Reads for payments the webhook missed (docs/DECISIONS.md SA-111) ────────
+const unix = z.number().int().nonnegative();
+const paise = z.number().int().nonnegative();
+/** Razorpay's notes: key-value strings; an empty set comes as []. */
+const notesSchema = z
+  .union([z.record(z.string(), z.unknown()), z.array(z.unknown())])
+  .nullish()
+  .transform((notes): Record<string, unknown> => (notes && !Array.isArray(notes) ? notes : {}));
+
+/** A payment: what it is for (invoice_id for an autopay charge) and whether money was taken. */
+export const paymentEntitySchema = z.looseObject({
+  id: z.string().regex(/^pay_[A-Za-z0-9]{1,40}$/),
+  amount: paise,
+  currency: z.string(),
+  // created, authorized, captured, refunded or failed.
+  status: z.string(),
+  order_id: z.string().nullish(),
+  invoice_id: z.string().nullish(),
+  method: z.string().nullish(),
+  captured: z.boolean().nullish(),
+  amount_refunded: paise.nullish(),
+  created_at: unix,
+});
+export type PaymentEntity = z.infer<typeof paymentEntitySchema>;
+
+/** A subscription's invoice: one a billing cycle, paid by one payment. */
+export const invoiceEntitySchema = z.looseObject({
+  id: z.string().regex(/^inv_[A-Za-z0-9]{1,40}$/),
+  subscription_id: z.string().nullish(),
+  payment_id: z.string().nullish(),
+  status: z.string(),
+  amount: paise,
+  amount_paid: paise.nullish(),
+  billing_start: unix.nullish(),
+  billing_end: unix.nullish(),
+  paid_at: unix.nullish(),
+});
+export type InvoiceEntity = z.infer<typeof invoiceEntitySchema>;
+
+/** A subscription with what a charge's event carries: its notes, cycle and charges so far. */
+export const subscriptionDetailSchema = subscriptionEntitySchema.extend({
+  plan_id: z.string().nullish(),
+  customer_id: z.string().nullish(),
+  current_start: unix.nullish(),
+  current_end: unix.nullish(),
+  paid_count: z.number().int().nonnegative().nullish(),
+  notes: notesSchema,
+});
+export type SubscriptionDetail = z.infer<typeof subscriptionDetailSchema>;
+
+/** A payment link as fetched: its notes, and the payments made through it. */
+export const paymentLinkDetailSchema = paymentLinkEntitySchema.extend({
+  amount: paise,
+  amount_paid: paise.nullish(),
+  order_id: z.string().nullish(),
+  notes: notesSchema,
+  payments: z
+    .array(
+      z.looseObject({
+        payment_id: z.string(),
+        amount: paise,
+        status: z.string(),
+        created_at: unix.nullish(),
+      }),
+    )
+    .nullish(),
+});
+export type PaymentLinkDetail = z.infer<typeof paymentLinkDetailSchema>;
+
+// In a list, an odd field is dropped rather than failing the page.
+const listedSubscriptionSchema = z.looseObject({
+  id: z.string().regex(/^sub_[A-Za-z0-9]{1,40}$/),
+  status: z.string().catch(''),
+  paid_count: z.number().int().nonnegative().nullish().catch(null),
+  notes: notesSchema.catch({}),
+});
+export type ListedSubscription = z.infer<typeof listedSubscriptionSchema>;
+const collection = <T extends z.ZodType>(item: T) => z.looseObject({ items: z.array(item) });
 
 async function errorText(response: Response): Promise<string> {
   const text = await response.text().catch(() => '');
@@ -224,6 +306,87 @@ export async function createPaymentLink(
     reminder_enable: true,
     notes: link.notes,
   });
+}
+
+/** Razorpay doesn't know the id: 404, or 400 with "The id provided does not exist". */
+export function isNotFound(error: unknown): boolean {
+  return (
+    error instanceof RazorpayError &&
+    error.kind === 'http' &&
+    (error.status === 404 || (error.status === 400 && /does not exist/i.test(error.message)))
+  );
+}
+
+const byId = (path: string, id: string) => `${path}/${encodeURIComponent(id)}`;
+
+export async function fetchPayment(config: RazorpayConfig, id: string): Promise<PaymentEntity> {
+  return request(config, 'GET', byId('/payments', id), paymentEntitySchema);
+}
+
+export async function fetchInvoice(config: RazorpayConfig, id: string): Promise<InvoiceEntity> {
+  return request(config, 'GET', byId('/invoices', id), invoiceEntitySchema);
+}
+
+/** A subscription with its notes and cycle, for an event built from it. */
+export async function fetchSubscriptionDetail(
+  config: RazorpayConfig,
+  id: string,
+): Promise<SubscriptionDetail> {
+  return request(config, 'GET', byId('/subscriptions', id), subscriptionDetailSchema);
+}
+
+export async function fetchPaymentLink(
+  config: RazorpayConfig,
+  id: string,
+): Promise<PaymentLinkDetail> {
+  return request(config, 'GET', byId('/payment_links', id), paymentLinkDetailSchema);
+}
+
+/** The payment links a payment was made through (Razorpay looks them up by payment id). */
+export async function findPaymentLinks(
+  config: RazorpayConfig,
+  paymentId: string,
+): Promise<PaymentLinkDetail[]> {
+  const query = new URLSearchParams({ payment_id: paymentId });
+  const reply = await request(
+    config,
+    'GET',
+    `/payment_links?${query}`,
+    z.looseObject({ payment_links: z.array(paymentLinkDetailSchema).nullish() }),
+  );
+  return reply.payment_links ?? [];
+}
+
+export type Page = { count: number; skip: number };
+
+/** One page of the account's subscriptions, newest first (count at most 100). */
+export async function listSubscriptions(
+  config: RazorpayConfig,
+  page: Page,
+): Promise<ListedSubscription[]> {
+  const query = new URLSearchParams({ count: String(page.count), skip: String(page.skip) });
+  const reply = await request(
+    config,
+    'GET',
+    `/subscriptions?${query}`,
+    collection(listedSubscriptionSchema),
+  );
+  return reply.items;
+}
+
+/** One page of a subscription's invoices (count at most 100). */
+export async function listSubscriptionInvoices(
+  config: RazorpayConfig,
+  subscriptionId: string,
+  page: Page,
+): Promise<InvoiceEntity[]> {
+  const query = new URLSearchParams({
+    subscription_id: subscriptionId,
+    count: String(page.count),
+    skip: String(page.skip),
+  });
+  const reply = await request(config, 'GET', `/invoices?${query}`, collection(invoiceEntitySchema));
+  return reply.items;
 }
 
 function hmacMatches(message: string, secret: string, signature: string): boolean {

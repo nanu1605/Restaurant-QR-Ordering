@@ -29,6 +29,10 @@ insert into public.subscription_refunds (source, payment_id, amount_paise, refun
   reason, client_request_id)
 select 'manual', p.id, 100, now(), 'upi', 'Sa640 refund', gen_random_uuid()
 from public.subscription_payments p where p.restaurant_id = :'rest';
+-- A Razorpay payment the daily check found and nobody has recorded.
+insert into public.razorpay_unrecorded_payments (razorpay_payment_id, restaurant_id, kind,
+  razorpay_payment_link_id, amount_paise)
+values ('pay_SA640flag', :'rest', 'payment_link', 'plink_SA640flag', 105082);
 insert into public.site_leads (name, restaurant_name, city, phone, channel, stage)
 values ('Sa640 lead', 'Sa640 Cafe', 'Indore', '9640640640', 'phone', 'new');
 insert into public.metrics_platform_daily (day, signups_started) values ('2001-01-01', 1)
@@ -164,11 +168,12 @@ select is(
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[0, 1, 0, 1, 0, 0, 0, 0, 0, 39],
+  array[0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 39],
   'Sales finds and reads leads and the GST states, never payments, billing details, tax invoices, '
-    || 'refunds or credit notes'
+    || 'refunds, credit notes or unrecorded Razorpay payments'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'nor the tax invoice counters');
@@ -198,11 +203,12 @@ select is(
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[1, 0, 1, 0, 1, 1, 1, 1, 1, 39],
-  'Finance finds and reads payments, billing details, tax invoices, refunds, credit notes and the '
-    || 'GST states, never leads'
+  array[1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 39],
+  'Finance finds and reads payments, billing details, tax invoices, refunds, credit notes, '
+    || 'unrecorded Razorpay payments and the GST states, never leads'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'but not the tax invoice counters, which only the database reads');
@@ -218,11 +224,12 @@ select is(
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[0, 0, 0, 1, 0, 0, 0, 0, 0, 39],
+  array[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 39],
   'Support reads restaurants and the GST states but no money, no billing details, no tax invoices, '
-    || 'refunds or credit notes, and no funnel'
+    || 'refunds, credit notes or unrecorded Razorpay payments, and no funnel'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'nor the tax invoice counters');
@@ -234,10 +241,12 @@ select is(
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
     (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[1, 1, 1, 1, 1, 39],
-  'an Admin reads billing details, tax invoices, refunds, credit notes and the GST states'
+  array[1, 1, 1, 1, 1, 1, 39],
+  'an Admin reads billing details, tax invoices, refunds, credit notes, unrecorded Razorpay '
+    || 'payments and the GST states'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'and no one reads the tax invoice counters, an Admin neither');

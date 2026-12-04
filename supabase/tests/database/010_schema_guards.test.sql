@@ -274,7 +274,8 @@ select set_eq(
       ('public.platform_save_billing_details'),
       ('public.platform_record_refund'),
       ('public.platform_reissue_tax_invoice'),
-      ('public.platform_credit_tax_invoice_in_error')
+      ('public.platform_credit_tax_invoice_in_error'),
+      ('public.platform_record_razorpay_payment')
   $$,
   'authenticated can execute only the allowlisted functions'
 );
@@ -335,7 +336,8 @@ select is_empty(
       'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
       'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
       'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
-      'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'subscription_refunds'
+      'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'subscription_refunds',
+      'razorpay_unrecorded_payments'
     ]) as t
     where not exists (
       select 1

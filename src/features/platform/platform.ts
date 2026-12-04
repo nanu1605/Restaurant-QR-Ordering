@@ -131,6 +131,15 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   ...MANUAL_MODE_LABELS,
 };
 
+// A payment the daily check found in Razorpay and nobody recorded (docs/DECISIONS.md SA-111):
+// an autopay charge, or a payment through a link; razorpay_unrecorded_payments.kind.
+export const UNRECORDED_PAYMENT_KINDS = ['autopay', 'payment_link'] as const;
+export type UnrecordedPaymentKind = (typeof UNRECORDED_PAYMENT_KINDS)[number];
+export const UNRECORDED_PAYMENT_KIND_LABELS: Record<UnrecordedPaymentKind, string> = {
+  autopay: 'Autopay charge',
+  payment_link: 'Payment link',
+};
+
 export const PAYMENT_PURPOSES = ['subscription', 'setup_fee'] as const;
 export type PaymentPurpose = (typeof PAYMENT_PURPOSES)[number];
 export const PAYMENT_PURPOSE_LABELS: Record<PaymentPurpose, string> = {

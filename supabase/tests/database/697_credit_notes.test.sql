@@ -1123,9 +1123,10 @@ select tests.clear_auth();
 -- ─── 14. Health ─────────────────────────────────────────────────────────────
 select is(
   (select array_agg(k order by k) from jsonb_object_keys(private.tax_document_health()) as k),
-  array['credit_notes_pending', 'oldest_pending_at', 'pending', 'refunds_held', 'refunds_unissued',
-    'refunds_withheld', 'series', 'unissued', 'unmatched_refunds'],
-  'Health says how invoices, credit notes and refunds stand'
+  array['credit_notes_pending', 'oldest_pending_at', 'pending', 'razorpay_paid_count_gaps',
+    'razorpay_unrecorded', 'refunds_held', 'refunds_unissued', 'refunds_withheld', 'series',
+    'unissued', 'unmatched_refunds'],
+  'Health says how invoices, credit notes and refunds stand, and Razorpay payments not recorded'
 );
 select (private.tax_document_health() ->> 'refunds_unissued')::int as unissued_before \gset
 alter table public.subscription_refunds disable trigger issue_credit_note;

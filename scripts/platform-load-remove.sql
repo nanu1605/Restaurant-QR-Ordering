@@ -38,6 +38,8 @@ begin
   delete from public.subscription_reminders where restaurant_id in (select id from load_ids);
   -- Billing details saved for a load restaurant, to record a payment for it or send it a link.
   delete from public.restaurant_billing_details where restaurant_id in (select id from load_ids);
+  -- Razorpay payments the nightly check flagged for one (SA-111; the load makes none).
+  delete from public.razorpay_unrecorded_payments where restaurant_id in (select id from load_ids);
   delete from public.restaurant_subscriptions where restaurant_id in (select id from load_ids);
   delete from public.metrics_usage_daily where restaurant_id in (select id from load_ids);
   delete from public.metrics_subscription_daily where restaurant_id in (select id from load_ids);

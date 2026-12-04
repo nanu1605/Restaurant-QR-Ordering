@@ -6,7 +6,11 @@ import { refuseWithoutBillingDetails } from '@/features/invoices/gate';
 import { parsePriceInput } from '@/features/menu/schemas';
 import { autopayState } from '@/features/subscriptions/autopay';
 import { withGst } from '@/features/subscriptions/gst';
-import { stopAutopay, syncSubscription } from '@/features/subscriptions/razorpay-sync';
+import {
+  razorpayFailed,
+  stopAutopay,
+  syncSubscription,
+} from '@/features/subscriptions/razorpay-sync';
 import {
   actionError,
   actionOk,
@@ -26,10 +30,17 @@ import {
 } from '@/lib/razorpay/razorpay';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import type { Json } from '@/types/database';
 
 import { SNOOZE_DAYS, type SnoozeDays } from './home';
 import { onboardRestaurant, OnboardError } from './onboard';
 import { TAG_COLOURS, type SearchResults, type TagColour } from './platform';
+import {
+  loadRecoveredEvent,
+  parseRecordedFromRazorpay,
+  RecoveryRefusal,
+  type RecordedFromRazorpay,
+} from './razorpay-recovery';
 import {
   getPlatformSettings,
   getRestaurantDetail,
@@ -47,6 +58,7 @@ import {
   paymentLinkSchema,
   planFormSchema,
   platformSettingsSchema,
+  recordFromRazorpaySchema,
   restaurantIdSchema,
   savedViewSchema,
   suspendSchema,
@@ -58,6 +70,7 @@ import {
   type PaymentLinkInput,
   type PlanFormInput,
   type PlatformSettingsInput,
+  type RecordFromRazorpayInput,
   type SavedViewInput,
   type SuspendInput,
 } from './schemas';
@@ -623,6 +636,64 @@ export async function cancelRestaurantAutopay(restaurantId: string): Promise<Act
   const saved = await stopAutopay(config, id.data, user.id);
   refresh();
   return saved;
+}
+
+// Refusals that are about the payment id the team typed.
+const PAYMENT_ID_CODES = [
+  'PAYMENT_ALREADY_RECORDED',
+  'RAZORPAY_PAYMENT_NOT_CAPTURED',
+  'RAZORPAY_PAYMENT_NOT_OURS',
+];
+
+/**
+ * Records a Razorpay payment the webhook missed (docs/DECISIONS.md SA-111): read from Razorpay,
+ * then recorded through the webhook's own path as the event it missed, with its tax invoice, or
+ * none for money taken before tax invoices began. A payment recorded already, one that took no
+ * money, or one that isn't MenuMesh's is refused on the payment id.
+ */
+export async function recordFromRazorpay(
+  input: RecordFromRazorpayInput,
+): Promise<ActionResult<RecordedFromRazorpay>> {
+  await requirePlatformPermission('money.record');
+  const parsed = recordFromRazorpaySchema.safeParse(input);
+  if (!parsed.success) return fromZodError(parsed.error);
+  const config = razorpayConfig();
+  if (!config) return actionError(NO_RAZORPAY);
+  const { paymentId } = parsed.data;
+  const onPaymentId = (result: ReturnType<typeof fromDbError>) =>
+    'code' in result && PAYMENT_ID_CODES.includes(result.code)
+      ? { ...result, fieldErrors: { paymentId: result.error } }
+      : result;
+
+  // One recorded already needs no call to Razorpay; the database checks again.
+  const supabase = await createClient();
+  const recorded = await supabase
+    .from('subscription_payments')
+    .select('id')
+    .eq('razorpay_payment_id', paymentId)
+    .maybeSingle();
+  if (recorded.data) {
+    return onPaymentId(
+      fromDbError({ code: 'P0001', message: 'PAYMENT_ALREADY_RECORDED' }, 'recordFromRazorpay'),
+    );
+  }
+
+  let loaded: Awaited<ReturnType<typeof loadRecoveredEvent>>;
+  try {
+    loaded = await loadRecoveredEvent(config, paymentId);
+  } catch (error) {
+    if (error instanceof RecoveryRefusal) {
+      return actionError(error.message, { paymentId: error.message });
+    }
+    return razorpayFailed(error, 'could not read a payment to record');
+  }
+  const { data, error } = await supabase.rpc('platform_record_razorpay_payment', {
+    p_payment_id: paymentId,
+    p_event: loaded.event as unknown as Json,
+  });
+  if (error) return onPaymentId(fromDbError(error, 'platform_record_razorpay_payment'));
+  refresh();
+  return actionOk(parseRecordedFromRazorpay(data, loaded.payment));
 }
 
 /** Runs a failed webhook again; returns what happened. */

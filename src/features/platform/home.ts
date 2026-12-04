@@ -387,6 +387,7 @@ const TEAM_ACTIONS: Record<string, string> = {
   'subscription.refund_recorded': 'Refund recorded',
   'tax_invoice.reissued': 'Invoice corrected and reissued',
   'tax_invoice.credited_in_error': 'Invoice credited as issued in error',
+  'subscription.payment_recovered': 'Payment recorded from Razorpay',
 };
 
 export type ActivityLine = {

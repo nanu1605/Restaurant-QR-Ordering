@@ -8,7 +8,14 @@
 //   the app rejects, so other tests' dishes keep no automatic name.
 // - Razorpay under /razorpay/v1 (P8-1): plans, subscriptions and payment
 //   links, kept in memory. Fetching a subscription that was just created
-//   answers "authenticated", as if Checkout had been completed.
+//   answers "authenticated", as if Checkout had been completed. For payments
+//   the webhook missed (SA-111): payments, invoices and payment links by id,
+//   payment links by payment id, and the lists of subscriptions and of a
+//   subscription's invoices (newest first, count and skip). POST
+//   /__e2e/charge {subscription_id, amount} charges a subscription (a captured
+//   payment, its paid invoice, paid_count up) and POST /__e2e/pay_link
+//   {payment_link_id} pays a link, each without a webhook, as one Razorpay
+//   gave up on.
 // - Resend under /resend (P8-12): POST /emails keeps each email (once per
 //   Idempotency-Key, as Resend does); GET /inbox?to=<address> lists them.
 // - Cloudflare Turnstile's siteverify under /turnstile (W-6): Cloudflare's
@@ -143,6 +150,8 @@ const newId = (prefix) => `${prefix}_E2E${randomUUID().replaceAll('-', '').slice
 const subscriptions = new Map();
 const paymentLinks = [];
 const plans = new Map(); // plan id → plan
+const payments = new Map(); // payment id → payment
+const invoices = new Map(); // invoice id → invoice
 const emails = new Map(); // Idempotency-Key → email
 
 function razorpay(request, response, path) {
@@ -157,8 +166,43 @@ function razorpay(request, response, path) {
       error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' },
     });
 
+  const query = new URL(request.url ?? '/', 'http://mock').searchParams;
+  /** Razorpay's collection, newest first, a page at a time. */
+  const page = (items) => {
+    const count = Math.min(Number(query.get('count') ?? 10), 100);
+    const skip = Number(query.get('skip') ?? 0);
+    const listed = [...items].reverse().slice(skip, skip + count);
+    return { entity: 'collection', count: listed.length, items: listed };
+  };
   if (request.method === 'GET' && path === '/payment_links') {
-    send(response, 200, { payment_links: paymentLinks });
+    const paymentId = query.get('payment_id');
+    send(response, 200, {
+      payment_links: paymentId
+        ? paymentLinks.filter((link) => link.payments?.some((p) => p.payment_id === paymentId))
+        : paymentLinks,
+    });
+    return;
+  }
+  if (request.method === 'GET' && path === '/subscriptions') {
+    send(response, 200, page(subscriptions.values()));
+    return;
+  }
+  if (request.method === 'GET' && path === '/invoices') {
+    const subscriptionId = query.get('subscription_id');
+    send(
+      response,
+      200,
+      page([...invoices.values()].filter((invoice) => invoice.subscription_id === subscriptionId)),
+    );
+    return;
+  }
+  const byId =
+    request.method === 'GET' && path.match(/^\/(payments|invoices|payment_links)\/(\w+)$/);
+  if (byId) {
+    const store = { payments, invoices }[byId[1]];
+    const found = store ? store.get(byId[2]) : paymentLinks.find((link) => link.id === byId[2]);
+    if (!found) return notFound();
+    send(response, 200, found);
     return;
   }
   const planMatch = request.method === 'GET' && path.match(/^\/plans\/(plan_\w+)$/);
@@ -223,6 +267,80 @@ function razorpay(request, response, path) {
       send(response, 200, subscription);
       return;
     }
+    if (path === '/__e2e/charge') {
+      const subscription = subscriptions.get(body.subscription_id);
+      if (!subscription) return notFound();
+      const at = Math.floor(Date.now() / 1000);
+      const payment = {
+        id: newId('pay'),
+        entity: 'payment',
+        amount: body.amount,
+        currency: 'INR',
+        status: 'captured',
+        captured: true,
+        method: 'card',
+        order_id: null,
+        invoice_id: newId('inv'),
+        amount_refunded: 0,
+        created_at: at,
+      };
+      const end = at + 30 * 24 * 60 * 60;
+      const invoice = {
+        id: payment.invoice_id,
+        entity: 'invoice',
+        subscription_id: subscription.id,
+        payment_id: payment.id,
+        status: 'paid',
+        amount: body.amount,
+        amount_paid: body.amount,
+        billing_start: at,
+        billing_end: end,
+        paid_at: at,
+      };
+      payments.set(payment.id, payment);
+      invoices.set(invoice.id, invoice);
+      Object.assign(subscription, {
+        status: 'active',
+        current_start: at,
+        current_end: end,
+        paid_count: (subscription.paid_count ?? 0) + 1,
+      });
+      send(response, 200, { payment, invoice });
+      return;
+    }
+    if (path === '/__e2e/pay_link') {
+      const link = paymentLinks.find((made) => made.id === body.payment_link_id);
+      if (!link) return notFound();
+      const payment = {
+        id: newId('pay'),
+        entity: 'payment',
+        amount: link.amount,
+        currency: 'INR',
+        status: 'captured',
+        captured: true,
+        method: 'upi',
+        order_id: link.order_id,
+        invoice_id: null,
+        amount_refunded: 0,
+        created_at: Math.floor(Date.now() / 1000),
+      };
+      payments.set(payment.id, payment);
+      Object.assign(link, {
+        status: 'paid',
+        amount_paid: link.amount,
+        payments: [
+          {
+            payment_id: payment.id,
+            amount: payment.amount,
+            status: 'captured',
+            method: 'upi',
+            created_at: payment.created_at,
+          },
+        ],
+      });
+      send(response, 200, { payment, payment_link: link });
+      return;
+    }
     if (path === '/payment_links') {
       const id = newId('plink');
       const link = {
@@ -233,6 +351,9 @@ function razorpay(request, response, path) {
         notes: body.notes ?? {},
         status: 'created',
         short_url: `https://rzp.io/l/${id}`,
+        order_id: newId('order'),
+        amount_paid: 0,
+        payments: null,
       };
       paymentLinks.push(link);
       send(response, 200, link);

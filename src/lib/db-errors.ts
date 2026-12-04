@@ -134,6 +134,13 @@ const MESSAGES: Record<string, Message> = {
     `Credit notes against this invoice could be issued until ${day || '30 November after its financial year'}. Ask the CA how to adjust it.`,
   BILLING_DETAILS_REQUIRED:
     'Add the restaurant’s billing details first: the new invoice is made out to them.',
+  // Record from Razorpay (docs/DECISIONS.md SA-111); PAYMENT_ALREADY_RECORDED is above.
+  RAZORPAY_PAYMENT_NOT_CAPTURED: (status) =>
+    `Razorpay shows this payment as ${status || 'not captured'}: no money was taken, so there is nothing to record.`,
+  RAZORPAY_PAYMENT_NOT_OURS:
+    'This payment names no MenuMesh restaurant, so it isn’t recorded here. Check the payment ID.',
+  RAZORPAY_RECOVERY_FAILED: (code) =>
+    `The payment couldn’t be recorded${code ? ` (${code})` : ''}. Nothing was saved: try again, or ask the developer.`,
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',

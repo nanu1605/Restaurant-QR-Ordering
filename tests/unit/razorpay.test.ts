@@ -7,6 +7,14 @@ import {
   createPaymentLink,
   createPlan,
   createSubscription,
+  fetchInvoice,
+  fetchPayment,
+  fetchPaymentLink,
+  fetchSubscriptionDetail,
+  findPaymentLinks,
+  isNotFound,
+  listSubscriptionInvoices,
+  listSubscriptions,
   RazorpayError,
   verifyCheckoutSignature,
   verifyWebhookSignature,
@@ -157,5 +165,147 @@ describe('requests', () => {
     await expect(cancelSubscription(config(odd), 'sub_X1', false)).rejects.toBeInstanceOf(
       RazorpayError,
     );
+  });
+});
+
+// Reads for payments the webhook missed (docs/DECISIONS.md SA-111).
+describe('reads', () => {
+  const urlOf = (fetchImpl: ReturnType<typeof reply>) =>
+    (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[0];
+  const methodOf = (fetchImpl: ReturnType<typeof reply>) =>
+    (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].method;
+
+  it('fetches a payment: what it paid for, how much, and whether money was taken', async () => {
+    const fetchImpl = reply(200, {
+      id: 'pay_Rec1',
+      entity: 'payment',
+      amount: 106082,
+      currency: 'INR',
+      status: 'captured',
+      order_id: 'order_Rec1',
+      invoice_id: 'inv_Rec1',
+      method: 'card',
+      captured: true,
+      amount_refunded: 0,
+      email: 'payer@example.test',
+      created_at: 1791624600,
+    });
+    const payment = await fetchPayment(config(fetchImpl), 'pay_Rec1');
+    expect(urlOf(fetchImpl)).toBe('https://api.razorpay.test/v1/payments/pay_Rec1');
+    expect(methodOf(fetchImpl)).toBe('GET');
+    expect(payment).toMatchObject({ amount: 106082, status: 'captured', invoice_id: 'inv_Rec1' });
+    // A payment with no amount or time isn't one MenuMesh understands.
+    await expect(
+      fetchPayment(config(reply(200, { id: 'pay_Rec1', status: 'captured' })), 'pay_Rec1'),
+    ).rejects.toMatchObject({ kind: 'response' });
+  });
+
+  it('fetches an invoice, a subscription with its notes, and a payment link', async () => {
+    const invoiceFetch = reply(200, {
+      id: 'inv_Rec1',
+      subscription_id: 'sub_Rec1',
+      payment_id: 'pay_Rec1',
+      status: 'paid',
+      amount: 106082,
+      amount_paid: 106082,
+      billing_start: 1791624600,
+      billing_end: 1794303000,
+      paid_at: 1791624700,
+    });
+    expect(await fetchInvoice(config(invoiceFetch), 'inv_Rec1')).toMatchObject({
+      subscription_id: 'sub_Rec1',
+      billing_start: 1791624600,
+    });
+    expect(urlOf(invoiceFetch)).toBe('https://api.razorpay.test/v1/invoices/inv_Rec1');
+
+    const subscriptionFetch = reply(200, {
+      id: 'sub_Rec1',
+      status: 'active',
+      paid_count: 2,
+      notes: { restaurant_id: 'r1' },
+    });
+    expect(await fetchSubscriptionDetail(config(subscriptionFetch), 'sub_Rec1')).toMatchObject({
+      paid_count: 2,
+      notes: { restaurant_id: 'r1' },
+    });
+    // Razorpay sends empty notes as [].
+    const bare = reply(200, { id: 'sub_Rec2', status: 'created', notes: [] });
+    expect((await fetchSubscriptionDetail(config(bare), 'sub_Rec2')).notes).toEqual({});
+
+    const linkFetch = reply(200, {
+      id: 'plink_Rec1',
+      short_url: 'https://rzp.io/l/x',
+      status: 'paid',
+      amount: 58882,
+      amount_paid: 58882,
+      order_id: 'order_Link1',
+      notes: { restaurant_id: 'r1', purpose: 'setup_fee' },
+      payments: [{ payment_id: 'pay_Link1', amount: 58882, status: 'captured', created_at: 1 }],
+    });
+    expect(await fetchPaymentLink(config(linkFetch), 'plink_Rec1')).toMatchObject({
+      payments: [{ payment_id: 'pay_Link1' }],
+    });
+    expect(urlOf(linkFetch)).toBe('https://api.razorpay.test/v1/payment_links/plink_Rec1');
+  });
+
+  it('finds the payment links of a payment', async () => {
+    const fetchImpl = reply(200, {
+      payment_links: [
+        { id: 'plink_Rec1', short_url: 'https://rzp.io/l/x', status: 'paid', amount: 58882 },
+      ],
+    });
+    expect(await findPaymentLinks(config(fetchImpl), 'pay_Link1')).toHaveLength(1);
+    expect(urlOf(fetchImpl)).toBe(
+      'https://api.razorpay.test/v1/payment_links?payment_id=pay_Link1',
+    );
+    expect(await findPaymentLinks(config(reply(200, { payment_links: [] })), 'pay_X1')).toEqual([]);
+  });
+
+  it('lists subscriptions and a subscription’s invoices a page at a time', async () => {
+    const subscriptionsFetch = reply(200, {
+      entity: 'collection',
+      count: 2,
+      items: [
+        { id: 'sub_Rec1', status: 'active', paid_count: 3, notes: { restaurant_id: 'r1' } },
+        // An odd field is dropped, not the page.
+        { id: 'sub_Rec2', status: 'created', paid_count: 'none', notes: 'x' },
+      ],
+    });
+    const listed = await listSubscriptions(config(subscriptionsFetch), { count: 100, skip: 200 });
+    expect(urlOf(subscriptionsFetch)).toBe(
+      'https://api.razorpay.test/v1/subscriptions?count=100&skip=200',
+    );
+    expect(listed).toMatchObject([
+      { id: 'sub_Rec1', paid_count: 3, notes: { restaurant_id: 'r1' } },
+      { id: 'sub_Rec2', paid_count: null, notes: {} },
+    ]);
+
+    const invoicesFetch = reply(200, {
+      entity: 'collection',
+      count: 1,
+      items: [{ id: 'inv_Rec1', status: 'paid', amount: 106082, payment_id: 'pay_Rec1' }],
+    });
+    expect(
+      await listSubscriptionInvoices(config(invoicesFetch), 'sub_Rec1', { count: 100, skip: 0 }),
+    ).toHaveLength(1);
+    expect(urlOf(invoicesFetch)).toBe(
+      'https://api.razorpay.test/v1/invoices?subscription_id=sub_Rec1&count=100&skip=0',
+    );
+  });
+
+  it('tells an id Razorpay doesn’t know from other failures', async () => {
+    const unknown = reply(400, {
+      error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' },
+    });
+    const error = await fetchPayment(config(unknown), 'pay_Nope1').catch((e: unknown) => e);
+    expect(isNotFound(error)).toBe(true);
+    expect(isNotFound(new RazorpayError('Razorpay answered 404: Not found', 'http', 404))).toBe(
+      true,
+    );
+    expect(isNotFound(new RazorpayError('Razorpay answered 401: Bad key', 'http', 401))).toBe(
+      false,
+    );
+    expect(isNotFound(new RazorpayError('Razorpay did not answer in time', 'timeout'))).toBe(false);
+    expect(isNotFound(new Error('does not exist'))).toBe(false);
   });
 });

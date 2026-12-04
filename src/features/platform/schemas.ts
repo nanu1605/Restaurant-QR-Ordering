@@ -122,6 +122,15 @@ export const paymentLinkSchema = z
   });
 export type PaymentLinkInput = z.input<typeof paymentLinkSchema>;
 
+// Record from Razorpay (docs/DECISIONS.md SA-111): a payment the webhook missed, by its id.
+export const recordFromRazorpaySchema = z.object({
+  paymentId: z
+    .string()
+    .trim()
+    .regex(/^pay_[A-Za-z0-9]{1,40}$/, 'Enter the Razorpay payment ID: it starts with pay_.'),
+});
+export type RecordFromRazorpayInput = z.input<typeof recordFromRazorpaySchema>;
+
 /**
  * The last day of a period starting on `start`: the day before the same date
  * a month (or year) later, or the last day of that month when the date doesn't
