@@ -291,7 +291,11 @@ select set_eq(
       ('public.platform_record_razorpay_refund'),
       ('public.platform_dismiss_razorpay_finding'),
       -- the PDFs: owners and money.view, through the function only
-      ('public.tax_document_pdf')
+      ('public.tax_document_pdf'),
+      -- signing on the PC: money.view lists what waits, money.record looks one up and stores it
+      ('public.platform_tax_documents_to_sign'),
+      ('public.platform_tax_document_signing'),
+      ('public.store_signed_tax_document')
   $$,
   'authenticated can execute only the allowlisted functions'
 );

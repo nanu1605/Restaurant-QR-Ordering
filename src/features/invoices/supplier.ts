@@ -29,7 +29,9 @@ export const INVOICE_SIGNING_LABELS: Record<InvoiceSigningMode, string> = {
 
 /**
  * Whether a signing service is set up. None is: no vendor has been chosen, so remote is refused
- * here and by the database until the vendor's code lands with it (SA-108).
+ * here and by the database until the vendor's code lands with it (SA-108). It is the server's
+ * registry's answer (remote-signer.ts, remoteSigner()), kept here as a constant for the forms; a
+ * unit test holds the two together.
  */
 export const REMOTE_SIGNER_CONFIGURED = false;
 

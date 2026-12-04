@@ -4890,6 +4890,14 @@ export type Database = {
         Returns: Json
       }
       platform_system: { Args: never; Returns: Json }
+      platform_tax_document_signing: {
+        Args: { p_number: string }
+        Returns: Json
+      }
+      platform_tax_documents_to_sign: {
+        Args: { p_limit: number }
+        Returns: Json
+      }
       platform_team: { Args: never; Returns: Json }
       platform_unfinished_signups: { Args: never; Returns: Json }
       platform_update_lead: {
@@ -5077,6 +5085,10 @@ export type Database = {
       }
       staff_update_service_request: {
         Args: { p_request_id: string; p_status: string }
+        Returns: Json
+      }
+      store_signed_tax_document: {
+        Args: { p_id: string; p_kind: string; p_pdf: string }
         Returns: Json
       }
       store_unsigned_tax_document: {

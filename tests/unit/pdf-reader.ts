@@ -35,6 +35,8 @@ export type ReadPdf = {
   /** What pdf.js warned about while reading it. */
   warnings: string[];
   info: Record<string, unknown>;
+  /** Page 1's annotations (a signature's widget, say): kind, form field type, [x1, y1, x2, y2]. */
+  annotations: { subtype: string; fieldType: string | null; rect: number[] }[];
 };
 
 export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
@@ -68,6 +70,11 @@ export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
       });
     }
     const { info } = await pdf.getMetadata();
+    const annotations = (await page.getAnnotations()) as {
+      subtype: string;
+      fieldType?: string;
+      rect: number[];
+    }[];
     const result: ReadPdf = {
       pages: pdf.numPages,
       view: page.view,
@@ -78,6 +85,11 @@ export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
         .replace(/\s+/g, ' '),
       warnings,
       info: info as Record<string, unknown>,
+      annotations: annotations.map((annotation) => ({
+        subtype: annotation.subtype,
+        fieldType: annotation.fieldType ?? null,
+        rect: annotation.rect,
+      })),
     };
     await task.destroy();
     return result;

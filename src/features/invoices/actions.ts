@@ -33,6 +33,7 @@ import {
   type RefundInput,
   type RefundRecorded,
 } from './credit-notes';
+import { uploadSignedPdf, type SignedUpload } from './signed-upload';
 import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput } from './supplier';
 
 /**
@@ -41,6 +42,7 @@ import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput 
  * settings (SA-106, SA-108; settings.manage). The database checks the role again, applies the same
  * rules, refuses a closed account's details, and audits what changed. Refunds recorded by hand,
  * and invoices corrected and reissued or credited as issued in error (SA-110; money.record).
+ * Signed PDFs uploaded from the PC (SA-108; money.record).
  */
 
 /** The error with its message on the form field the database names (its DETAIL, or its code). */
@@ -217,4 +219,28 @@ export async function creditTaxInvoiceInError(
   if (error) return onField(error, 'platform_credit_tax_invoice_in_error', CORRECTION_FIELDS);
   refresh();
   return actionOk(parseCreditNoteIssued(data));
+}
+
+// ─── Signing on the PC ──────────────────────────────────────────────────────
+/**
+ * Uploads one PDF signed on the PC, as the signing tool saved it, its name still holding the
+ * document's number (form field `file`). It must be the document's unsigned PDF with a signature
+ * appended; it is then stored once as the copy the restaurant receives, its email queued and the
+ * signing audited. The same file again is "already signed".
+ */
+export async function uploadSignedTaxDocument(
+  formData: FormData,
+): Promise<ActionResult<SignedUpload>> {
+  await requirePlatformPermission('money.record');
+  const file = formData.get('file');
+  if (!(file instanceof File) || file.size === 0) {
+    return actionError('Choose a signed PDF to upload.');
+  }
+  const result = await uploadSignedPdf(
+    await createClient(),
+    file.name,
+    new Uint8Array(await file.arrayBuffer()),
+  );
+  if (result.ok) refresh();
+  return result;
 }

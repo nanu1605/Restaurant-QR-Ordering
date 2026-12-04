@@ -129,6 +129,14 @@ insert into sa640_calls values
 grant select on sa640_calls to authenticated;
 
 select ok((select count(*) from sa640_calls) >= 60, 'the matrix covers every checked function');
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name in ('platform_tax_documents_to_sign', 'platform_tax_document_signing',
+     'store_signed_tax_document')),
+  array['platform_tax_document_signing: money.record', 'platform_tax_documents_to_sign: money.view',
+    'store_signed_tax_document: money.record'],
+  'it has the signing functions: listing what waits with money.view, an upload with money.record'
+);
 
 -- Who should be refused what, worked out before acting as each role.
 create temp table sa640_matrix on commit drop as

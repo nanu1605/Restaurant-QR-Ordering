@@ -7,7 +7,15 @@ export type ZipEntry = { name: Buffer; crc: number; size: number; data: Buffer }
 
 /** One file, compressed, ready for zipArchive. */
 export async function zipEntry(name: string, text: string): Promise<ZipEntry> {
-  const raw = Buffer.from(text);
+  return zipBinaryEntry(name, Buffer.from(text));
+}
+
+/**
+ * One file of bytes (a PDF, say), compressed, ready for zipArchive: its CRC-32 and size are the
+ * bytes' own, so an unzip gives them back exactly.
+ */
+export async function zipBinaryEntry(name: string, bytes: Uint8Array): Promise<ZipEntry> {
+  const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return { name: Buffer.from(name), crc: crc32(raw), size: raw.length, data: await deflate(raw) };
 }
 

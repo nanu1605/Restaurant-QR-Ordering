@@ -1,0 +1,223 @@
+import { readdirSync, readFileSync } from 'node:fs';
+
+import { PDFDocument } from 'pdf-lib';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+import { SIGNATURE_BOX } from '@/features/invoices/pdf/layout';
+import { renderTaxDocumentPdf } from '@/features/invoices/pdf/render';
+import {
+  appendsTo,
+  sha256Hex,
+  signedPdfProblem,
+  startsAsPdf,
+  type UnsignedPdf,
+} from '@/features/invoices/signed-pdf';
+import {
+  numberFromFileName,
+  SIGNED_PDF_MAX_BYTES,
+  SIGNED_PDF_PROBLEMS,
+  SIGNING_BATCH_MAX,
+} from '@/features/invoices/signing';
+import { dbErrorMessage, SIGNED_PDF_MESSAGES } from '@/lib/db-errors';
+
+import { fakeSign, tamperPrefix, type FakeSignatureVariant } from '../fake-signature';
+import { readPdf } from './pdf-reader';
+import { interInvoice, intraInvoice, refundCreditNote } from './tax-document-fixtures';
+
+// The checks on a PDF signed on the PC (docs/DECISIONS.md SA-108; design E "Checks on an
+// uploaded signed PDF"), against real invoice and credit note PDFs with a made-up signature
+// appended as a signing tool appends one (tests/fake-signature.ts), and each way it can be wrong.
+// The database makes the same checks (pgTAP 698); the codes are held together here.
+
+const MIGRATIONS = readdirSync('supabase/migrations')
+  .filter((name) => name.endsWith('.sql'))
+  .sort()
+  .map((name) => readFileSync(`supabase/migrations/${name}`, 'utf8'));
+/** A function's latest definition across the migrations. */
+function latestDefinition(name: string): string {
+  for (const text of [...MIGRATIONS].reverse()) {
+    const start = text.search(
+      new RegExp(`create (or replace )?function ${name.replace('.', '\\.')}\\(`),
+    );
+    if (start >= 0) return text.slice(start, text.indexOf('\n$$;', start));
+  }
+  return '';
+}
+
+let unsigned: Uint8Array;
+let info: UnsignedPdf;
+let signed: Uint8Array;
+
+beforeAll(async () => {
+  unsigned = await renderTaxDocumentPdf(intraInvoice());
+  info = { size: unsigned.length, sha256: sha256Hex(unsigned) };
+  signed = await fakeSign(unsigned);
+});
+
+describe('a file’s name', () => {
+  it('names its document as the batch wrote it, also with what a signing tool adds', () => {
+    expect(numberFromFileName('MM-2026-27-00001.pdf')).toBe('MM/2026-27/00001');
+    expect(numberFromFileName('MM-2026-27-00001_signed.pdf')).toBe('MM/2026-27/00001');
+    expect(numberFromFileName('signed-CN-2026-27-00042 (1).PDF')).toBe('CN/2026-27/00042');
+    expect(numberFromFileName('mm-2026-27-00007-signed.pdf')).toBe('MM/2026-27/00007');
+    expect(numberFromFileName('MM-2026-27-00001 MM-2026-27-00001.pdf')).toBe('MM/2026-27/00001');
+  });
+
+  it('names nothing without a number, with two, or with one that isn’t a document’s', () => {
+    expect(numberFromFileName('invoice.pdf')).toBeNull();
+    expect(numberFromFileName('MM-2026-27-00001_MM-2026-27-00002.pdf')).toBeNull();
+    expect(numberFromFileName('MM-2026-27-000012.pdf')).toBeNull();
+    expect(numberFromFileName('XMM-2026-27-00001.pdf')).toBeNull();
+    expect(numberFromFileName('MM-2026-28-00001.pdf')).toBeNull();
+    expect(numberFromFileName('MM-2026-27-00000.pdf')).toBeNull();
+    expect(numberFromFileName('MM_2026_27_00001.pdf')).toBeNull();
+  });
+});
+
+describe('a signed PDF', () => {
+  it('is the unsigned PDF, byte for byte, with a signature appended', () => {
+    expect(startsAsPdf(signed)).toBe(true);
+    expect(appendsTo(signed, info)).toBe(true);
+    expect(signedPdfProblem(signed, info)).toBeNull();
+  });
+
+  it('passes for a credit note too, and a viewer reads it whole, its signature in the box', async () => {
+    const note = await renderTaxDocumentPdf(refundCreditNote());
+    const noteSigned = await fakeSign(note);
+    expect(signedPdfProblem(noteSigned, { size: note.length, sha256: sha256Hex(note) })).toBeNull();
+
+    const read = await readPdf(signed);
+    expect(read.warnings).toEqual([]);
+    expect(read.pages).toBe(1);
+    expect(read.text).toContain('MM/2026-27/00001');
+    expect(read.annotations).toEqual([
+      {
+        subtype: 'Widget',
+        fieldType: 'Sig',
+        rect: [SIGNATURE_BOX.llx, SIGNATURE_BOX.lly, SIGNATURE_BOX.urx, SIGNATURE_BOX.ury],
+      },
+    ]);
+  });
+
+  it('passes with a cross-reference stream in place of the table, which a viewer reads too', async () => {
+    const streamed = await fakeSign(unsigned, 'xref_stream');
+    expect(signedPdfProblem(streamed, info)).toBeNull();
+    const read = await readPdf(streamed);
+    expect(read.warnings).toEqual([]);
+    expect(read.annotations).toHaveLength(1);
+  });
+
+  it.each<[FakeSignatureVariant, string]>([
+    ['not_a_signature', 'no_signature'],
+    ['range_not_from_start', 'byte_range'],
+    ['short_range', 'not_to_end'],
+    ['later_revision', 'not_to_end'],
+    ['empty_contents', 'contents'],
+    ['zero_contents', 'contents'],
+    ['contents_outside_gap', 'contents'],
+    ['wrong_prev', 'not_incremental'],
+    ['no_eof', 'not_incremental'],
+  ])('is refused when %s: %s', async (variant, problem) => {
+    expect(signedPdfProblem(await fakeSign(unsigned, variant), info)).toBe(problem);
+  });
+
+  it('is refused when one byte of the document changed, or it is another document’s', async () => {
+    expect(signedPdfProblem(tamperPrefix(signed, unsigned.length), info)).toBe('not_appended');
+    const other = await renderTaxDocumentPdf(interInvoice());
+    expect(signedPdfProblem(await fakeSign(other), info)).toBe('not_appended');
+  });
+
+  it('is refused when the tool saved the document again instead of appending to it', async () => {
+    const document = await PDFDocument.load(unsigned, { updateMetadata: false });
+    document.setSubject('Signed');
+    const rewritten = await document.save({ useObjectStreams: false });
+    expect(signedPdfProblem(rewritten, info)).toBe('not_appended');
+  });
+
+  it('is refused when nothing was appended, or no signature', () => {
+    expect(signedPdfProblem(unsigned, info)).toBe('not_appended');
+    const comment = new Uint8Array(Buffer.concat([unsigned, Buffer.from('\n% signed\n')]));
+    expect(signedPdfProblem(comment, info)).toBe('no_signature');
+  });
+
+  it('is refused when it isn’t a PDF or is over 1.5 MB', () => {
+    expect(signedPdfProblem(new TextEncoder().encode('Hello'), info)).toBe('not_pdf');
+    const large = new Uint8Array(SIGNED_PDF_MAX_BYTES + 1);
+    large.set(new TextEncoder().encode('%PDF-1.7'));
+    expect(signedPdfProblem(large, info)).toBe('too_large');
+    expect(signedPdfProblem(large.subarray(0, SIGNED_PDF_MAX_BYTES), info)).toBe('not_appended');
+  });
+
+  it('is refused when what was appended isn’t one well-formed update', () => {
+    const text = Buffer.from(signed).toString('latin1');
+    const tail = text.slice(unsigned.length);
+    /** The signed file with one change in what was appended, its length kept. */
+    const changed = (from: string, to: string) => {
+      expect(tail).toContain(from);
+      const bytes = Buffer.from(text.slice(0, unsigned.length) + tail.replace(from, to), 'latin1');
+      expect(bytes.length).toBe(signed.length);
+      return new Uint8Array(bytes);
+    };
+    // An object's keyword misspelt.
+    const head = /\n\d+ 0 obj\n/.exec(tail)![0];
+    expect(signedPdfProblem(changed(head, head.replace('obj', 'ojb')), info)).toBe(
+      'not_incremental',
+    );
+    // A cross-reference entry that isn't 20 bytes.
+    const entry = /\n(\d{10} 00000 n) \n/.exec(tail)![1]!;
+    expect(signedPdfProblem(changed(`${entry} \n`, `${entry}\n\n`), info)).toBe('not_incremental');
+    // startxref pointing elsewhere than the new table.
+    const xref = /startxref\n(\d+)\n%%EOF\n$/.exec(tail)![1]!;
+    const elsewhere = String(Number(xref) - 1).padStart(xref.length, '0');
+    expect(
+      signedPdfProblem(changed(`startxref\n${xref}\n`, `startxref\n${elsewhere}\n`), info),
+    ).toBe('not_incremental');
+  });
+});
+
+describe('the codes', () => {
+  it('are the database’s, each with its message', () => {
+    const check = latestDefinition('private.signed_pdf_problem');
+    const returned = new Set([...check.matchAll(/return '([a-z_]+)';/g)].map((match) => match[1]));
+    expect([...returned].sort()).toEqual([...SIGNED_PDF_PROBLEMS].sort());
+    expect(Object.keys(SIGNED_PDF_MESSAGES).sort()).toEqual([...SIGNED_PDF_PROBLEMS].sort());
+    for (const problem of SIGNED_PDF_PROBLEMS) {
+      expect(
+        dbErrorMessage({ code: 'P0001', message: 'SIGNED_PDF_INVALID', details: problem }),
+      ).toBe(SIGNED_PDF_MESSAGES[problem]);
+    }
+    expect(
+      dbErrorMessage({ code: 'P0001', message: 'SIGNED_PDF_INVALID', details: 'constructor' }),
+    ).toBe('This signed PDF can’t be used. Sign the batch’s file again.');
+  });
+
+  it('word every refusal the upload or the database gives', () => {
+    const store = latestDefinition('public.store_signed_tax_document');
+    const codes = new Set([...store.matchAll(/private\.fail\('([A-Z_]+)'/g)].map((m) => m[1]!));
+    for (const code of [...codes, 'SIGNED_PDF_NAME', 'SIGNED_PDF_OTHER_DOCUMENT']) {
+      expect(dbErrorMessage({ code: 'P0001', message: code, details: '' }), code).toBeTruthy();
+    }
+    expect(codes).toContain('SIGNED_PDF_INVALID');
+    expect(
+      dbErrorMessage({ code: 'P0001', message: 'SIGNED_PDF_NAME', details: 'MM/2026-27/00009' }),
+    ).toBe(
+      'No invoice or credit note is numbered MM/2026-27/00009. Keep each file’s name as the batch gave it.',
+    );
+    expect(
+      dbErrorMessage({ code: 'P0001', message: 'SIGNING_MODE_MISMATCH', details: 'none' }),
+    ).toBe('This document isn’t signed: its unsigned PDF is the one the restaurant receives.');
+  });
+
+  it('hold the limits the database and the server action keep', () => {
+    expect(latestDefinition('private.signed_pdf_problem')).toContain(
+      `if v_size > ${SIGNED_PDF_MAX_BYTES} then`,
+    );
+    // next.config.ts lets a server action take 2 MiB, the form's own bytes included.
+    expect(readFileSync('next.config.ts', 'utf8')).toContain("bodySizeLimit: '2mb'");
+    expect(SIGNED_PDF_MAX_BYTES + 64 * 1024).toBeLessThan(2 * 1024 * 1024);
+    expect(latestDefinition('public.platform_tax_documents_to_sign')).toContain(
+      'p_limit not between 1 and 500',
+    );
+    expect(SIGNING_BATCH_MAX).toBeLessThanOrEqual(500);
+  });
+});

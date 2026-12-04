@@ -1,10 +1,10 @@
 import { crc32, inflateRawSync } from 'node:zlib';
 
-/** The files in a ZIP by name, with each checksum checked. */
-export function readZip(zip: Buffer): Record<string, string> {
+/** The files in a ZIP by name, as bytes, with each checksum and size checked. */
+export function readZipFiles(zip: Buffer): Record<string, Buffer> {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (end < 0) throw new Error('No end record');
-  const files: Record<string, string> = {};
+  const files: Record<string, Buffer> = {};
   let at = zip.readUInt32LE(end + 16);
   for (let index = 0; index < zip.readUInt16LE(end + 10); index++) {
     if (zip.readUInt32LE(at) !== 0x02014b50) throw new Error('Bad directory record');
@@ -16,8 +16,15 @@ export function readZip(zip: Buffer): Record<string, string> {
     const data = inflateRawSync(zip.subarray(start, start + zip.readUInt32LE(at + 20)));
     if (data.length !== zip.readUInt32LE(at + 24)) throw new Error(`Bad size for ${name}`);
     if (crc32(data) !== zip.readUInt32LE(at + 16)) throw new Error(`Bad checksum for ${name}`);
-    files[name] = data.toString();
+    files[name] = data;
     at += 46 + nameLength! + extra! + comment!;
   }
   return files;
+}
+
+/** The files in a ZIP by name, as text, with each checksum checked. */
+export function readZip(zip: Buffer): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(readZipFiles(zip)).map(([name, data]) => [name, data.toString()]),
+  );
 }

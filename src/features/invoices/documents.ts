@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
-import { dbErrorCode } from '@/lib/db-errors';
+import { dbErrorCode, type DbErrorLike } from '@/lib/db-errors';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database';
 
@@ -23,8 +23,10 @@ import {
  * The PDFs of MenuMesh's tax invoices and credit notes (docs/DECISIONS.md SA-103, SA-107), kept in
  * the database (public.tax_document_files): the copy a caller may download, through
  * public.tax_document_pdf, which decides who gets which copy (the restaurant's owner the copy it
- * receives, and nothing while it is being signed; money.view either); and, for a document with no
- * PDF yet, the unsigned copy drawn from the document's own copy and stored, once, by the server.
+ * receives, and nothing while it is being signed; money.view either); for a document with no PDF
+ * yet, the unsigned copy drawn from the document's own copy and stored, once, by the server; and
+ * the signed copy, from the PC or a signing service (SA-108), stored once after the database's
+ * checks.
  */
 
 export const TAX_DOCUMENT_KINDS = ['invoice', 'credit_note'] as const;
@@ -58,16 +60,17 @@ function sha256(bytes: Uint8Array): string {
 }
 
 /**
- * The PDF of a document (an invoice or a credit note, by its id) the caller may download, as
- * stored: `variant` null for the default copy. Null when there is none to give, which says nothing
- * about whether the document exists.
+ * The PDF of a document (an invoice or a credit note, by its id; `only` its kind, when it is known)
+ * the caller may download, as stored: `variant` null for the default copy. Null when there is none
+ * to give, which says nothing about whether the document exists.
  */
 export async function getTaxDocumentPdf(
   supabase: Client,
   id: string,
   variant: PdfVariant | null,
+  only?: TaxDocumentKind,
 ): Promise<TaxDocumentPdf | null> {
-  for (const kind of TAX_DOCUMENT_KINDS) {
+  for (const kind of only ? [only] : TAX_DOCUMENT_KINDS) {
     const { data, error } = await supabase.rpc('tax_document_pdf', {
       p_kind: kind,
       p_id: id,
@@ -144,6 +147,59 @@ export async function drawAndStoreUnsignedPdf(doc: TaxDocumentSnapshot): Promise
     throw new Error(`Could not store the PDF of ${doc.number}: ${error.message}`);
   }
   return bytes;
+}
+
+const storedSignedSchema = z.object({
+  kind: z.enum(TAX_DOCUMENT_KINDS),
+  id: z.uuid(),
+  number: z.string().regex(/^(MM|CN)\/[0-9]{4}-[0-9]{2}\/[0-9]{5}$/),
+  stored: z.boolean(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  email_queued: z.boolean(),
+});
+
+export type SignedPdfStored = {
+  kind: TaxDocumentKind;
+  id: string;
+  number: string;
+  /** False when this very file was stored already. */
+  stored: boolean;
+  /** Whether the document's email was queued now. */
+  emailQueued: boolean;
+};
+
+/**
+ * Stores a document's signed PDF (public.store_signed_tax_document) as the client's caller: a team
+ * member with money.record for a document signed on the PC, or the server (the service role) for
+ * one a signing service signed. The database checks the file again against the unsigned PDF,
+ * stores it once, queues the document's email and audits the signing, in one transaction; a
+ * refusal comes back as its error.
+ */
+export async function storeSignedPdf(
+  supabase: Client,
+  doc: { kind: TaxDocumentKind; id: string },
+  bytes: Uint8Array,
+): Promise<{ data: SignedPdfStored; error: null } | { data: null; error: DbErrorLike }> {
+  const { data, error } = await supabase.rpc('store_signed_tax_document', {
+    p_kind: doc.kind,
+    p_id: doc.id,
+    p_pdf: Buffer.from(bytes).toString('base64'),
+  });
+  if (error) return { data: null, error };
+  const stored = storedSignedSchema.parse(data);
+  if (stored.sha256 !== sha256(bytes)) {
+    throw new Error(`The signed PDF stored for ${stored.number} is not the one sent`);
+  }
+  return {
+    data: {
+      kind: stored.kind,
+      id: stored.id,
+      number: stored.number,
+      stored: stored.stored,
+      emailQueued: stored.email_queued,
+    },
+    error: null,
+  };
 }
 
 /** A PDF download: never cached, never sniffed, saved under the document's number. */

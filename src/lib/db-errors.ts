@@ -23,6 +23,32 @@ function tableList(labels: string): string {
   return names.length === 1 ? `Table ${names[0]}` : `Tables ${names.join(', ')}`;
 }
 
+/**
+ * Why a signed PDF was refused (SIGNED_PDF_INVALID's DETAIL: src/features/invoices/signing.ts
+ * SIGNED_PDF_PROBLEMS, the database's private.signed_pdf_problem).
+ */
+export const SIGNED_PDF_MESSAGES: Record<string, string> = {
+  too_large:
+    'A signed PDF is at most 1.5 MB. Upload the file the signing tool saved from the batch.',
+  not_pdf: 'This file isn’t a PDF. Upload the signed PDF the signing tool saved.',
+  not_appended:
+    'This file isn’t the batch’s PDF with a signature added after it. Sign the file from the batch in append mode (an incremental update), without opening and saving it first.',
+  no_signature: 'No signature was found in this file. Sign it, then upload the signed file.',
+  byte_range:
+    'The signature in this file isn’t laid out as a PDF signature should be. Sign the batch’s file again.',
+  not_to_end:
+    'Something was added after the signature (such as LTV data saved as a later revision), or the file is cut short. Sign the batch’s file again, adding nothing after signing.',
+  contents: 'The signature in this file is empty or out of place. Sign the batch’s file again.',
+  not_incremental:
+    'The signature wasn’t appended to the batch’s file as one update. Sign it again in append mode, in one step.',
+};
+
+function signedPdfMessage(problem: string): string {
+  return Object.hasOwn(SIGNED_PDF_MESSAGES, problem)
+    ? SIGNED_PDF_MESSAGES[problem]!
+    : 'This signed PDF can’t be used. Sign the batch’s file again.';
+}
+
 const MESSAGES: Record<string, Message> = {
   FORBIDDEN: "You don't have permission to do that.",
   NOT_FOUND: 'That no longer exists. Refresh the page and try again.',
@@ -150,6 +176,24 @@ const MESSAGES: Record<string, Message> = {
     status === 'failed'
       ? 'Razorpay shows this refund as failed: no money went back, so there is nothing to record.'
       : `Razorpay shows this refund as ${status || 'not processed'}: record it once Razorpay has processed it.`,
+  // Signing on the PC (docs/DECISIONS.md SA-108)
+  SIGNED_PDF_NAME: (number) =>
+    number
+      ? `No invoice or credit note is numbered ${number}. Keep each file’s name as the batch gave it.`
+      : 'Keep the file’s name as the batch gave it: it holds the document’s number, such as MM-2026-27-00001.pdf.',
+  SIGNED_PDF_INVALID: signedPdfMessage,
+  SIGNED_PDF_OTHER_DOCUMENT: (number) =>
+    `This file is ${number || 'another document'}’s, not the one its name says. Keep each file’s name as the batch gave it.`,
+  SIGNING_MODE_MISMATCH: (mode) =>
+    mode === 'none'
+      ? 'This document isn’t signed: its unsigned PDF is the one the restaurant receives.'
+      : mode === 'remote'
+        ? 'This document is signed by the signing service, not on the PC.'
+        : 'This document is signed on the PC: upload its signed PDF from the batch.',
+  TAX_DOCUMENT_ALREADY_SIGNED: (number) =>
+    `${number || 'This document'} is signed already, with another file, and that copy stays. Check which batch you are uploading.`,
+  UNSIGNED_PDF_MISSING: (number) =>
+    `The PDF of ${number || 'this document'} hasn’t been drawn yet. Download a batch, then sign the file from it.`,
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',

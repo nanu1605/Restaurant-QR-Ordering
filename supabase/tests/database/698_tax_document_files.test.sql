@@ -2,6 +2,8 @@
 -- SA-103, SA-107, SA-109): what the copies keep for the PDF (when an invoice's payment was made,
 -- how a refund went back), the files table's rules, storing the unsigned copy once, the outbox row
 -- that comes with the copy a restaurant receives, who gets which copy, who reads what, Health.
+-- Then signing (SA-108): what waits to be signed on the PC, the checks on a signed file, storing
+-- it once with its email and an audit row, a signing service's file through the server, Health.
 -- Numbers are never compared: other tests and e2e runs share the series. Restaurants here are named
 -- sa698-*.
 begin;
@@ -552,6 +554,496 @@ select is(
    where k like '%pdf%'),
   array['oldest_pdf_waiting_at', 'pdfs_waiting'],
   'Health says how many documents wait for a PDF, and since when'
+);
+
+-- ─── 8. Signing on the PC ───────────────────────────────────────────────────
+-- Every document already waiting to be signed (other files', and e2e runs' on a shared database)
+-- is set aside here as if signed, inside this rolled-back transaction, so the counts below are
+-- this section's own.
+insert into public.tax_document_files (invoice_id, variant, bytes)
+select i.id, 'signed', convert_to('%PDF-set aside', 'UTF8') from public.tax_invoices i
+where not exists (
+  select 1 from public.tax_document_files f where f.invoice_id = i.id and f.variant = 'signed');
+insert into public.tax_document_files (credit_note_id, variant, bytes)
+select c.id, 'signed', convert_to('%PDF-set aside', 'UTF8') from public.tax_credit_notes c
+where not exists (
+  select 1 from public.tax_document_files f where f.credit_note_id = c.id and f.variant = 'signed');
+select is(
+  array[private.tax_document_health() -> 'to_sign', private.tax_document_health() -> 'remote_to_sign',
+    private.tax_document_health() -> 'signing_overdue', private.tax_document_health() -> 'oldest_to_sign_at'],
+  array['0', '0', 'false', 'null']::jsonb[],
+  'nothing waits to be signed to begin with'
+);
+
+-- A small PDF as the renderer saves one: a header, an object, a cross-reference table, a trailer,
+-- startxref and %%EOF with no line end after it.
+create function pg_temp.unsigned_pdf(p_label text) returns bytea language plpgsql as $$
+declare
+  v_head text := '%PDF-1.7' || chr(10) || '1 0 obj' || chr(10)
+    || '<< /Type /Catalog /Label (' || p_label || ') >>' || chr(10) || 'endobj' || chr(10);
+begin
+  return convert_to(v_head || 'xref' || chr(10) || '0 2' || chr(10) || '0000000000 65535 f '
+    || chr(10) || '0000000009 00000 n ' || chr(10) || 'trailer' || chr(10)
+    || '<< /Size 2 /Root 1 0 R >>' || chr(10) || 'startxref' || chr(10) || length(v_head)
+    || chr(10) || '%%EOF', 'UTF8');
+end;
+$$;
+-- That PDF with a made-up signature appended as one incremental update, as
+-- tests/fake-signature.ts makes one (without its visible widget): a signature dictionary whose
+-- /ByteRange covers the whole final file and whose /Contents is hex, not zeros; a cross-reference
+-- table; a trailer whose /Prev is the unsigned PDF's; startxref; %%EOF. Each variant breaks one
+-- rule.
+create function pg_temp.fake_sign(p_unsigned bytea, p_variant text default 'valid',
+  p_name text default 'Sa698 signer')
+returns bytea language plpgsql as $$
+declare
+  v_text text := convert_from(p_unsigned, 'UTF8');
+  v_n int := octet_length(p_unsigned);
+  v_prev int := (regexp_match(v_text, 'startxref\s+([0-9]+)\s+%%EOF\s*$'))[1]::int;
+  v_update text;
+  v_xref int;
+  v_file text;
+  v_a int;
+  v_b int;
+  v_dss text;
+begin
+  v_update := chr(10) || '2 0 obj' || chr(10)
+    || '<< /Type ' || case when p_variant = 'not_a_signature' then '/DocTimeStamp' else '/Sig' end
+    || ' /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name (' || p_name || ')'
+    || ' /ByteRange ' || repeat('#', 40)
+    || ' /Contents <' || case when p_variant = 'empty_contents' then '' else repeat('0', 64) end || '>'
+    || case when p_variant = 'contents_outside_gap' then ' /Note <' || repeat('ab', 16) || '>' else '' end
+    || ' >>' || chr(10) || 'endobj' || chr(10);
+  v_xref := v_n + length(v_update);
+  v_update := v_update || 'xref' || chr(10) || '2 1' || chr(10)
+    || lpad((v_n + 1)::text, 10, '0') || ' 00000 n ' || chr(10)
+    || 'trailer' || chr(10) || '<< /Size 3 /Root 1 0 R /Prev '
+    || (v_prev + case when p_variant = 'wrong_prev' then 1 else 0 end) || ' >>' || chr(10)
+    || 'startxref' || chr(10) || v_xref || chr(10)
+    || case when p_variant = 'no_eof' then '' else '%%EOF' || chr(10) end;
+  v_file := v_text || v_update;
+  -- The gap, as offsets from 0: the hex string's < and just past its >.
+  v_a := case when p_variant = 'contents_outside_gap'
+    then strpos(v_file, '/Note <') - 1 + length('/Note ')
+    else strpos(v_file, '/Contents <') - 1 + length('/Contents ') end;
+  v_b := case when p_variant = 'one_byte_gap' then v_a + 1
+    else v_a + strpos(substr(v_file, v_a + 1), '>') end;
+  v_file := replace(v_file, repeat('#', 40), rpad(
+    '[' || case when p_variant = 'range_not_from_start' then 1 else 0 end || ' ' || v_a || ' ' || v_b
+      || ' ' || (length(v_file) - v_b - case when p_variant = 'short_range' then 1 else 0 end) || ']',
+    40));
+  if p_variant not in ('empty_contents', 'zero_contents', 'one_byte_gap') then
+    v_file := overlay(v_file placing left('3082' || md5(v_file) || md5(p_name), v_b - v_a - 2)
+      from v_a + 2 for v_b - v_a - 2);
+  end if;
+  if p_variant = 'later_revision' then
+    -- A document security store added after signing, as an LTV tool does: a revision of its own.
+    v_dss := '3 0 obj' || chr(10) || '<< /Type /DSS >>' || chr(10) || 'endobj' || chr(10);
+    v_file := v_file || v_dss || 'xref' || chr(10) || '3 1' || chr(10)
+      || lpad(length(v_file)::text, 10, '0') || ' 00000 n ' || chr(10)
+      || 'trailer' || chr(10) || '<< /Size 4 /Root 1 0 R /Prev ' || v_xref || ' >>' || chr(10)
+      || 'startxref' || chr(10) || (length(v_file) + length(v_dss)) || chr(10) || '%%EOF' || chr(10);
+  end if;
+  return convert_to(v_file, 'UTF8');
+end;
+$$;
+
+-- Two invoices and a credit note signed on the PC, one invoice signed by a service.
+select tests.authenticate_as_platform_admin(:'admin');
+select public.platform_record_manual_payment(:'rest', jsonb_build_object(
+  'amount_paise', 106082, 'mode', 'upi', 'billing_cycle', 'monthly',
+  'period_start', '2027-01-04', 'period_end', '2027-02-03'
+)) ->> 'payment_id' as sign_pay1 \gset
+select public.platform_record_manual_payment(:'rest', jsonb_build_object(
+  'amount_paise', 58882, 'mode', 'cash', 'billing_cycle', 'monthly',
+  'period_start', '2027-02-04', 'period_end', '2027-03-03'
+)) ->> 'payment_id' as sign_pay2 \gset
+select tests.clear_auth();
+insert into public.subscription_refunds (source, payment_id, amount_paise, refunded_at, manual_mode,
+  reason, client_request_id)
+values ('manual', :'sign_pay1', 20000, now(), 'upi', 'Sa698 signed refund', gen_random_uuid())
+returning id as sign_refund \gset
+update public.platform_settings set invoice_signing = 'remote' where id = 1;
+insert into public.subscription_payments (restaurant_id, source, manual_mode, amount_paise, paid_at)
+values (:'rest', 'manual', 'upi', 106082, now())
+returning id as remote_pay \gset
+update public.platform_settings set invoice_signing = 'pc_batch' where id = 1;
+select id as inv_s1, number as inv_s1_number from public.tax_invoices where payment_id = :'sign_pay1' \gset
+select id as inv_s2, number as inv_s2_number from public.tax_invoices where payment_id = :'sign_pay2' \gset
+select id as cn_s1, number as cn_s1_number from public.tax_credit_notes where refund_id = :'sign_refund' \gset
+select id as inv_remote from public.tax_invoices where payment_id = :'remote_pay' \gset
+select is(
+  (select array_agg(signing_mode order by issued_at) from public.tax_invoices
+   where id in (:'inv_s1', :'inv_s2', :'inv_remote')),
+  array['pc_batch', 'pc_batch', 'remote'], 'issued to be signed on the PC, and by a service'
+);
+select is(
+  array[private.tax_document_health() -> 'to_sign', private.tax_document_health() -> 'remote_to_sign',
+    private.tax_document_health() -> 'signing_overdue'],
+  array['3', '1', 'false']::jsonb[],
+  'Health counts three to sign on the PC and one waiting for a signing service; none is late'
+);
+select is(
+  (private.tax_document_health() ->> 'oldest_to_sign_at')::timestamptz,
+  (select issued_at from public.tax_invoices where id = :'inv_s1'),
+  'and since when the oldest has waited'
+);
+
+-- ─── 8a. What waits ─────────────────────────────────────────────────────────
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  (select array_agg((d ->> 'kind') || ':' || (d ->> 'id') || ':' || (d ->> 'unsigned') order by o)
+   from jsonb_array_elements(public.platform_tax_documents_to_sign(50) -> 'documents')
+     with ordinality as e(d, o)),
+  array['invoice:' || :'inv_s1' || ':false', 'invoice:' || :'inv_s2' || ':false',
+    'credit_note:' || :'cn_s1' || ':false'],
+  'Finance lists what waits to be signed on the PC, oldest first, none drawn yet; not the one '
+    || 'waiting for a service'
+);
+select is(
+  (select row(l ->> 'waiting', jsonb_array_length(l -> 'documents'),
+     (l ->> 'oldest_issued_at')::timestamptz)::text
+   from (select public.platform_tax_documents_to_sign(1) as l) as x),
+  row('3', 1, (select issued_at from public.tax_invoices where id = :'inv_s1'))::text,
+  'at most as many as asked, with how many wait in all and since when'
+);
+select is(
+  (select d - 'id' - 'issued_at'
+   from jsonb_array_elements(public.platform_tax_documents_to_sign(50) -> 'documents') as d
+   where d ->> 'id' = :'cn_s1'),
+  jsonb_build_object('kind', 'credit_note', 'number', :'cn_s1_number',
+    'issue_date', (select issue_date from public.tax_credit_notes where id = :'cn_s1'),
+    'total_paise', 20000,
+    'unsigned', false, 'unsigned_size', null, 'unsigned_sha256', null),
+  'each with its number, date and total'
+);
+select throws_ok('select public.platform_tax_documents_to_sign(0)', 'P0001', 'INVALID_INPUT',
+  'a batch of 1 to 500');
+select throws_ok('select public.platform_tax_documents_to_sign(501)', 'P0001', 'INVALID_INPUT',
+  'not more');
+select tests.authenticate_as_platform_admin(:'sales');
+select throws_ok('select public.platform_tax_documents_to_sign(50)', 'P0001', 'FORBIDDEN',
+  'Sales lists nothing');
+select tests.authenticate_as(:'owner');
+select throws_ok('select public.platform_tax_documents_to_sign(50)', 'P0001', 'FORBIDDEN',
+  'nor does an owner');
+select tests.clear_auth();
+
+-- The batch draws the unsigned PDFs: here the invoice's and the credit note's, and the one the
+-- service will sign; the second invoice's isn't drawn yet.
+select pg_temp.unsigned_pdf('Sa698 sign one') as u1 \gset
+select pg_temp.unsigned_pdf('Sa698 sign note') as ucn \gset
+select pg_temp.unsigned_pdf('Sa698 sign remote') as ur \gset
+select tests.as_service_role();
+select pg_temp.store('invoice', :'inv_s1', :'u1');
+select pg_temp.store('credit_note', :'cn_s1', :'ucn');
+select is(pg_temp.store('invoice', :'inv_remote', :'ur') -> 'email_queued', 'false'::jsonb,
+  'a document a service signs: its unsigned copy queues no email either');
+select tests.clear_auth();
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  (select row((d ->> 'unsigned')::boolean, (d ->> 'unsigned_size')::int, d ->> 'unsigned_sha256')::text
+   from jsonb_array_elements(public.platform_tax_documents_to_sign(50) -> 'documents') as d
+   where d ->> 'id' = :'inv_s1'),
+  row(true, octet_length(:'u1'::bytea), encode(sha256(:'u1'::bytea), 'hex'))::text,
+  'once drawn, with its unsigned PDF''s length and SHA-256'
+);
+
+-- ─── 8b. The document an upload names ───────────────────────────────────────
+select is(
+  public.platform_tax_document_signing(:'inv_s1_number'),
+  jsonb_build_object('kind', 'invoice', 'id', :'inv_s1', 'number', :'inv_s1_number',
+    'signing_mode', 'pc_batch', 'unsigned_size', octet_length(:'u1'::bytea),
+    'unsigned_sha256', encode(sha256(:'u1'::bytea), 'hex'), 'signed_sha256', null),
+  'an upload finds the document its file names: how it is signed and its unsigned PDF'
+);
+select is(
+  public.platform_tax_document_signing(:'inv_s2_number') -> 'unsigned_size', 'null'::jsonb,
+  'one not drawn yet has none'
+);
+select is(public.platform_tax_document_signing('MM/2001-02/00001'), null,
+  'a number no document has: nothing');
+select throws_ok($$select public.platform_tax_document_signing('MM-2026-27-00001')$$, 'P0001',
+  'INVALID_INPUT', 'a number as printed');
+select tests.authenticate_as_platform_admin(:'sales');
+select throws_ok(format('select public.platform_tax_document_signing(%L)', :'inv_s1_number'),
+  'P0001', 'FORBIDDEN', 'not for Sales');
+select tests.clear_auth();
+
+-- ─── 8c. The checks on a signed file ────────────────────────────────────────
+create temp table sa698_signed on commit drop as
+select v as variant, pg_temp.fake_sign(:'u1'::bytea, v) as bytes
+from unnest(array['valid', 'empty_contents', 'zero_contents', 'short_range',
+  'range_not_from_start', 'later_revision', 'contents_outside_gap', 'not_a_signature',
+  'wrong_prev', 'no_eof', 'one_byte_gap']) as v;
+insert into sa698_signed values
+  ('tampered', overlay(pg_temp.fake_sign(:'u1'::bytea) placing '\x58'::bytea from 20 for 1)),
+  ('unsigned', :'u1'::bytea),
+  ('not_pdf', convert_to('Not a PDF at all', 'UTF8')),
+  ('too_large', pg_temp.fake_sign(:'u1'::bytea) || decode(repeat('20', 1572864), 'hex')),
+  ('note', pg_temp.fake_sign(:'ucn'::bytea)),
+  ('remote', pg_temp.fake_sign(:'ur'::bytea)),
+  ('resigned', pg_temp.fake_sign(:'u1'::bytea, 'valid', 'Sa698 another signer'));
+grant select on sa698_signed to authenticated, service_role;
+create function pg_temp.sign(p_kind text, p_id uuid, p_variant text) returns jsonb
+language sql as $$
+  select public.store_signed_tax_document(p_kind, p_id,
+    encode((select s.bytes from sa698_signed s where s.variant = p_variant), 'base64'));
+$$;
+create function pg_temp.attempt(p_kind text, p_id uuid, p_variant text) returns text
+language plpgsql as $$
+declare
+  v_detail text;
+begin
+  return case when (pg_temp.sign(p_kind, p_id, p_variant) ->> 'stored')::boolean
+    then 'stored' else 'stored already' end;
+exception when others then
+  get stacked diagnostics v_detail = pg_exception_detail;
+  return sqlerrm || coalesce(' ' || nullif(v_detail, ''), '');
+end;
+$$;
+grant execute on function pg_temp.sign(text, uuid, text) to authenticated, service_role;
+grant execute on function pg_temp.attempt(text, uuid, text) to authenticated, service_role;
+
+select tests.authenticate_as(:'owner');
+select is(pg_temp.got(null, :'inv_s1'), 'none:-', 'until it is signed, the owner gets nothing');
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  array[
+    pg_temp.attempt('invoice', :'inv_s1', 'unsigned'),
+    pg_temp.attempt('invoice', :'inv_s1', 'tampered'),
+    pg_temp.attempt('invoice', :'inv_s1', 'note'),
+    pg_temp.attempt('invoice', :'inv_s1', 'not_pdf'),
+    pg_temp.attempt('invoice', :'inv_s1', 'too_large'),
+    pg_temp.attempt('invoice', :'inv_s1', 'not_a_signature'),
+    pg_temp.attempt('invoice', :'inv_s1', 'range_not_from_start'),
+    pg_temp.attempt('invoice', :'inv_s1', 'short_range'),
+    pg_temp.attempt('invoice', :'inv_s1', 'later_revision'),
+    pg_temp.attempt('invoice', :'inv_s1', 'empty_contents'),
+    pg_temp.attempt('invoice', :'inv_s1', 'zero_contents'),
+    pg_temp.attempt('invoice', :'inv_s1', 'contents_outside_gap'),
+    pg_temp.attempt('invoice', :'inv_s1', 'wrong_prev'),
+    pg_temp.attempt('invoice', :'inv_s1', 'no_eof'),
+    pg_temp.attempt('invoice', :'inv_s1', 'one_byte_gap')
+  ],
+  array[
+    'SIGNED_PDF_INVALID not_appended', 'SIGNED_PDF_INVALID not_appended',
+    'SIGNED_PDF_INVALID not_appended', 'SIGNED_PDF_INVALID not_pdf',
+    'SIGNED_PDF_INVALID too_large', 'SIGNED_PDF_INVALID no_signature',
+    'SIGNED_PDF_INVALID byte_range', 'SIGNED_PDF_INVALID not_to_end',
+    'SIGNED_PDF_INVALID not_to_end', 'SIGNED_PDF_INVALID contents',
+    'SIGNED_PDF_INVALID contents', 'SIGNED_PDF_INVALID contents',
+    'SIGNED_PDF_INVALID not_incremental', 'SIGNED_PDF_INVALID not_incremental',
+    'SIGNED_PDF_INVALID contents'
+  ],
+  'refused: the unsigned file itself, one byte changed, another document''s signed file, not a PDF, '
+    || 'over 1.5 MB, no signature dictionary, a range not from the start, one short of the end, a '
+    || 'revision after the signature, empty or zero /Contents, a gap that isn''t /Contents, a /Prev '
+    || 'elsewhere, no %%EOF, a gap of one byte'
+);
+select is(
+  array[
+    pg_temp.attempt('invoice', :'inv_s2', 'valid'),
+    pg_temp.attempt('invoice', :'inv_none', 'valid'),
+    pg_temp.attempt('invoice', :'inv_remote', 'remote'),
+    pg_temp.attempt('bill', :'inv_s1', 'valid'),
+    pg_temp.attempt('credit_note', :'inv_s1', 'valid')
+  ],
+  array[
+    'UNSIGNED_PDF_MISSING ' || :'inv_s2_number', 'SIGNING_MODE_MISMATCH none',
+    'SIGNING_MODE_MISMATCH remote', 'INVALID_INPUT kind', 'NOT_FOUND credit_note'
+  ],
+  'and: a signed copy only after the unsigned one; none for a document that isn''t signed, nor '
+    || 'from the PC for one a service signs; only invoices and credit notes that exist'
+);
+select throws_ok(
+  format($$select public.store_signed_tax_document('invoice', %L, 'not base64!')$$, :'inv_s1'),
+  'P0001', 'INVALID_INPUT', 'what isn''t base64 is refused'
+);
+select tests.authenticate_as_platform_admin(:'sales');
+select is(pg_temp.attempt('invoice', :'inv_s1', 'valid'), 'FORBIDDEN', 'Sales uploads nothing');
+select tests.authenticate_as_platform_admin(:'finance', 'aal1');
+select is(pg_temp.attempt('invoice', :'inv_s1', 'valid'), 'MFA_REQUIRED',
+  'nor Finance without the second factor');
+select tests.authenticate_as(:'owner');
+select is(pg_temp.attempt('invoice', :'inv_s1', 'valid'), 'FORBIDDEN', 'nor an owner');
+select tests.clear_auth();
+select is(
+  (select count(*)::int from public.tax_document_files
+   where invoice_id = :'inv_s1' and variant = 'signed'),
+  0, 'nothing refused was stored'
+);
+select is(
+  array[
+    private.signed_pdf_problem((select bytes from sa698_signed where variant = 'valid'), ''::bytea),
+    private.signed_pdf_problem((select bytes from sa698_signed where variant = 'valid'), null),
+    private.signed_pdf_problem((select bytes from sa698_signed where variant = 'valid'), :'u1'::bytea)
+  ],
+  array['not_appended', 'not_pdf', null],
+  'the check itself takes no empty or missing unsigned PDF'
+);
+
+-- ─── 8d. Storing it ─────────────────────────────────────────────────────────
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  pg_temp.sign('invoice', :'inv_s1', 'valid'),
+  jsonb_build_object('kind', 'invoice', 'id', :'inv_s1', 'number', :'inv_s1_number',
+    'stored', true,
+    'sha256', encode(sha256((select bytes from sa698_signed where variant = 'valid')), 'hex'),
+    'email_queued', true),
+  'Finance stores the signed file, and the document''s email is queued with it'
+);
+select is(pg_temp.sign('invoice', :'inv_s1', 'valid') -> 'stored', 'false'::jsonb,
+  'the same file again changes nothing');
+select is(pg_temp.attempt('invoice', :'inv_s1', 'resigned'),
+  'TAX_DOCUMENT_ALREADY_SIGNED ' || :'inv_s1_number',
+  'another signed file for it is refused: the first stays');
+select tests.clear_auth();
+select is(
+  (select row(f.created_by, f.bytes = (select bytes from sa698_signed where variant = 'valid'))::text
+   from public.tax_document_files f where f.invoice_id = :'inv_s1' and f.variant = 'signed'),
+  row(:'finance'::uuid, true)::text,
+  'the signed copy, as uploaded, and who stored it'
+);
+select is(
+  (select row(e.restaurant_id, e.status, e.attempts, e.next_attempt_at <= now())::text
+   from public.tax_document_emails e where e.invoice_id = :'inv_s1'),
+  row(:'rest'::uuid, 'pending', 0, true)::text,
+  'one email waits for it, due now'
+);
+select is(
+  (select row(a.actor_type, a.actor_user_id, a.restaurant_id, a.entity_type, a.entity_id,
+     a.after ->> 'number', a.after ->> 'sha256', a.after ->> 'unsigned_sha256',
+     (a.after ->> 'size')::int, a.after ->> 'email_queued', a.after ->> 'signing_mode')::text
+   from public.audit_logs a where a.action = 'tax_document.signed' and a.entity_id = :'inv_s1'),
+  row('platform_admin', :'finance'::uuid, :'rest'::uuid, 'tax_invoice', :'inv_s1'::uuid,
+    :'inv_s1_number', encode(sha256((select bytes from sa698_signed where variant = 'valid')), 'hex'),
+    encode(sha256(:'u1'::bytea), 'hex'),
+    octet_length((select bytes from sa698_signed where variant = 'valid')), 'true', 'pc_batch')::text,
+  'the signing is audited once: who, the number, both files'' SHA-256 and the size'
+);
+select is(
+  (select array_agg(k order by k) from public.audit_logs a, jsonb_object_keys(a.after) as k
+   where a.action = 'tax_document.signed' and a.entity_id = :'inv_s1'),
+  array['email_queued', 'kind', 'number', 'sha256', 'signing_mode', 'size', 'unsigned_sha256'],
+  'and never the PDF'
+);
+select tests.authenticate_as(:'owner');
+select is(
+  array[pg_temp.got(null, :'inv_s1'), pg_temp.got(null, :'inv_s1', 'unsigned')],
+  array['signed:true', 'none:-'],
+  'from then on the owner gets the signed copy, and still never the unsigned one'
+);
+select is(
+  decode(public.tax_document_pdf(null, :'inv_s1') ->> 'pdf', 'base64'),
+  (select bytes from sa698_signed where variant = 'valid'),
+  'as uploaded'
+);
+
+-- A credit note is signed the same way; its audit row is the owner's, as an invoice's is.
+select tests.authenticate_as_platform_admin(:'admin');
+select is(pg_temp.sign('credit_note', :'cn_s1', 'note') -> 'stored', 'true'::jsonb,
+  'an Admin signs the credit note');
+select tests.authenticate_as(:'owner');
+select is(
+  (select array_agg(entity_type order by entity_type) from public.audit_logs
+   where action = 'tax_document.signed' and restaurant_id = :'rest'),
+  array['tax_credit_note', 'tax_invoice'],
+  'the owner reads both signings in the restaurant''s log'
+);
+select tests.authenticate_as(:'manager');
+select is(
+  (select count(*)::int from public.audit_logs where action = 'tax_document.signed'), 0,
+  'a manager reads neither'
+);
+select tests.clear_auth();
+select is(
+  array[private.tax_document_health() -> 'to_sign', private.tax_document_health() -> 'remote_to_sign'],
+  array['1', '1']::jsonb[],
+  'Health counts one fewer to sign on the PC for each'
+);
+
+-- ─── 8e. A signing service's file, through the server ───────────────────────
+select tests.authenticate_as(:'owner');
+select is(pg_temp.got(null, :'inv_remote'), 'none:-',
+  'a document a service signs is never given unsigned in the meantime');
+select tests.as_service_role();
+select is(
+  array[
+    pg_temp.attempt('invoice', :'inv_s2', 'valid'),
+    pg_temp.attempt('invoice', :'inv_remote', 'valid')
+  ],
+  array['SIGNING_MODE_MISMATCH pc_batch', 'SIGNED_PDF_INVALID not_appended'],
+  'the server stores no signature for a document signed on the PC, and checks a service''s file '
+    || 'the same way'
+);
+select is(pg_temp.sign('invoice', :'inv_remote', 'remote') -> 'stored', 'true'::jsonb,
+  'it stores the service''s signed file');
+select tests.clear_auth();
+select is(
+  (select row(f.created_by, a.actor_type, a.actor_user_id, a.actor_label, e.status)::text
+   from public.tax_document_files f, public.audit_logs a, public.tax_document_emails e
+   where f.invoice_id = :'inv_remote' and f.variant = 'signed'
+     and a.action = 'tax_document.signed' and a.entity_id = :'inv_remote'
+     and e.invoice_id = :'inv_remote'),
+  row(null::uuid, 'system', null::uuid, 'Signing service', 'pending')::text,
+  'as the server''s, audited as the signing service, its email queued'
+);
+select is(private.tax_document_health() -> 'remote_to_sign', '0'::jsonb,
+  'and nothing waits for a service any more');
+
+-- ─── 8f. Late ───────────────────────────────────────────────────────────────
+select is(private.tax_document_health() -> 'signing_overdue', 'false'::jsonb,
+  'one waiting since today is not late');
+-- A copy of the second invoice issued three days ago, still waiting: signing is late.
+insert into public.tax_invoices
+select (jsonb_populate_record(i, jsonb_build_object(
+  'id', gen_random_uuid(),
+  'financial_year', private.financial_year(now() - interval '3 days', 'Asia/Kolkata'),
+  'seq', 99991,
+  'number', 'MM/' || private.financial_year(now() - interval '3 days', 'Asia/Kolkata') || '/99991',
+  'issued_at', now() - interval '3 days',
+  'issue_date', ((now() - interval '3 days') at time zone 'Asia/Kolkata')::date,
+  'replaces_invoice_id', i.id))).*
+from public.tax_invoices i where i.id = :'inv_s2'
+returning id as late_invoice \gset
+select is(
+  array[private.tax_document_health() -> 'to_sign', private.tax_document_health() -> 'signing_overdue'],
+  array['2', 'true']::jsonb[],
+  'one waiting since three days ago: Health says signing is late'
+);
+select is(
+  (private.tax_document_health() ->> 'oldest_to_sign_at')::timestamptz, now() - interval '3 days',
+  'and since when'
+);
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  public.platform_tax_documents_to_sign(50) -> 'documents' -> 0 ->> 'id', :'late_invoice',
+  'the batch starts with it'
+);
+select tests.clear_auth();
+
+select is(
+  array[
+    has_function_privilege('authenticated', 'public.platform_tax_documents_to_sign(integer)', 'execute'),
+    has_function_privilege('authenticated', 'public.platform_tax_document_signing(text)', 'execute'),
+    has_function_privilege('authenticated', 'public.store_signed_tax_document(text, uuid, text)', 'execute'),
+    has_function_privilege('service_role', 'public.store_signed_tax_document(text, uuid, text)', 'execute'),
+    has_function_privilege('anon', 'public.store_signed_tax_document(text, uuid, text)', 'execute'),
+    has_function_privilege('authenticated', 'private.signed_pdf_problem(bytea, bytea)', 'execute')
+  ],
+  array[true, true, true, true, false, false],
+  'signed-in team members list, look up and store signed files (the functions check who); the '
+    || 'server stores a service''s; the checks themselves are the database''s'
+);
+
+-- ─── 9. Health's signing keys ───────────────────────────────────────────────
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(private.tax_document_health()) as k
+   where k like '%sign%'),
+  array['oldest_to_sign_at', 'remote_to_sign', 'signing_overdue', 'to_sign'],
+  'Health says how many documents wait to be signed, on the PC and by a service, since when, and '
+    || 'whether that is late'
 );
 
 select * from finish();
