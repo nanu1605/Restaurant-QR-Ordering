@@ -105,8 +105,9 @@ export type RegisterArchive =
     };
 
 /**
- * The period's archive: the same CSVs, and every document's stored PDF (its signed copy where one
- * is stored, else its unsigned one, named …-unsigned.pdf), under invoices/ and credit_notes/, with
+ * The period's archive: the same CSVs, and every document's stored PDF under invoices/ and
+ * credit_notes/ (its signed copy where one is stored, else its unsigned one: named by its number
+ * when it is the copy the restaurant receives, …-unsigned.pdf while it waits to be signed), with
  * pdfs_missing.txt naming any document that has none. Weighed first: over ARCHIVE_MAX_PDF_BYTES of
  * PDFs it is not built (tooLarge), and nothing else is read.
  */

@@ -177,8 +177,36 @@ describe('the CA’s monthly export, on a worked month', () => {
     );
     expect(readme).toContain('needs_review:');
     expect(readme).toContain('MMH series');
+    expect(readme).toContain("register.csv's Invoice type is GSTR-1's for a registered restaurant");
+    expect(readme).toContain('Reverse charge is always N.');
     expect(readme).not.toContain('pdfs_missing.txt');
     expect(readme.endsWith('\r\n')).toBe(true);
+  });
+
+  it('register.csv: names the invoice a corrected one replaces', () => {
+    const reissued = registerRow(
+      intraInvoice({
+        id: id(18),
+        number: 'MM/2026-27/00018',
+        issuedAt: '2026-12-07T05:00:00+00:00',
+        issueDate: '2026-12-07',
+      }),
+      { replaces_number: 'MM/2026-27/00009' },
+    );
+    const register = registerFiles(parseRegisterDocuments([reissued]), DECEMBER, AT).find(
+      (file) => file.name === 'register.csv',
+    )!;
+    expect(records(register.text)).toEqual([
+      expect.objectContaining({
+        Number: 'MM/2026-27/00018',
+        Replaces: 'MM/2026-27/00009',
+        'Against invoice': '',
+        'Invoice type': 'B2CS',
+      }),
+    ]);
+    expect(records(files()['register.csv']!).map((row) => row.Replaces)).toEqual(
+      Array(10).fill(''),
+    );
   });
 
   it('register.csv: every document with its GSTR-1 table, status and flags', () => {
@@ -190,8 +218,10 @@ describe('the CA’s monthly export, on a worked month', () => {
       'Restaurant legal name',
       'GSTIN',
       'GSTR-1 table',
+      'Invoice type',
       'Place of supply',
       'State code',
+      'Reverse charge',
       'SAC',
       'Rate (%)',
       'Taxable value',
@@ -201,6 +231,7 @@ describe('the CA’s monthly export, on a worked month', () => {
       'Total',
       'Against invoice',
       'Against invoice date',
+      'Replaces',
       'Reason',
       'Mode',
       'Razorpay payment ID',
@@ -236,6 +267,19 @@ describe('the CA’s monthly export, on a worked month', () => {
       ['CN/2026-27/00004', MAHARASHTRA_GSTIN, '9B CDNR', 'Being signed', 'refunded_other_month'],
       ['CN/2026-27/00005', 'B2C', '9B CDNUR', 'Being signed', ''],
     ]);
+    // GSTR-1's invoice type (a credit note's is its invoice's), and no reverse charge.
+    expect(rows.map((row) => [row['Invoice type'], row['Reverse charge']])).toEqual([
+      ['B2CS', 'N'],
+      ['Regular B2B', 'N'],
+      ['SEZ supplies with payment', 'N'],
+      ['B2CS', 'N'],
+      ['B2CS', 'N'],
+      ['B2CL', 'N'],
+      ['B2CS', 'N'],
+      ['B2CS', 'N'],
+      ['Regular B2B', 'N'],
+      ['B2CL', 'N'],
+    ]);
     expect(rows[0]).toEqual({
       Kind: 'Tax invoice',
       Number: 'MM/2026-27/00011',
@@ -243,8 +287,10 @@ describe('the CA’s monthly export, on a worked month', () => {
       'Restaurant legal name': 'Sample Kitchen Private Limited',
       GSTIN: 'B2C',
       'GSTR-1 table': '7 B2CS',
+      'Invoice type': 'B2CS',
       'Place of supply': 'Madhya Pradesh',
       'State code': '23',
+      'Reverse charge': 'N',
       SAC: '998313',
       'Rate (%)': '18',
       'Taxable value': '899.00',
@@ -254,6 +300,7 @@ describe('the CA’s monthly export, on a worked month', () => {
       Total: '1060.82',
       'Against invoice': '',
       'Against invoice date': '',
+      Replaces: '',
       Reason: '',
       Mode: 'Razorpay autopay',
       'Razorpay payment ID': 'pay_SampleAutopay01',
@@ -280,8 +327,10 @@ describe('the CA’s monthly export, on a worked month', () => {
       'Restaurant legal name': 'Sample Foods LLP',
       GSTIN: MAHARASHTRA_GSTIN,
       'GSTR-1 table': '9B CDNR',
+      'Invoice type': 'Regular B2B',
       'Place of supply': 'Maharashtra',
       'State code': '27',
+      'Reverse charge': 'N',
       SAC: '998313',
       'Rate (%)': '18',
       'Taxable value': '899.00',
@@ -291,6 +340,7 @@ describe('the CA’s monthly export, on a worked month', () => {
       Total: '1060.82',
       'Against invoice': 'MM/2026-27/00012',
       'Against invoice date': '2026-12-01',
+      Replaces: '',
       Reason: 'Refund of the payment',
       Mode: 'Razorpay refund',
       'Razorpay payment ID': 'pay_SampleLink02',
@@ -869,6 +919,10 @@ describe('GET /super/money/register/archive (money.view)', () => {
       'CN/2026-27/00005',
     ]);
     expect(unzipped['README.txt']!.toString()).toContain('invoices/, credit_notes/');
+    // MM/2026-27/00017 isn't signed: its unsigned copy is the one it receives, under the plain name.
+    expect(unzipped['README.txt']!.toString()).toContain(
+      "named by its number (MM-2026-27-00001.pdf): the copy the restaurant receives (signed, or unsigned for a document that isn't signed); for a document still waiting to be signed, its unsigned copy, named ...-unsigned.pdf",
+    );
     expect(unzipped['README.txt']!.toString()).toContain(
       'financial year 2026-27, 2026-04-01 to 2027-03-31',
     );

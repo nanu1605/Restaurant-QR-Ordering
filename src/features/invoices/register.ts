@@ -361,18 +361,25 @@ function sectionLabel(doc: RegisterDocument): string {
     : CREDIT_NOTE_SECTION_LABELS[creditNoteSection(doc)];
 }
 
-/** GSTR-1's "note supply type" (CDNR) or "UR type" (CDNUR) of a credit note. */
-function noteSupplyType(note: RegisterCreditNote): string {
-  switch (invoiceSection(note, note.invoiceTotalPaise)) {
-    case 'b2b':
-      return 'Regular B2B';
-    case 'sezwp':
-      return 'SEZ supplies with payment';
-    case 'b2cl':
-      return 'B2CL';
-    case 'b2cs':
-      return 'B2CS';
-  }
+/**
+ * GSTR-1's type of an invoice of a section: its "invoice type" for a registered restaurant (Table
+ * 4A, 6B), and for an unregistered one the table's own name. A credit note's "note supply type"
+ * (CDNR) or "UR type" (CDNUR) is its invoice's.
+ */
+const INVOICE_TYPES: Record<InvoiceSection, string> = {
+  b2b: 'Regular B2B',
+  sezwp: 'SEZ supplies with payment',
+  b2cl: 'B2CL',
+  b2cs: 'B2CS',
+};
+
+/** The type of a document's supply: an invoice's own, a credit note's invoice's. */
+function supplyTypeLabel(doc: RegisterDocument): string {
+  return INVOICE_TYPES[
+    doc.kind === 'invoice'
+      ? invoiceSection(doc, doc.totalPaise)
+      : invoiceSection(doc, doc.invoiceTotalPaise)
+  ];
 }
 
 /** Rule 47: an invoice for a service within 30 days of it. */
@@ -433,7 +440,11 @@ const SAC_DESCRIPTIONS: Record<string, string> = {
   '998313': 'Information technology (IT) consulting and support services',
 };
 
-/** register.csv: every document issued in the period, invoices first, each with its table. */
+/**
+ * register.csv: every document issued in the period, invoices first, each with its table, its
+ * type as GSTR-1's B2B upload words it, reverse charge (never), and for a corrected invoice the
+ * one it replaces.
+ */
 export function registerCsv(docs: RegisterDocument[]): CsvTable {
   return {
     headers: [
@@ -443,8 +454,10 @@ export function registerCsv(docs: RegisterDocument[]): CsvTable {
       'Restaurant legal name',
       'GSTIN',
       'GSTR-1 table',
+      'Invoice type',
       'Place of supply',
       'State code',
+      'Reverse charge',
       'SAC',
       'Rate (%)',
       'Taxable value',
@@ -454,6 +467,7 @@ export function registerCsv(docs: RegisterDocument[]): CsvTable {
       'Total',
       'Against invoice',
       'Against invoice date',
+      'Replaces',
       'Reason',
       'Mode',
       'Razorpay payment ID',
@@ -470,8 +484,10 @@ export function registerCsv(docs: RegisterDocument[]): CsvTable {
       doc.recipient.legalName,
       doc.recipient.gstin ?? 'B2C',
       sectionLabel(doc),
+      supplyTypeLabel(doc),
       doc.placeOfSupply.name,
       doc.placeOfSupply.code,
+      'N',
       doc.sac,
       ratePercent(doc.rateBps),
       paiseToRupees(doc.taxablePaise),
@@ -481,6 +497,7 @@ export function registerCsv(docs: RegisterDocument[]): CsvTable {
       paiseToRupees(doc.totalPaise),
       doc.kind === 'credit_note' ? doc.invoiceNumber : null,
       doc.kind === 'credit_note' ? doc.invoiceIssueDate : null,
+      doc.kind === 'invoice' ? doc.replacesNumber : null,
       doc.kind === 'credit_note' ? CREDIT_REASON_TEXT[doc.reason] : null,
       doc.kind === 'invoice' ? paymentLabel(doc) : refundLabel(doc),
       doc.razorpayPaymentId,
@@ -637,7 +654,7 @@ export function creditNotesCsv(docs: RegisterDocument[]): CsvTable {
     ],
     rows: notes.map((note) => [
       CREDIT_NOTE_SECTION_LABELS[creditNoteSection(note)],
-      noteSupplyType(note),
+      supplyTypeLabel(note),
       note.number,
       note.issueDate,
       'C',
@@ -747,13 +764,14 @@ export function registerReadme(
     'documents_issued.csv  GSTR-1 Table 13: the number series used',
     ...(archive
       ? [
-          "invoices/, credit_notes/  Each document's PDF as stored: the signed copy, or the unsigned one (named ...-unsigned.pdf) where no signed copy is stored yet",
+          "invoices/, credit_notes/  Each document's PDF as stored, named by its number (MM-2026-27-00001.pdf): the copy the restaurant receives (signed, or unsigned for a document that isn't signed); for a document still waiting to be signed, its unsigned copy, named ...-unsigned.pdf",
           'pdfs_missing.txt      Documents with no PDF stored, when there are any',
         ]
       : []),
     '',
     'Amounts are rupees with two decimals. Dates are India dates, YYYY-MM-DD. register.csv and credit_notes.csv give credit notes as positive amounts; hsn_summary.csv and b2c_by_state.csv take them off.',
     'GSTR-1 tables: 4A B2B (registered); 6B SEZ with payment (an SEZ unit or developer, IGST charged); 5 B2CL (inter-State to an unregistered restaurant, invoice over Rs 1,00,000); 7 B2CS (every other supply to an unregistered restaurant). A credit note against a 7 B2CS invoice is netted in Table 7, not listed in 9B.',
+    "register.csv's Invoice type is GSTR-1's for a registered restaurant (Regular B2B, or SEZ supplies with payment), else B2CL or B2CS; a credit note's is that of the invoice it credits. Reverse charge is always N. Replaces names the invoice a corrected one replaces (a credit note credits the old one).",
     'Flags in register.csv and credit_notes.csv:',
     ...Object.entries(REGISTER_FLAGS).map(([flag, meaning]) => `  ${flag}: ${meaning}`),
     `Invoices made by hand (the ${HAND_MADE_SERIES} series) are outside this system: add them by hand.`,
