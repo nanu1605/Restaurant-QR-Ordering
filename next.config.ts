@@ -86,6 +86,13 @@ const nextConfig: NextConfig = {
     // A menu CSV may be up to 1 MB (docs/DECISIONS.md P7-16); the default limit is 1 MB.
     serverActions: { bodySizeLimit: '2mb' },
   },
+  // GST invoices and credit notes are drawn on the server with pdf-lib and fontkit
+  // (docs/DECISIONS.md SA-107). Loaded by Node as they ship, not bundled: the same files the unit
+  // tests draw with, so a document's bytes don't depend on how a build bundles them.
+  serverExternalPackages: ['pdf-lib', '@pdf-lib/fontkit'],
+  // The invoice fonts are read from disk when a PDF is drawn, which file tracing can't follow:
+  // every route's trace takes them, so the standalone output has them (the Dockerfile checks).
+  outputFileTracingIncludes: { '/*': ['src/features/invoices/fonts/*'] },
 };
 
 /**
