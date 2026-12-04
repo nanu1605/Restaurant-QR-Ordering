@@ -2,8 +2,10 @@
 -- SA-103, SA-107, SA-109): what the copies keep for the PDF (when an invoice's payment was made,
 -- how a refund went back), the files table's rules, storing the unsigned copy once, the outbox row
 -- that comes with the copy a restaurant receives, who gets which copy, who reads what, Health.
--- Then signing (SA-108): what waits to be signed on the PC, the checks on a signed file, storing
--- it once with its email and an audit row, a signing service's file through the server, Health.
+-- Then signing (SA-108): what waits to be signed on the PC, the checks on a signed file (its shape,
+-- and that its update only adds a signature in its box), storing it once with its email and an
+-- audit row, a signing service's file through the server, Health, and the copies a team member who
+-- also owns the restaurant gets.
 -- Numbers are never compared: other tests and e2e runs share the series. Restaurants here are named
 -- sa698-*.
 begin;
@@ -575,76 +577,194 @@ select is(
   'nothing waits to be signed to begin with'
 );
 
--- A small PDF as the renderer saves one: a header, an object, a cross-reference table, a trailer,
--- startxref and %%EOF with no line end after it.
-create function pg_temp.unsigned_pdf(p_label text) returns bytea language plpgsql as $$
+-- A small PDF as the renderer saves one: a header; a page tree whose one page draws the label with
+-- a font; the catalogue and the document information; a cross-reference table, a trailer,
+-- startxref and %%EOF; then a line feed, which the renderer adds (pdf-lib's own file ends at
+-- %%EOF: p_line_end false).
+create function pg_temp.unsigned_pdf(p_label text, p_line_end boolean default true)
+returns bytea language plpgsql as $$
 declare
-  v_head text := '%PDF-1.7' || chr(10) || '1 0 obj' || chr(10)
-    || '<< /Type /Catalog /Label (' || p_label || ') >>' || chr(10) || 'endobj' || chr(10);
+  v_content text := 'BT /F1 12 Tf 72 720 Td (' || p_label || ') Tj ET';
+  v_objects text[] := array[
+    '<< /Type /Pages /Kids [ 4 0 R ] /Count 1 >>',
+    '<< /Type /Catalog /Pages 1 0 R >>',
+    '<< /Title (' || p_label || ') /Producer (Sa698) >>',
+    '<< /Type /Page /Parent 1 0 R /Resources << /Font << /F1 5 0 R >> >> '
+      || '/MediaBox [ 0 0 595.28 841.89 ] /Annots [ ] /Contents [ 6 0 R ] >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' || length(v_content) || ' >>' || chr(10) || 'stream' || chr(10) || v_content
+      || chr(10) || 'endstream'];
+  v_text text := '%PDF-1.7' || chr(10);
+  v_offsets int[] := '{}';
+  v_xref int;
 begin
-  return convert_to(v_head || 'xref' || chr(10) || '0 2' || chr(10) || '0000000000 65535 f '
-    || chr(10) || '0000000009 00000 n ' || chr(10) || 'trailer' || chr(10)
-    || '<< /Size 2 /Root 1 0 R >>' || chr(10) || 'startxref' || chr(10) || length(v_head)
-    || chr(10) || '%%EOF', 'UTF8');
+  for i in 1 .. cardinality(v_objects) loop
+    v_offsets := v_offsets || length(v_text);
+    v_text := v_text || i || ' 0 obj' || chr(10) || v_objects[i] || chr(10) || 'endobj' || chr(10);
+  end loop;
+  v_xref := length(v_text);
+  v_text := v_text || 'xref' || chr(10) || '0 7' || chr(10) || '0000000000 65535 f ' || chr(10);
+  for i in 1 .. cardinality(v_offsets) loop
+    v_text := v_text || lpad(v_offsets[i]::text, 10, '0') || ' 00000 n ' || chr(10);
+  end loop;
+  return convert_to(v_text || 'trailer' || chr(10) || '<< /Size 7 /Root 2 0 R /Info 3 0 R >>'
+    || chr(10) || 'startxref' || chr(10) || v_xref || chr(10) || '%%EOF'
+    || case when p_line_end then chr(10) else '' end, 'UTF8');
 end;
 $$;
 -- That PDF with a made-up signature appended as one incremental update, as
--- tests/fake-signature.ts makes one (without its visible widget): a signature dictionary whose
--- /ByteRange covers the whole final file and whose /Contents is hex, not zeros; a cross-reference
--- table; a trailer whose /Prev is the unsigned PDF's; startxref; %%EOF. Each variant breaks one
--- rule.
+-- tests/fake-signature.ts makes one: a signature dictionary whose /ByteRange covers the whole
+-- final file and whose /Contents starts as a CMS SignedData does; a signature field's widget in
+-- the signature box (p_rect); the page (written as a tool writes it, its values the same) and the
+-- catalogue again, pointing at it; a cross-reference table (the free list's head, then the
+-- objects), a trailer whose /Prev is the unsigned PDF's, startxref and %%EOF. The variants after
+-- the first few, which are valid too, break one rule each.
 create function pg_temp.fake_sign(p_unsigned bytea, p_variant text default 'valid',
-  p_name text default 'Sa698 signer')
+  p_name text default 'Sa698 signer', p_rect text default '375 56 555 116')
 returns bytea language plpgsql as $$
 declare
-  v_text text := convert_from(p_unsigned, 'UTF8');
   v_n int := octet_length(p_unsigned);
-  v_prev int := (regexp_match(v_text, 'startxref\s+([0-9]+)\s+%%EOF\s*$'))[1]::int;
+  v_prev int := (regexp_match(convert_from(p_unsigned, 'UTF8'), 'startxref\s+([0-9]+)\s+%%EOF\s*$'))[1]::int;
+  v_timestamp boolean := p_variant in ('not_a_signature', 'timestamp_with_sig_text');
+  v_overlay text := 'q 1 1 1 rg 440 455 120 20 re f Q';
+  v_sig text;
+  v_nums int[] := '{}';
+  v_bodies text[] := '{}';
   v_update text;
+  v_offsets int[] := '{}';
   v_xref int;
-  v_file text;
+  v_size int;
+  v_rows bytea := '';
+  v_file bytea;
   v_a int;
   v_b int;
+  v_range bytea;
+  v_fill text;
   v_dss text;
 begin
-  v_update := chr(10) || '2 0 obj' || chr(10)
-    || '<< /Type ' || case when p_variant = 'not_a_signature' then '/DocTimeStamp' else '/Sig' end
-    || ' /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name (' || p_name || ')'
+  v_sig := '<< ' || case when p_variant = 'no_type' then '' when v_timestamp then '/Type /DocTimeStamp '
+      else '/Type /Sig ' end
+    || '/Filter /Adobe.PPKLite /SubFilter '
+    || case when v_timestamp then '/ETSI.RFC3161' else '/adbe.pkcs7.detached' end
+    || ' /Name (' || p_name || ')'
+    || case when p_variant = 'timestamp_with_sig_text' then ' /Reason (/Type /Sig)' else '' end
     || ' /ByteRange ' || repeat('#', 40)
-    || ' /Contents <' || case when p_variant = 'empty_contents' then '' else repeat('0', 64) end || '>'
+    || ' /Contents <' || case when p_variant = 'empty_contents' then '' else repeat('0', 128) end || '>'
     || case when p_variant = 'contents_outside_gap' then ' /Note <' || repeat('ab', 16) || '>' else '' end
-    || ' >>' || chr(10) || 'endobj' || chr(10);
+    || ' >>';
+  if p_variant <> 'nested_signature' then
+    v_nums := v_nums || 7;
+    v_bodies := v_bodies || v_sig;
+  end if;
+  v_nums := v_nums || array[8, 9, 4, 2];
+  v_bodies := v_bodies || array[
+    '<< /Type /XObject /Subtype /Form /BBox [ 0 0 180 60 ] /Length 10 >>' || chr(10) || 'stream'
+      || chr(10) || '0 g 2 2 m' || chr(10) || 'endstream',
+    '<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /V '
+      || case when p_variant = 'nested_signature' then v_sig else '7 0 R' end
+      || ' /F 132 /Rect [ ' || case when p_variant = 'invisible' then '0 0 0 0' else p_rect end
+      || ' ] /P 4 0 R /AP << /N 8 0 R >> >>',
+    -- the page as iText writes it: no spaces, a number with a trailing zero
+    '<</Type/Page/Parent 1 0 R/Resources<</Font<</F1 '
+      || case when p_variant = 'resources_changed' then '10 0 R' else '5 0 R' end
+      || '>>>>/MediaBox[0 0 595.280 841.89]/Annots[9 0 R'
+      || case when p_variant = 'stamp_annotation' then ' 11 0 R' else '' end
+      || ']/Contents[6 0 R' || case when p_variant = 'page_content_overridden' then ' 10 0 R' else '' end
+      || ']>>',
+    '<< /Type /Catalog /Pages ' || case when p_variant = 'catalog_pages_changed' then '10 0 R' else '1 0 R' end
+      || case when p_variant = 'needs_rendering' then ' /NeedsRendering true' else '' end
+      || ' /AcroForm << /Fields [ 9 0 R ] /SigFlags 3 >> >>'];
+  if p_variant in ('page_content_overridden', 'rewrites_object') then
+    v_nums := v_nums || case when p_variant = 'rewrites_object' then 6 else 10 end;
+    v_bodies := v_bodies || ('<< /Length ' || length(v_overlay) || ' >>' || chr(10) || 'stream'
+      || chr(10) || v_overlay || chr(10) || 'endstream');
+  elsif p_variant = 'resources_changed' then
+    v_nums := v_nums || 10;
+    v_bodies := v_bodies || '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>'::text;
+  elsif p_variant = 'catalog_pages_changed' then
+    v_nums := v_nums || 10;
+    v_bodies := v_bodies || '<< /Type /Pages /Kids [ 4 0 R ] /Count 1 >>'::text;
+  elsif p_variant = 'stamp_annotation' then
+    v_nums := v_nums || array[10, 11];
+    v_bodies := v_bodies || array[
+      '<< /Type /XObject /Subtype /Form /BBox [ 0 0 120 20 ] /Length ' || length(v_overlay) || ' >>'
+        || chr(10) || 'stream' || chr(10) || v_overlay || chr(10) || 'endstream',
+      '<< /Type /Annot /Subtype /Stamp /F 4 /Rect [ 440 455 560 475 ] /AP << /N 10 0 R >> >>'];
+  elsif p_variant = 'object_stream' then
+    v_nums := v_nums || 10;
+    v_bodies := v_bodies || ('<< /Type /ObjStm /N 0 /First 0 /Length 0 >>' || chr(10) || 'stream'
+      || chr(10) || chr(10) || 'endstream');
+  end if;
+
+  v_update := case when p_variant = 'no_line_break' then '' else chr(10) end;
+  for i in 1 .. cardinality(v_nums) loop
+    v_offsets := v_offsets || (v_n + length(v_update));
+    v_update := v_update || v_nums[i] || ' 0 obj' || chr(10) || v_bodies[i] || chr(10) || 'endobj'
+      || chr(10);
+  end loop;
   v_xref := v_n + length(v_update);
-  v_update := v_update || 'xref' || chr(10) || '2 1' || chr(10)
-    || lpad((v_n + 1)::text, 10, '0') || ' 00000 n ' || chr(10)
-    || 'trailer' || chr(10) || '<< /Size 3 /Root 1 0 R /Prev '
-    || (v_prev + case when p_variant = 'wrong_prev' then 1 else 0 end) || ' >>' || chr(10)
-    || 'startxref' || chr(10) || v_xref || chr(10)
-    || case when p_variant = 'no_eof' then '' else '%%EOF' || chr(10) end;
-  v_file := v_text || v_update;
+  v_size := (select max(x) from unnest(v_nums) as x) + 1;
+  if p_variant in ('xref_stream', 'xref_stream_no_index') then
+    -- A cross-reference stream: a row an object (type 1, its offset in 4 bytes, generation in 2),
+    -- the stream itself last.
+    for i in 1 .. cardinality(v_nums) loop
+      v_rows := v_rows || decode('01' || lpad(to_hex(v_offsets[i]), 8, '0') || '0000', 'hex');
+    end loop;
+    v_rows := v_rows || decode('01' || lpad(to_hex(v_xref), 8, '0') || '0000', 'hex');
+    v_file := p_unsigned || convert_to(v_update || v_size || ' 0 obj' || chr(10)
+      || '<< /Type /XRef /Size ' || (v_size + 1) || ' /Root 2 0 R /Info 3 0 R /Prev ' || v_prev
+      || case when p_variant = 'xref_stream' then ' /Index [ '
+        || (select string_agg(x || ' 1', ' ') from unnest(v_nums || v_size) as x) || ' ]' else '' end
+      || ' /W [ 1 4 2 ] /Length ' || octet_length(v_rows) || ' >>' || chr(10) || 'stream' || chr(10),
+      'UTF8')
+      || v_rows || convert_to(chr(10) || 'endstream' || chr(10) || 'endobj' || chr(10) || 'startxref'
+      || chr(10) || v_xref || chr(10) || '%%EOF' || chr(10), 'UTF8');
+  else
+    v_update := v_update || 'xref' || chr(10) || '0 1' || chr(10) || '0000000000 65535 f ' || chr(10)
+      || case when p_variant = 'frees_object' then '6 1' || chr(10) || '0000000000 00001 f ' || chr(10)
+         else '' end
+      || (select string_agg(x.num || ' 1' || chr(10) || lpad(x.pos::text, 10, '0') || ' 00000 n '
+           || chr(10), '' order by x.num)
+          from unnest(v_nums, v_offsets) as x(num, pos))
+      || 'trailer' || chr(10) || '<< /Size ' || v_size || ' /Root 2 0 R /Info 3 0 R /Prev '
+      || (v_prev + case when p_variant = 'wrong_prev' then 1 else 0 end) || ' >>' || chr(10)
+      || 'startxref' || chr(10) || v_xref || chr(10)
+      || case p_variant when 'no_eof' then ''
+           when 'trailing_white_space' then '%%EOF' || chr(13) || chr(10) || ' ' || chr(10)
+           else '%%EOF' || chr(10) end;
+    v_file := p_unsigned || convert_to(v_update, 'UTF8');
+  end if;
+
   -- The gap, as offsets from 0: the hex string's < and just past its >.
   v_a := case when p_variant = 'contents_outside_gap'
-    then strpos(v_file, '/Note <') - 1 + length('/Note ')
-    else strpos(v_file, '/Contents <') - 1 + length('/Contents ') end;
+    then position(convert_to('/Note <', 'UTF8') in v_file) - 1 + length('/Note ')
+    else position(convert_to('/Contents <', 'UTF8') in v_file) - 1 + length('/Contents ') end;
   v_b := case when p_variant = 'one_byte_gap' then v_a + 1
-    else v_a + strpos(substr(v_file, v_a + 1), '>') end;
-  v_file := replace(v_file, repeat('#', 40), rpad(
-    '[' || case when p_variant = 'range_not_from_start' then 1 else 0 end || ' ' || v_a || ' ' || v_b
-      || ' ' || (length(v_file) - v_b - case when p_variant = 'short_range' then 1 else 0 end) || ']',
-    40));
+    else v_a + position(convert_to('>', 'UTF8') in substring(v_file from v_a + 1)) end;
+  -- [0 a b c] in place of the placeholder; NUL, which is white space too, between them for one.
+  v_range := convert_to('[' || case when p_variant = 'range_not_from_start' then 1 else 0 end, 'UTF8')
+    || case when p_variant = 'nul_white_space' then '\x00'::bytea else convert_to(' ', 'UTF8') end
+    || convert_to(v_a || ' ' || v_b || ' '
+      || (octet_length(v_file) - v_b - case when p_variant = 'short_range' then 1 else 0 end) || ']', 'UTF8');
+  v_file := overlay(v_file placing v_range || convert_to(repeat(' ', 40 - octet_length(v_range)), 'UTF8')
+    from position(convert_to(repeat('#', 40), 'UTF8') in v_file) for 40);
   if p_variant not in ('empty_contents', 'zero_contents', 'one_byte_gap') then
-    v_file := overlay(v_file placing left('3082' || md5(v_file) || md5(p_name), v_b - v_a - 2)
+    v_fill := case when p_variant = 'not_cms' then 'ab'
+      else '3082' || lpad(to_hex((v_b - v_a - 2) / 2 - 4), 4, '0') || '06092a864886f70d010702' end
+      || md5(v_file) || md5(p_name);
+    v_file := overlay(v_file placing convert_to(rpad(v_fill, v_b - v_a - 2, '0'), 'UTF8')
       from v_a + 2 for v_b - v_a - 2);
   end if;
   if p_variant = 'later_revision' then
     -- A document security store added after signing, as an LTV tool does: a revision of its own.
-    v_dss := '3 0 obj' || chr(10) || '<< /Type /DSS >>' || chr(10) || 'endobj' || chr(10);
-    v_file := v_file || v_dss || 'xref' || chr(10) || '3 1' || chr(10)
-      || lpad(length(v_file)::text, 10, '0') || ' 00000 n ' || chr(10)
-      || 'trailer' || chr(10) || '<< /Size 4 /Root 1 0 R /Prev ' || v_xref || ' >>' || chr(10)
-      || 'startxref' || chr(10) || (length(v_file) + length(v_dss)) || chr(10) || '%%EOF' || chr(10);
+    v_dss := (v_size) || ' 0 obj' || chr(10) || '<< /Type /DSS >>' || chr(10) || 'endobj' || chr(10);
+    v_file := v_file || convert_to(v_dss || 'xref' || chr(10) || v_size || ' 1' || chr(10)
+      || lpad(octet_length(v_file)::text, 10, '0') || ' 00000 n ' || chr(10)
+      || 'trailer' || chr(10) || '<< /Size ' || (v_size + 1) || ' /Root 2 0 R /Prev ' || v_xref || ' >>'
+      || chr(10) || 'startxref' || chr(10) || (octet_length(v_file) + length(v_dss)) || chr(10)
+      || '%%EOF' || chr(10), 'UTF8');
   end if;
-  return convert_to(v_file, 'UTF8');
+  return v_file;
 end;
 $$;
 
@@ -775,15 +895,25 @@ create temp table sa698_signed on commit drop as
 select v as variant, pg_temp.fake_sign(:'u1'::bytea, v) as bytes
 from unnest(array['valid', 'empty_contents', 'zero_contents', 'short_range',
   'range_not_from_start', 'later_revision', 'contents_outside_gap', 'not_a_signature',
-  'wrong_prev', 'no_eof', 'one_byte_gap']) as v;
+  'wrong_prev', 'no_eof', 'one_byte_gap', 'not_cms', 'timestamp_with_sig_text',
+  'page_content_overridden', 'stamp_annotation', 'resources_changed', 'rewrites_object',
+  'frees_object', 'catalog_pages_changed', 'needs_rendering', 'object_stream',
+  'xref_stream_no_index', 'no_line_break', 'nested_signature', 'no_type', 'trailing_white_space',
+  'nul_white_space', 'invisible', 'xref_stream']) as v;
 insert into sa698_signed values
   ('tampered', overlay(pg_temp.fake_sign(:'u1'::bytea) placing '\x58'::bytea from 20 for 1)),
   ('unsigned', :'u1'::bytea),
   ('not_pdf', convert_to('Not a PDF at all', 'UTF8')),
   ('too_large', pg_temp.fake_sign(:'u1'::bytea) || decode(repeat('20', 1572864), 'hex')),
-  ('note', pg_temp.fake_sign(:'ucn'::bytea)),
+  -- the credit note's, its update straight after the line feed the PDF ends with (iText's way)
+  ('note', pg_temp.fake_sign(:'ucn'::bytea, 'no_line_break')),
   ('remote', pg_temp.fake_sign(:'ur'::bytea)),
-  ('resigned', pg_temp.fake_sign(:'u1'::bytea, 'valid', 'Sa698 another signer'));
+  ('resigned', pg_temp.fake_sign(:'u1'::bytea, 'valid', 'Sa698 another signer')),
+  -- the visible signature where a tool puts it by default, 7 points left of the box, and drawn
+  -- by hand up to 6 points around it
+  ('box_origin', pg_temp.fake_sign(:'u1'::bytea, 'valid', 'Sa698 signer', '0 0 180 60')),
+  ('box_left7', pg_temp.fake_sign(:'u1'::bytea, 'valid', 'Sa698 signer', '368 56 555 116')),
+  ('box_around6', pg_temp.fake_sign(:'u1'::bytea, 'valid', 'Sa698 signer', '369 50 561 122'));
 grant select on sa698_signed to authenticated, service_role;
 create function pg_temp.sign(p_kind text, p_id uuid, p_variant text) returns jsonb
 language sql as $$
@@ -843,6 +973,37 @@ select is(
 );
 select is(
   array[
+    pg_temp.attempt('invoice', :'inv_s1', 'not_cms'),
+    pg_temp.attempt('invoice', :'inv_s1', 'timestamp_with_sig_text'),
+    pg_temp.attempt('invoice', :'inv_s1', 'page_content_overridden'),
+    pg_temp.attempt('invoice', :'inv_s1', 'stamp_annotation'),
+    pg_temp.attempt('invoice', :'inv_s1', 'resources_changed'),
+    pg_temp.attempt('invoice', :'inv_s1', 'rewrites_object'),
+    pg_temp.attempt('invoice', :'inv_s1', 'frees_object'),
+    pg_temp.attempt('invoice', :'inv_s1', 'catalog_pages_changed'),
+    pg_temp.attempt('invoice', :'inv_s1', 'needs_rendering'),
+    pg_temp.attempt('invoice', :'inv_s1', 'object_stream'),
+    pg_temp.attempt('invoice', :'inv_s1', 'xref_stream_no_index'),
+    pg_temp.attempt('invoice', :'inv_s1', 'box_origin'),
+    pg_temp.attempt('invoice', :'inv_s1', 'box_left7')
+  ],
+  array[
+    'SIGNED_PDF_INVALID contents', 'SIGNED_PDF_INVALID no_signature',
+    'SIGNED_PDF_INVALID changes_document', 'SIGNED_PDF_INVALID changes_document',
+    'SIGNED_PDF_INVALID changes_document', 'SIGNED_PDF_INVALID changes_document',
+    'SIGNED_PDF_INVALID changes_document', 'SIGNED_PDF_INVALID changes_document',
+    'SIGNED_PDF_INVALID changes_document', 'SIGNED_PDF_INVALID changes_document',
+    'SIGNED_PDF_INVALID changes_document', 'SIGNED_PDF_INVALID signature_box',
+    'SIGNED_PDF_INVALID signature_box'
+  ],
+  'refused: /Contents that isn''t a CMS signature, a timestamp with "/Type /Sig" only in a string, '
+    || 'and an update that changes the document: another content stream on the page, a stamp over '
+    || 'the total, a font pointed elsewhere, the page''s content rewritten or freed, a new page '
+    || 'tree, an XFA form drawn instead, an object stream, a cross-reference stream listing every '
+    || 'object; and a visible signature outside the box'
+);
+select is(
+  array[
     pg_temp.attempt('invoice', :'inv_s2', 'valid'),
     pg_temp.attempt('invoice', :'inv_none', 'valid'),
     pg_temp.attempt('invoice', :'inv_remote', 'remote'),
@@ -881,6 +1042,32 @@ select is(
   ],
   array['not_appended', 'not_pdf', null],
   'the check itself takes no empty or missing unsigned PDF'
+);
+select is(
+  array(
+    select v || ':' || coalesce(private.signed_pdf_problem(s.bytes, :'u1'::bytea), 'ok')
+    from sa698_signed s, unnest(array['valid', 'no_line_break', 'nested_signature', 'no_type',
+      'trailing_white_space', 'nul_white_space', 'invisible', 'xref_stream', 'box_around6']) as v
+    where s.variant = v
+    order by v
+  ),
+  array['box_around6:ok', 'invisible:ok', 'nested_signature:ok', 'no_line_break:ok', 'no_type:ok',
+    'nul_white_space:ok', 'trailing_white_space:ok', 'valid:ok', 'xref_stream:ok'],
+  'taken as signing tools write them: an update straight after the line feed, the signature '
+    || 'written inside its field, no /Type, white space after %%EOF, NUL as white space, an '
+    || 'invisible signature, a cross-reference stream, the page written their own way (always), a '
+    || 'box drawn up to 6 points around the printed one'
+);
+-- pdf-lib's own file ends at %%EOF: an update glued to it would sit in that comment.
+select is(
+  array[
+    private.signed_pdf_problem(pg_temp.fake_sign(pg_temp.unsigned_pdf('Sa698 bare', false), 'no_line_break'),
+      pg_temp.unsigned_pdf('Sa698 bare', false)),
+    coalesce(private.signed_pdf_problem(pg_temp.fake_sign(pg_temp.unsigned_pdf('Sa698 bare', false)),
+      pg_temp.unsigned_pdf('Sa698 bare', false)), 'ok')
+  ],
+  array['not_incremental', 'ok'],
+  'after a PDF that ends at %%EOF, the update must start on a line of its own'
 );
 
 -- ─── 8d. Storing it ─────────────────────────────────────────────────────────
@@ -1023,6 +1210,34 @@ select is(
 );
 select tests.clear_auth();
 
+-- ─── 8g. A team member who also owns a restaurant ───────────────────────────
+-- Finance asks for the unsigned copies of a batch; one who also owns the restaurant gets them as
+-- any team member who sees money does (its owner's own download keeps to the copy it receives).
+select tests.create_platform_admin('sa698-finance-owner@example.test') as finance_owner \gset
+update public.platform_admins set role = 'finance' where user_id = :'finance_owner';
+insert into public.restaurant_members (restaurant_id, user_id, role, display_name, username)
+values (:'rest', :'finance_owner', 'owner', 'Sa698 Finance owner', 'sa698finowner');
+select pg_temp.unsigned_pdf('Sa698 sign two') as u2 \gset
+select tests.as_service_role();
+select pg_temp.store('invoice', :'inv_s2', :'u2');
+select tests.authenticate_as_platform_admin(:'finance_owner');
+select is(public.member_role(:'rest'::uuid), 'owner'::public.member_role, 'a Finance member who owns it');
+select is(
+  array[
+    pg_temp.got('invoice', :'inv_s2', 'unsigned'),
+    pg_temp.got(null, :'inv_s2'),
+    pg_temp.got(null, :'inv_s1'),
+    (select (d ->> 'unsigned') from jsonb_array_elements(
+       public.platform_tax_documents_to_sign(50) -> 'documents') as d where d ->> 'id' = :'inv_s2')
+  ],
+  array['unsigned:false', 'unsigned:false', 'signed:true', 'true'],
+  'gets the unsigned copy to sign, asked for or by default while it waits, and the signed one once '
+    || 'there is one'
+);
+select tests.authenticate_as(:'owner');
+select is(pg_temp.got(null, :'inv_s2'), 'none:-', 'an owner who isn''t on the team still gets nothing');
+select tests.clear_auth();
+
 select is(
   array[
     has_function_privilege('authenticated', 'public.platform_tax_documents_to_sign(integer)', 'execute'),
@@ -1035,6 +1250,16 @@ select is(
   array[true, true, true, true, false, false],
   'signed-in team members list, look up and store signed files (the functions check who); the '
     || 'server stores a service''s; the checks themselves are the database''s'
+);
+select is(
+  (select array_agg(p.proname::text order by p.proname)
+   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'private' and p.proname like 'pdf\_%'
+     and not has_function_privilege('authenticated', p.oid, 'execute')
+     and not has_function_privilege('anon', p.oid, 'execute')),
+  array['pdf_object', 'pdf_ref', 'pdf_scan_text', 'pdf_table_object', 'pdf_tokens', 'pdf_value',
+    'pdf_xref_table'],
+  'and so are its readers of PDF objects'
 );
 
 -- ─── 9. Health's signing keys ───────────────────────────────────────────────

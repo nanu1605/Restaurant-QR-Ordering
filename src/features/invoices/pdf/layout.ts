@@ -164,11 +164,13 @@ export const UNSIGNED_WORDING = {
 } as const;
 
 /**
- * Rule 46's endorsement for a supply to an SEZ unit or developer, with integrated tax paid (the
- * plan's issue 20; the CA confirms the wording).
+ * The endorsement the proviso to rule 46 of the CGST Rules, 2017 asks of an invoice for a supply
+ * to an SEZ unit or developer, in its own words, the "on payment of integrated tax" branch (MenuMesh
+ * charges IGST; the plan's issue 20; the CA confirms it). Invoices only: the proviso is about
+ * invoices, and a credit note names the invoice it reduces.
  */
 export const SEZ_ENDORSEMENT =
-  'SUPPLY MEANT FOR SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX';
+  'SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX';
 
 type Row = readonly [label: string, value: string];
 
@@ -277,7 +279,7 @@ export function documentText(doc: TaxDocumentSnapshot): DocumentText {
       `State: ${recipient.stateName} (${recipient.stateCode})`,
       `GSTIN: ${recipient.gstin ?? 'Unregistered'}`,
     ],
-    endorsement: recipient.isSez ? SEZ_ENDORSEMENT : null,
+    endorsement: invoice && recipient.isSez ? SEZ_ENDORSEMENT : null,
     sideHeading: invoice ? 'Payment details' : 'Credit details',
     sideRows,
     tableHeads:

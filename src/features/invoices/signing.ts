@@ -28,7 +28,14 @@ export const SIGNING_BATCH_MAX = 50;
 /** Health flags the signing as late once the oldest document waiting is older than this. */
 export const SIGNING_OVERDUE_DAYS = 2;
 
-/** Why a signed file is refused (the DETAIL of SIGNED_PDF_INVALID). */
+/**
+ * How far past the layout's signature box (src/features/invoices/pdf/layout.ts SIGNATURE_BOX) a
+ * visible signature may reach, in points (a sixth of an inch): room for a box drawn by hand around
+ * the printed one.
+ */
+export const SIGNATURE_BOX_MARGIN = 6;
+
+/** Why a signed file is refused (the DETAIL of SIGNED_PDF_INVALID), in the order checked. */
 export const SIGNED_PDF_PROBLEMS = [
   'too_large',
   'not_pdf',
@@ -38,6 +45,8 @@ export const SIGNED_PDF_PROBLEMS = [
   'not_to_end',
   'contents',
   'not_incremental',
+  'changes_document',
+  'signature_box',
 ] as const;
 export type SignedPdfProblem = (typeof SIGNED_PDF_PROBLEMS)[number];
 

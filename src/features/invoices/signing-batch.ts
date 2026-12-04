@@ -204,7 +204,8 @@ export async function buildSigningBatch(
   if (rows.length > 0) entries.push(await zipEntry('manifest.csv', manifestCsv(rows)));
   const stamp = csvDateTime(at.toISOString(), DEFAULT_TIMEZONE).replace(' ', '-').replace(':', '');
   return {
-    zip: zipArchive(entries, at),
+    // Dated by India's clock, as the PC that unzips it shows them (and as the file's name says).
+    zip: zipArchive(entries, at, DEFAULT_TIMEZONE),
     filename: `menumesh-to-sign-${stamp}.zip`,
     documents: rows.length,
     drawn,

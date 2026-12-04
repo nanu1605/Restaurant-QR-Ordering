@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET as ownerGet } from '@/app/admin/(panel)/subscription/documents/[id]/route';
-import { GET as teamGet } from '@/app/super/(panel)/money/documents/[id]/route';
+import { GET as teamGet, HEAD as teamHead } from '@/app/super/(panel)/money/documents/[id]/route';
 import { renderTaxDocumentPdf } from '@/features/invoices/pdf/render';
 
 import { intraInvoice } from './tax-document-fixtures';
@@ -170,6 +170,15 @@ describe("the owner's download", () => {
     expect(db.rpc).toHaveBeenCalledTimes(2);
   });
 
+  it('gives only the copy the restaurant receives, even to an owner the database gives more', async () => {
+    // An owner who is also a Finance member gets the unsigned copy being signed from the
+    // database (it asks about money.view first): not here.
+    answers(stored('unsigned', false));
+    const response = await ownerGet(new Request('https://menumesh.test/x'), ctx(ID));
+    expect(response.status).toBe(404);
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a PDF that didn’t arrive whole', async () => {
     answers({ ...stored('signed', true), sha256: '0'.repeat(64) });
     await expect(ownerGet(new Request('https://menumesh.test/x'), ctx(ID))).rejects.toThrow(
@@ -259,6 +268,14 @@ describe("the team's download (money.view)", () => {
     answers(null, null);
     const response = await teamGet(new Request('https://menumesh.test/x'), ctx(ID));
     expect(response.status).toBe(404);
+    expect(db.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it('answers HEAD without reading, drawing or storing anything', () => {
+    const response = teamHead();
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET');
+    expect(db.rpc).not.toHaveBeenCalled();
     expect(db.adminRpc).not.toHaveBeenCalled();
   });
 });

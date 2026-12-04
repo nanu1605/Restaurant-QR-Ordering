@@ -21,7 +21,9 @@ export async function GET(
   if (!z.uuid().safeParse(id).success) return notFound();
 
   const pdf = await getTaxDocumentPdf(await createClient(), id, null);
-  if (!pdf) return notFound();
+  // Only the copy the restaurant receives (an owner who is also on the team could be given the
+  // unsigned one being signed).
+  if (!pdf?.deliverable) return notFound();
   return pdfResponse(pdf.bytes, taxDocumentFilename(pdf.number));
 }
 

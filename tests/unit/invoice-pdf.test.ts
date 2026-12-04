@@ -141,7 +141,11 @@ describe('a tax invoice', () => {
     expect(pdf.text).not.toContain('Trade name: Sample');
   });
 
-  it('endorses a supply to an SEZ unit, which pays IGST', async () => {
+  it('endorses a supply to an SEZ unit, which pays IGST, in rule 46’s words', async () => {
+    // The proviso to rule 46's "on payment of integrated tax" endorsement, word for word.
+    expect(SEZ_ENDORSEMENT).toBe(
+      'SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX',
+    );
     const pdf = await read(
       interInvoice({
         recipient: SEZ_RECIPIENT,
@@ -285,6 +289,20 @@ describe('a credit note', () => {
     expectAll(pdf.text, ['IGST @ 18% ₹45.76', 'CGST @ 9% –', UNSIGNED_WORDING.credit_note]);
     expect(pdf.text).not.toContain('rule 46');
   });
+
+  it('carries no SEZ endorsement: the proviso is the invoice’s, which the note names', async () => {
+    const pdf = await read(
+      refundCreditNote({
+        recipient: SEZ_RECIPIENT,
+        supplyType: 'inter',
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 4576,
+      }),
+    );
+    expectAll(pdf.text, [`GSTIN: ${SEZ_GSTIN}`, 'IGST @ 18% ₹45.76']);
+    expect(pdf.text).not.toContain('SEZ UNIT');
+  });
 });
 
 describe('the file', () => {
@@ -318,6 +336,8 @@ describe('the file', () => {
     const text = bytes.toString('latin1');
     expect(text).not.toContain('/ObjStm');
     expect(text).not.toContain('/XRef');
+    // %%EOF and a line feed: a signing tool's update can start right after it (render.ts).
+    expect(text.endsWith('\n%%EOF\n')).toBe(true);
     const startxref = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(text)?.[1]);
     expect(text.slice(startxref, startxref + 4)).toBe('xref');
     const table = text.slice(startxref).split(/\r?\n/);

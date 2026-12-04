@@ -14,6 +14,7 @@ import {
 } from '@/features/invoices/signed-pdf';
 import {
   numberFromFileName,
+  SIGNATURE_BOX_MARGIN,
   SIGNED_PDF_MAX_BYTES,
   SIGNED_PDF_PROBLEMS,
   SIGNING_BATCH_MAX,
@@ -107,18 +108,109 @@ describe('a signed PDF', () => {
     expect(read.annotations).toHaveLength(1);
   });
 
+  it.each<FakeSignatureVariant>([
+    'no_line_break',
+    'crlf',
+    'nested_signature',
+    'no_type',
+    'trailing_white_space',
+    'nul_white_space',
+    'invisible',
+  ])('passes as signing tools also write it: %s', async (variant) => {
+    const file = await fakeSign(unsigned, variant);
+    expect(signedPdfProblem(file, info)).toBeNull();
+    const read = await readPdf(file);
+    expect(read.warnings).toEqual([]);
+    expect(read.text).toContain('MM/2026-27/00001');
+  });
+
+  it('takes the update of an iText-based tool, written straight after the line feed the PDF ends with', async () => {
+    // pdf-lib saves "%%EOF" with no line end; the renderer adds one (render.ts endWithLineFeed).
+    const saved = unsigned.subarray(0, unsigned.length - 1);
+    expect(Buffer.from(saved).toString('latin1').endsWith('%%EOF')).toBe(true);
+    expect(unsigned[unsigned.length - 1]).toBe(0x0a);
+    const glued = await fakeSign(unsigned, 'no_line_break');
+    expect(
+      Buffer.from(glued.subarray(unsigned.length - 6, unsigned.length + 12)).toString(),
+    ).toMatch(/^%%EOF\n\d+ 0 obj/);
+    expect(signedPdfProblem(glued, info)).toBeNull();
+    const read = await readPdf(glued);
+    expect(read.warnings).toEqual([]);
+    expect(read.annotations).toHaveLength(1);
+    // Without that line feed, the same update would sit in %%EOF's comment: still refused.
+    const savedInfo = { size: saved.length, sha256: sha256Hex(saved) };
+    expect(signedPdfProblem(await fakeSign(saved, 'no_line_break'), savedInfo)).toBe(
+      'not_incremental',
+    );
+    expect(signedPdfProblem(await fakeSign(saved), savedInfo)).toBeNull();
+  });
+
   it.each<[FakeSignatureVariant, string]>([
     ['not_a_signature', 'no_signature'],
+    ['timestamp_with_sig_text', 'no_signature'],
     ['range_not_from_start', 'byte_range'],
     ['short_range', 'not_to_end'],
     ['later_revision', 'not_to_end'],
     ['empty_contents', 'contents'],
     ['zero_contents', 'contents'],
+    ['not_cms', 'contents'],
     ['contents_outside_gap', 'contents'],
     ['wrong_prev', 'not_incremental'],
     ['no_eof', 'not_incremental'],
   ])('is refused when %s: %s', async (variant, problem) => {
     expect(signedPdfProblem(await fakeSign(unsigned, variant), info)).toBe(problem);
+  });
+
+  it.each<FakeSignatureVariant>([
+    'page_content_overridden',
+    'stamp_annotation',
+    'resources_changed',
+    'rewrites_object',
+    'frees_object',
+    'catalog_pages_changed',
+    'needs_rendering',
+    'object_stream',
+    'xref_stream_no_index',
+  ])('is refused when the update changes the document itself: %s', async (variant) => {
+    const file = await fakeSign(unsigned, variant);
+    expect(signedPdfProblem(file, info)).toBe('changes_document');
+  });
+
+  it('shows what such a file would show: the total painted over, yet the shape of a signed file', async () => {
+    const read = await readPdf(await fakeSign(unsigned, 'stamp_annotation'));
+    expect(read.annotations.map((annotation) => annotation.subtype).sort()).toEqual([
+      'Stamp',
+      'Widget',
+    ]);
+    // Only the document check refuses it: its update is otherwise a well-formed signature.
+    const overridden = await readPdf(await fakeSign(unsigned, 'page_content_overridden'));
+    expect(overridden.warnings).toEqual([]);
+  });
+
+  it('is refused when the visible signature is outside the box, and passes inside it or just around it', async () => {
+    const at = (box: { llx: number; lly: number; urx: number; ury: number }) =>
+      fakeSign(unsigned, 'valid', box);
+    // Where a tool puts it by default: over the footer.
+    expect(signedPdfProblem(await at({ llx: 0, lly: 0, urx: 180, ury: 60 }), info)).toBe(
+      'signature_box',
+    );
+    // Seven points left of the box: outside it.
+    expect(signedPdfProblem(await at({ ...SIGNATURE_BOX, llx: SIGNATURE_BOX.llx - 7 }), info)).toBe(
+      'signature_box',
+    );
+    // A box drawn by hand up to six points around the printed one, or a smaller one inside it.
+    expect(
+      signedPdfProblem(
+        await at({
+          llx: SIGNATURE_BOX.llx - 6,
+          lly: SIGNATURE_BOX.lly - 6,
+          urx: SIGNATURE_BOX.urx + 6,
+          ury: SIGNATURE_BOX.ury + 6,
+        }),
+        info,
+      ),
+    ).toBeNull();
+    expect(signedPdfProblem(await at({ llx: 400, lly: 60, urx: 500, ury: 100 }), info)).toBeNull();
   });
 
   it('is refused when one byte of the document changed, or it is another document’s', async () => {
@@ -211,6 +303,13 @@ describe('the codes', () => {
   it('hold the limits the database and the server action keep', () => {
     expect(latestDefinition('private.signed_pdf_problem')).toContain(
       `if v_size > ${SIGNED_PDF_MAX_BYTES} then`,
+    );
+    // The signature box, and how far a signature may reach past it, as the layout has them.
+    expect(latestDefinition('private.signed_pdf_problem')).toContain(
+      `c_box constant numeric[] := array[${SIGNATURE_BOX.llx}, ${SIGNATURE_BOX.lly}, ${SIGNATURE_BOX.urx}, ${SIGNATURE_BOX.ury}];`,
+    );
+    expect(latestDefinition('private.signed_pdf_problem')).toContain(
+      `c_margin constant numeric := ${SIGNATURE_BOX_MARGIN};`,
     );
     // next.config.ts lets a server action take 2 MiB, the form's own bytes included.
     expect(readFileSync('next.config.ts', 'utf8')).toContain("bodySizeLimit: '2mb'");

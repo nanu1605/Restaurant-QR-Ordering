@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GET as batchGet } from '@/app/super/(panel)/money/signing/batch/route';
+import { GET as batchGet, HEAD as batchHead } from '@/app/super/(panel)/money/signing/batch/route';
 import { uploadSignedTaxDocument } from '@/features/invoices/actions';
 import { renderTaxDocumentPdf } from '@/features/invoices/pdf/render';
 import {
@@ -11,10 +11,11 @@ import {
   signRemotely,
   type RemoteSigner,
 } from '@/features/invoices/remote-signer';
-import { manifestCsv } from '@/features/invoices/signing-batch';
+import { buildSigningBatch, manifestCsv } from '@/features/invoices/signing-batch';
 import { SIGNING_BATCH_MAX } from '@/features/invoices/signing';
 import { REMOTE_SIGNER_CONFIGURED } from '@/features/invoices/supplier';
 import { dbErrorMessage } from '@/lib/db-errors';
+import { createClient } from '@/lib/supabase/server';
 
 import { fakeSign, tamperPrefix } from '../fake-signature';
 import { readZip, readZipFiles } from '../read-zip';
@@ -353,6 +354,34 @@ describe('the batch to sign (money.record)', () => {
     await expect(batchGet()).rejects.toThrow('NEXT_REDIRECT');
     expect(db.rpc).not.toHaveBeenCalled();
   });
+
+  it('dates the ZIP and its files by India’s clock, as the PC unzipping it shows them', async () => {
+    answer({
+      platform_tax_documents_to_sign: () => ({
+        waiting: 1,
+        oldest_issued_at: '2026-12-04T05:31:12+00:00',
+        documents: [waiting(ONE, 'MM/2026-27/00001', unsignedOne)],
+      }),
+      tax_document_pdf: () => storedPdf(ONE, 'MM/2026-27/00001', unsignedOne),
+    });
+    // 20:31 UTC on 5 December is 02:01 on 6 December in India.
+    const batch = await buildSigningBatch(
+      (await createClient()) as never,
+      new Date('2026-12-05T20:31:58Z'),
+    );
+    expect(batch?.filename).toBe('menumesh-to-sign-2026-12-06-0201.zip');
+    const [time, date] = [batch!.zip.readUInt16LE(10), batch!.zip.readUInt16LE(12)];
+    expect([(date >> 9) + 1980, (date >> 5) & 15, date & 31]).toEqual([2026, 12, 6]);
+    expect([time >> 11, (time >> 5) & 63, (time & 31) * 2]).toEqual([2, 1, 58]);
+  });
+
+  it('answers HEAD without listing, drawing or storing anything', () => {
+    const response = batchHead();
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET');
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(db.adminRpc).not.toHaveBeenCalled();
+  });
 });
 
 describe('uploading a signed PDF (money.record)', () => {
@@ -466,6 +495,12 @@ describe('uploading a signed PDF (money.record)', () => {
       [await fakeSign(unsignedOne, 'contents_outside_gap'), 'contents'],
       [await fakeSign(unsignedOne, 'not_a_signature'), 'no_signature'],
       [await fakeSign(unsignedOne, 'wrong_prev'), 'not_incremental'],
+      [await fakeSign(unsignedOne, 'stamp_annotation'), 'changes_document'],
+      [await fakeSign(unsignedOne, 'page_content_overridden'), 'changes_document'],
+      [
+        await fakeSign(unsignedOne, 'valid', { llx: 0, lly: 0, urx: 180, ury: 60 }),
+        'signature_box',
+      ],
       [new TextEncoder().encode('Not a PDF'), 'not_pdf'],
     ];
     for (const [bytes, problem] of cases) {
@@ -505,14 +540,58 @@ describe('uploading a signed PDF (money.record)', () => {
     expect(db.rpc).not.toHaveBeenCalledWith('store_signed_tax_document', expect.anything());
   });
 
+  it('takes a file whose name a tool left with no number, when it is the one document waiting it holds', async () => {
+    answer({
+      platform_tax_documents_to_sign: () => ({
+        waiting: 2,
+        oldest_issued_at: '2026-12-04T05:31:12+00:00',
+        documents: [
+          waiting(ONE, 'MM/2026-27/00001', unsignedOne),
+          waiting(TWO, 'MM/2026-27/00002', unsignedTwo),
+        ],
+      }),
+      platform_tax_document_signing: () => one(),
+      store_signed_tax_document: () => ({
+        kind: 'invoice',
+        id: ONE,
+        number: 'MM/2026-27/00001',
+        stored: true,
+        sha256: sha256(signedOne),
+        email_queued: true,
+      }),
+    });
+    await expect(uploadSignedTaxDocument(form(signedOne, 'Signed document.pdf'))).resolves.toEqual({
+      ok: true,
+      data: {
+        kind: 'invoice',
+        id: ONE,
+        number: 'MM/2026-27/00001',
+        alreadySigned: false,
+        emailQueued: true,
+      },
+    });
+    expect(db.rpc).toHaveBeenCalledWith('platform_tax_documents_to_sign', { p_limit: 500 });
+    expect(db.rpc).toHaveBeenCalledWith('platform_tax_document_signing', {
+      p_number: 'MM/2026-27/00001',
+    });
+  });
+
   it('refuses a name that names no document, and a document that isn’t signed on the PC or drawn yet', async () => {
-    answer({});
+    // No number in the name, and no document waiting whose PDF the file holds.
+    answer({
+      platform_tax_documents_to_sign: () => ({
+        waiting: 1,
+        oldest_issued_at: '2026-12-04T05:31:12+00:00',
+        documents: [waiting(TWO, 'MM/2026-27/00002', unsignedTwo)],
+      }),
+    });
     await expect(uploadSignedTaxDocument(form(signedOne, 'signed.pdf'))).resolves.toMatchObject({
       ok: false,
       error: message('SIGNED_PDF_NAME'),
       code: 'SIGNED_PDF_NAME',
     });
-    expect(db.rpc).not.toHaveBeenCalled();
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(db.rpc).not.toHaveBeenCalledWith('platform_tax_document_signing', expect.anything());
 
     const refusals: [Record<string, unknown> | null, string, string][] = [
       [null, 'SIGNED_PDF_NAME', 'MM/2026-27/00001'],

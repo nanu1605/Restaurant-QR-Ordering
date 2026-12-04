@@ -28,7 +28,8 @@ import type { TaxDocumentSnapshot } from './snapshot';
  * on nothing else: no clock (the dates are the document's issue time), no random names, the
  * pinned pdf-lib and fontkit (package.json), so the same copy always gives the same file, which
  * the database can compare with the one it stored. Saved with a classic cross-reference table
- * (useObjectStreams false), which the PC signing tools append a signature to cleanly.
+ * (useObjectStreams false), which the PC signing tools append a signature to cleanly, and ended
+ * with a line feed after %%EOF (endWithLineFeed).
  */
 
 // The fontkit bundle is CommonJS: a bundler's default import or Node's, depending on who loads it.
@@ -251,5 +252,21 @@ export async function renderTaxDocumentPdf(doc: TaxDocumentSnapshot): Promise<Ui
       });
     }
   }
-  return pdf.save({ useObjectStreams: false });
+  return endWithLineFeed(await pdf.save({ useObjectStreams: false }));
+}
+
+/**
+ * pdf-lib ends a file with "%%EOF" and no line end. A signing tool in append mode copies the file
+ * and writes its update straight after it, and the iText 5 family (JSignPdf, OpenPDF, iTextSharp,
+ * and so most DSC signing tools on Windows) starts that update with "N 0 obj" on the same line,
+ * where %%EOF, a comment, would swallow it. So the file ends with a line feed: no offset moves,
+ * and the same copy still gives the same bytes.
+ */
+export function endWithLineFeed(saved: Uint8Array): Uint8Array {
+  const last = saved[saved.length - 1];
+  if (last === 0x0a || last === 0x0d) return saved;
+  const bytes = new Uint8Array(saved.length + 1);
+  bytes.set(saved);
+  bytes[saved.length] = 0x0a;
+  return bytes;
 }

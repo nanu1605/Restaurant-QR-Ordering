@@ -21,9 +21,11 @@ import { numberFromFileName, SIGNED_PDF_MAX_BYTES } from './signing';
 /**
  * A PDF signed on the PC, uploaded by the team (docs/DECISIONS.md SA-108): one file a call. Its
  * name names its document (the batch's MM-2026-27-00001.pdf, also with what a signing tool adds);
- * the document must be signed on the PC, its unsigned PDF drawn, and the file that PDF with a
- * signature appended (signed-pdf.ts). Each refusal carries a code worded in src/lib/db-errors.ts,
- * the same codes the database raises when it checks the file again as it stores it.
+ * a name a tool left with no number at all is matched instead to the one document waiting whose
+ * unsigned PDF the file starts with. The document must be signed on the PC, its unsigned PDF
+ * drawn, and the file that PDF with a signature appended (signed-pdf.ts). Each refusal carries a
+ * code worded in src/lib/db-errors.ts, the same codes the database raises when it checks the file
+ * again as it stores it.
  */
 
 type Client = SupabaseClient<Database>;
@@ -83,20 +85,20 @@ function refused(code: string, detail = '') {
 }
 
 /**
- * The waiting document whose unsigned PDF this file starts with, other than the one its name
- * names, for a file named after one document but holding another's (two files swapped).
+ * The one waiting document whose unsigned PDF this file starts with, other than `named` (the one
+ * its name names, if any): for a file named after one document but holding another's (two files
+ * swapped), or named with no number at all. Null when none is, or more than one.
  */
 async function documentHeld(
   supabase: Client,
   bytes: Uint8Array,
-  named: string,
+  named: string | null,
 ): Promise<string | null> {
   const { documents } = await listDocumentsToSign(supabase, 500);
-  return (
-    documents.find(
-      (doc) => doc.number !== named && doc.unsigned !== null && appendsTo(bytes, doc.unsigned),
-    )?.number ?? null
+  const held = documents.filter(
+    (doc) => doc.number !== named && doc.unsigned !== null && appendsTo(bytes, doc.unsigned),
   );
+  return held.length === 1 ? held[0]!.number : null;
 }
 
 /**
@@ -109,9 +111,10 @@ export async function uploadSignedPdf(
   bytes: Uint8Array,
 ): Promise<ActionResult<SignedUpload>> {
   if (bytes.length > SIGNED_PDF_MAX_BYTES) return refused('SIGNED_PDF_INVALID', 'too_large');
-  const number = numberFromFileName(fileName);
-  if (!number) return refused('SIGNED_PDF_NAME');
   if (!startsAsPdf(bytes)) return refused('SIGNED_PDF_INVALID', 'not_pdf');
+  // The number in its name; for a name with none, the one document waiting the file holds.
+  const number = numberFromFileName(fileName) ?? (await documentHeld(supabase, bytes, null));
+  if (!number) return refused('SIGNED_PDF_NAME');
 
   const lookup = await supabase.rpc('platform_tax_document_signing', { p_number: number });
   if (lookup.error) return fromDbError(lookup.error, 'platform_tax_document_signing');

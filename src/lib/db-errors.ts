@@ -38,9 +38,14 @@ export const SIGNED_PDF_MESSAGES: Record<string, string> = {
     'The signature in this file isn’t laid out as a PDF signature should be. Sign the batch’s file again.',
   not_to_end:
     'Something was added after the signature (such as LTV data saved as a later revision), or the file is cut short. Sign the batch’s file again, adding nothing after signing.',
-  contents: 'The signature in this file is empty or out of place. Sign the batch’s file again.',
+  contents:
+    'The signature in this file is empty, a placeholder or out of place. Sign the batch’s file again.',
   not_incremental:
     'The signature wasn’t appended to the batch’s file as one update. Sign it again in append mode, in one step.',
+  changes_document:
+    'This file changes the document itself, not only adding a signature: its page, what the page shows, or a stamp, comment or other mark added to it. Sign the batch’s file again with the signing tool alone, adding nothing else.',
+  signature_box:
+    'The visible signature isn’t in the signature box (bottom right, above “Authorised signatory”). Sign the batch’s file again with the signature placed in that box.',
 };
 
 function signedPdfMessage(problem: string): string {
@@ -180,7 +185,7 @@ const MESSAGES: Record<string, Message> = {
   SIGNED_PDF_NAME: (number) =>
     number
       ? `No invoice or credit note is numbered ${number}. Keep each file’s name as the batch gave it.`
-      : 'Keep the file’s name as the batch gave it: it holds the document’s number, such as MM-2026-27-00001.pdf.',
+      : 'This file’s name holds no document number, and it isn’t the signed PDF of a document waiting to be signed. Upload the files from the batch, named as the batch gave them (such as MM-2026-27-00001.pdf).',
   SIGNED_PDF_INVALID: signedPdfMessage,
   SIGNED_PDF_OTHER_DOCUMENT: (number) =>
     `This file is ${number || 'another document'}’s, not the one its name says. Keep each file’s name as the batch gave it.`,

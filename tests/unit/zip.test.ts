@@ -69,6 +69,22 @@ describe('binary ZIP entries', () => {
     }
   });
 
+  it('dates its files by the clock of the time zone asked for, UTC’s by default', async () => {
+    /** A ZIP's first file's date and time, as its local header has them (DOS format). */
+    const dated = (zip: Buffer) => {
+      const [time, date] = [zip.readUInt16LE(10), zip.readUInt16LE(12)];
+      return `${(date >> 9) + 1980}-${(date >> 5) & 15}-${date & 31} ${time >> 11}:${(time >> 5) & 63}:${(time & 31) * 2}`;
+    };
+    const entries = [await zipEntry('manifest.csv', 'File\r\n')];
+    const at = new Date('2026-12-05T20:31:58Z');
+    expect(dated(zipArchive(entries, at))).toBe('2026-12-5 20:31:58');
+    // India's clock is five and a half hours ahead: already the next day there.
+    expect(dated(zipArchive(entries, at, 'Asia/Kolkata'))).toBe('2026-12-6 2:1:58');
+    expect(dated(zipArchive(entries, new Date('2026-12-04T18:30:00Z'), 'Asia/Kolkata'))).toBe(
+      '2026-12-5 0:0:0',
+    );
+  });
+
   it('a part of a larger buffer is written as just its own bytes', async () => {
     const whole = new TextEncoder().encode('xx%PDF-1.7 the file yy');
     const part = whole.subarray(2, whole.length - 3);

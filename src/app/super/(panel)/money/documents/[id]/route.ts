@@ -69,3 +69,11 @@ export async function GET(request: Request, ctx: RouteContext<'/super/money/docu
 function notFound() {
   return new Response('Not found', { status: 404 });
 }
+
+/**
+ * HEAD: answered without drawing or storing anything (Next would otherwise answer it with GET).
+ * The screens link here with a plain download link, never one a router prefetches.
+ */
+export function HEAD() {
+  return new Response(null, { status: 405, headers: { Allow: 'GET' } });
+}
