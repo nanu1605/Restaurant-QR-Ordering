@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,6 +49,18 @@ const MIGRATION = readFileSync(
   'supabase/migrations/20261205100400_credit_notes_refunds.sql',
   'utf8',
 );
+const MIGRATIONS = readdirSync('supabase/migrations')
+  .filter((name) => name.endsWith('.sql'))
+  .sort()
+  .map((name) => readFileSync(`supabase/migrations/${name}`, 'utf8'));
+/** A public function's latest definition across the migrations, or '' when none has it. */
+function latestDefinition(name: string): string {
+  for (const text of [...MIGRATIONS].reverse()) {
+    const start = text.search(new RegExp(`create (or replace )?function public\\.${name}\\(`));
+    if (start >= 0) return text.slice(start, text.indexOf('\n$$;', start));
+  }
+  return '';
+}
 
 const PAYMENT = '0b6f6f0e-7d0a-4c55-9d0e-2a6d8f4f1a01';
 const INVOICE = '5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
@@ -322,6 +334,14 @@ describe('the errors', () => {
     ).toContain('until 2027-11-30');
   });
 
+  it('name the year an invoice that can’t be reissued is from', () => {
+    expect(
+      dbErrorMessage({ code: 'P0001', message: 'REISSUE_YEAR_CLOSED', details: '2026-27' }),
+    ).toBe(
+      'This invoice is from financial year 2026-27, which has ended, so it can’t be reissued here. Ask the CA how to correct it.',
+    );
+  });
+
   it('cover every refusal the team’s three functions give', () => {
     const codes = new Set<string>();
     for (const name of [
@@ -329,9 +349,8 @@ describe('the errors', () => {
       'platform_reissue_tax_invoice',
       'platform_credit_tax_invoice_in_error',
     ]) {
-      const start = MIGRATION.indexOf(`create function public.${name}(`);
-      const body = MIGRATION.slice(start, MIGRATION.indexOf('\n$$;', start));
-      expect(start, name).toBeGreaterThan(0);
+      const body = latestDefinition(name);
+      expect(body, name).not.toBe('');
       for (const m of body.matchAll(/private\.fail\('([A-Z_]+)'/g)) codes.add(m[1]);
     }
     expect([...codes].sort()).toEqual([
@@ -345,6 +364,7 @@ describe('the errors', () => {
       'REASON_REQUIRED',
       'REFUND_EXCEEDS_PAYMENT',
       'REFUND_IN_RAZORPAY',
+      'REISSUE_YEAR_CLOSED',
     ]);
     for (const code of codes) {
       expect(dbErrorMessage({ code: 'P0001', message: code, details: '' }), code).toBeTruthy();

@@ -132,6 +132,8 @@ const MESSAGES: Record<string, Message> = {
   INVOICE_FULLY_CREDITED: 'This invoice has been credited in full already.',
   CREDIT_NOTE_TIME_LIMIT: (day) =>
     `Credit notes against this invoice could be issued until ${day || '30 November after its financial year'}. Ask the CA how to adjust it.`,
+  REISSUE_YEAR_CLOSED: (year) =>
+    `This invoice is from ${year ? `financial year ${year}` : 'a financial year'}, which has ended, so it can’t be reissued here. Ask the CA how to correct it.`,
   BILLING_DETAILS_REQUIRED:
     'Add the restaurant’s billing details first: the new invoice is made out to them.',
   // Record from Razorpay (docs/DECISIONS.md SA-111); PAYMENT_ALREADY_RECORDED is above.

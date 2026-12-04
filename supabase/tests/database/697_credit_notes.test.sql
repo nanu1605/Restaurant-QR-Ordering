@@ -918,8 +918,9 @@ select is(
   row(:'last_day'::date, true, true)::text,
   'the last second of 30 November still takes one, and resolves the held row'
 );
--- An invoice of 2024-25 (a copy, as the payment's corrected invoice): its time ran out on
--- 30 November 2025, so by the clock now nothing more is credited against it.
+-- An invoice of 2024-25 (a copy, as the payment's corrected invoice): its year has ended, so it
+-- isn't reissued, and its time ran out on 30 November 2025, so by the clock now nothing more is
+-- credited against it.
 select tests.authenticate_as_platform_admin(:'admin');
 select public.platform_record_manual_payment(:'mp', jsonb_build_object(
   'amount_paise', 106082, 'mode', 'upi', 'billing_cycle', 'monthly',
@@ -941,8 +942,9 @@ select is(
       :'old_fy_invoice', jsonb_build_object('client_request_id', gen_random_uuid(), 'reason', 'Late'))),
     pg_temp.refund_by_hand(:'old_fy_pay', 10000) ->> 'hold'
   ],
-  array['CREDIT_NOTE_TIME_LIMIT 2025-11-30', 'CREDIT_NOTE_TIME_LIMIT 2025-11-30', 'time_limit'],
-  'past the time limit: no reissue, no credit for an error, and a refund is recorded but held'
+  array['REISSUE_YEAR_CLOSED 2024-25', 'CREDIT_NOTE_TIME_LIMIT 2025-11-30', 'time_limit'],
+  'past its year and the time limit: no reissue, no credit for an error, and a refund is '
+    || 'recorded but held'
 );
 select tests.clear_auth();
 select throws_ok(
