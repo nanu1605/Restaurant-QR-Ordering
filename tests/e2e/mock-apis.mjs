@@ -17,13 +17,15 @@
 //   {payment_link_id} pays a link, each without a webhook, as one Razorpay
 //   gave up on.
 // - Resend under /resend (P8-12): POST /emails keeps each email (once per
-//   Idempotency-Key, as Resend does); GET /inbox?to=<address> lists them.
+//   Idempotency-Key, as Resend does); GET /inbox?to=<address> lists them. An
+//   attachment (a tax invoice's PDF, SA-109) is kept as its file name, size in
+//   bytes and SHA-256, not its content.
 // - Cloudflare Turnstile's siteverify under /turnstile (W-6): Cloudflare's
 //   test secret accepts only its dummy token, as the real one does.
 // - Sentry's issues under /sentry/api/0 (SA-89): two fixed issues.
 // - The other deployments' /api/health under /deploy (SA-92): production is
 //   up on a fixed commit, staging answers that its database is down.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.MOCK_APIS_PORT ?? 3190);
@@ -432,9 +434,22 @@ function resend(request, response, path) {
       return;
     }
     const key = request.headers['idempotency-key'] ?? randomUUID();
-    if (!emails.has(key)) emails.set(key, { id: randomUUID(), idempotencyKey: key, ...body });
+    if (!emails.has(key)) {
+      emails.set(key, {
+        id: randomUUID(),
+        idempotencyKey: key,
+        ...body,
+        ...(Array.isArray(body.attachments) && { attachments: body.attachments.map(attachment) }),
+      });
+    }
     send(response, 200, { id: emails.get(key).id });
   });
+}
+
+/** What the inbox keeps of an attachment: its name, and the size and SHA-256 of its bytes. */
+function attachment({ filename, content }) {
+  const bytes = Buffer.from(typeof content === 'string' ? content : '', 'base64');
+  return { filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
 function turnstile(request, response, path) {

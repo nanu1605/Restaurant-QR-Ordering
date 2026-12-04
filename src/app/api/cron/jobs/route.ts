@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server';
 
 import { EMAIL_RUN_MS, sendAnnouncementEmails } from '@/features/announcements/email';
 import { EXPORT_RUN_MS, runExportJobs } from '@/features/closure/export-jobs';
+import { runTaxDocumentJobs, TAX_DOCUMENTS_RUN_MS } from '@/features/invoices/document-jobs';
 import { fillWaitingHindiNames, HINDI_RUN_MS } from '@/features/menu/hindi-names';
 import { menuImportProviders } from '@/features/menu-import/providers';
 import { cronAuthorised } from '@/lib/cron';
@@ -30,7 +31,10 @@ function logFailure(message: string, detail: unknown) {
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-/** A kind's run, or null when this server can't do its work: no menu reader, or no Resend. */
+/**
+ * A kind's run, or null when this server can't do its work: no menu reader, or no Resend. Tax
+ * documents run without Resend too (issuing again and drawing PDFs), leaving their emails waiting.
+ */
 function runner(kind: JobKind, admin: Admin): (() => Promise<unknown>) | null {
   switch (kind) {
     case 'data_exports':
@@ -45,6 +49,14 @@ function runner(kind: JobKind, admin: Admin): (() => Promise<unknown>) | null {
       return () =>
         runExclusive(kind, EMAIL_RUN_MS, (run) =>
           sendAnnouncementEmails(admin, email, appUrl, { run, minuteJob: true }),
+        );
+    }
+    case 'tax_documents': {
+      const email = emailConfig();
+      const appUrl = getPublicEnv().NEXT_PUBLIC_APP_URL;
+      return () =>
+        runExclusive(kind, TAX_DOCUMENTS_RUN_MS, (run) =>
+          runTaxDocumentJobs(admin, { email, appUrl, run }),
         );
     }
   }

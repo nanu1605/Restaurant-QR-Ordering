@@ -391,6 +391,7 @@ const TEAM_ACTIONS: Record<string, string> = {
   'subscription.refund_recovered': 'Refund recorded from Razorpay',
   'razorpay_check.dismissed': 'Razorpay check finding dismissed',
   'tax_document.signed': 'Signed PDF uploaded',
+  'tax_document.email_sent_again': 'Invoice or credit note emailed again',
 };
 
 export type ActivityLine = {

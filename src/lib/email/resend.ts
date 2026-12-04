@@ -93,6 +93,9 @@ export function sendFailure(error: unknown): SendFailure {
   return 'unavailable';
 }
 
+/** A file sent with an email: its name as the reader sees it, and its bytes. */
+export type EmailAttachment = { filename: string; content: Buffer };
+
 export type Email = {
   to: string[];
   subject: string;
@@ -103,6 +106,8 @@ export type Email = {
    * becomes the Reply-To header. None by default.
    */
   replyTo?: string;
+  /** Files sent with it (a tax invoice's PDF), base64 in the request. None by default. */
+  attachments?: EmailAttachment[];
   /** Resend sends one email per key (for 24 hours), however often it is asked. */
   idempotencyKey: string;
 };
@@ -155,6 +160,14 @@ async function post(config: EmailConfig, email: Email): Promise<string> {
           subject: email.subject,
           html: email.html,
           text: email.text,
+          ...(email.attachments?.length
+            ? {
+                attachments: email.attachments.map((file) => ({
+                  filename: file.filename,
+                  content: file.content.toString('base64'),
+                })),
+              }
+            : {}),
         }),
         signal: controller.signal,
       },

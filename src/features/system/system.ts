@@ -103,6 +103,8 @@ const EMAIL_KIND_LABELS: Record<string, string> = {
   support: 'Support requests',
   lead: 'New leads',
   'account-closed': 'Account closed',
+  tax_invoice: 'Tax invoices',
+  credit_note: 'Credit notes',
 };
 export const emailKindLabel = (kind: string) => EMAIL_KIND_LABELS[kind] ?? kind;
 

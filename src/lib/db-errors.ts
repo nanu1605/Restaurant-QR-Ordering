@@ -199,6 +199,13 @@ const MESSAGES: Record<string, Message> = {
     `${number || 'This document'} is signed already, with another file, and that copy stays. Check which batch you are uploading.`,
   UNSIGNED_PDF_MISSING: (number) =>
     `The PDF of ${number || 'this document'} hasn’t been drawn yet. Download a batch, then sign the file from it.`,
+  // Emailing invoices and credit notes (docs/DECISIONS.md SA-109)
+  EMAIL_PENDING: (number) =>
+    `The email of ${number || 'this document'} is on its way already. Refresh the page in a minute.`,
+  EMAIL_NOT_QUEUED: (number) =>
+    `${number || 'This document'} isn’t ready to email yet: it goes by itself once the copy the restaurant receives is ready (signed, for a document signed on the PC).`,
+  NO_EMAIL_RECIPIENT: (number) =>
+    `There’s no one to send ${number || 'it'} to: the restaurant has no email address and no active owner. Add an address first, or download the PDF and send it yourself.`,
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',

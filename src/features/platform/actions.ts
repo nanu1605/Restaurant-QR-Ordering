@@ -2,6 +2,7 @@
 
 import { refresh } from 'next/cache';
 
+import { startTaxDocumentJobs } from '@/features/invoices/document-jobs';
 import { refuseWithoutBillingDetails } from '@/features/invoices/gate';
 import { parsePriceInput } from '@/features/menu/schemas';
 import { autopayState } from '@/features/subscriptions/autopay';
@@ -170,8 +171,9 @@ export async function changePlan(
 /**
  * Whether the payment moved the paid period forward (it may cover time already paid). Its tax
  * invoice is issued as it is recorded (docs/DECISIONS.md SA-101), so the restaurant's billing
- * details come first. The day received is today unless given; the same request id twice records
- * the payment once.
+ * details come first; the tax documents job then starts at once, to draw its PDF (and, for an
+ * invoice that isn't signed, email it). The day received is today unless given; the same request
+ * id twice records the payment once.
  */
 export async function recordManualPayment(
   restaurantId: string,
@@ -207,6 +209,7 @@ export async function recordManualPayment(
       },
     });
     if (error) return fromDbError(error, 'platform_record_setup_fee');
+    startTaxDocumentJobs();
     refresh();
     return actionOk({ extended: false });
   }
@@ -223,6 +226,7 @@ export async function recordManualPayment(
     },
   });
   if (error) return fromDbError(error, 'platform_record_manual_payment');
+  startTaxDocumentJobs();
   refresh();
   return actionOk({ extended: (data as { extended?: boolean }).extended === true });
 }

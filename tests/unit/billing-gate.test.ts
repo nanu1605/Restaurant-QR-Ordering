@@ -16,6 +16,12 @@ import type { Database } from '@/types/database';
 // was received and a request id (SA-101).
 
 vi.mock('next/cache', () => ({ refresh: vi.fn() }));
+// What an action leaves for after its answer: the tax documents job (docs/DECISIONS.md SA-109).
+const next = vi.hoisted(() => ({ tasks: [] as (() => Promise<unknown>)[] }));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => Promise<unknown>) => next.tasks.push(task),
+}));
 vi.mock('@/lib/auth/guards', () => ({ requirePlatformPermission: async () => ({ id: 'u1' }) }));
 const db = vi.hoisted(() => ({
   details: { count: 1 as number | null, error: null as { message: string } | null },
@@ -58,6 +64,7 @@ beforeEach(() => {
   db.rpc.mockReset();
   db.rpc.mockResolvedValue({ data: { extended: true }, error: null });
   db.tables = [];
+  next.tasks = [];
 });
 
 describe('refuseWithoutBillingDetails', () => {
@@ -106,6 +113,7 @@ describe('recordManualPayment', () => {
     const result = await recordManualPayment(RESTAURANT, payment);
     expect(result).toMatchObject({ ok: false, code: BILLING_DETAILS_REQUIRED });
     expect(db.rpc).not.toHaveBeenCalled();
+    expect(next.tasks).toHaveLength(0);
   });
 
   it('sends the day received and the request id', async () => {
@@ -133,6 +141,9 @@ describe('recordManualPayment', () => {
         invoiced_by_hand: false,
       },
     });
+    // Its invoice was issued as it was recorded: the tax documents job starts after the answer,
+    // to draw its PDF (and email it when it isn't signed).
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('leaves the day to the database (today) when the form doesn’t give it, for a setup fee too', async () => {
@@ -151,6 +162,7 @@ describe('recordManualPayment', () => {
         invoiced_by_hand: false,
       },
     });
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('says when money received before tax invoices began was invoiced by hand', async () => {
@@ -179,6 +191,7 @@ describe('recordManualPayment', () => {
         'Money received before 2026-12-10 was invoiced by hand (the MMH series). Record it as invoiced by hand.',
       code: 'RECEIVED_BEFORE_TAX_INVOICES',
     });
+    expect(next.tasks).toHaveLength(0);
   });
 
   it('says a payment sent twice is recorded already', async () => {

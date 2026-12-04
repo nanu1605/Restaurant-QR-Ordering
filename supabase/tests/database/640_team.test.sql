@@ -137,6 +137,12 @@ select is(
     'store_signed_tax_document: money.record'],
   'it has the signing functions: listing what waits with money.view, an upload with money.record'
 );
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name = 'platform_send_tax_document_again'),
+  array['platform_send_tax_document_again: money.record'],
+  'and sending an invoice''s or credit note''s email again, with money.record'
+);
 
 -- Who should be refused what, worked out before acting as each role.
 create temp table sa640_matrix on commit drop as
@@ -301,6 +307,15 @@ select throws_ok('select count(*) from public.tax_document_files', '42501', null
 select throws_ok(
   format($$select public.store_unsigned_tax_document('invoice', %L, 'JVBERi0=')$$, :'invoice640'),
   '42501', null, 'and only the server stores a PDF');
+select throws_ok('select public.tax_document_email_claim()', '42501', null,
+  'and runs the tax documents job: takes an email,');
+select throws_ok(
+  format($$select public.tax_document_email_outcome(%L, 1, 1, 'sent')$$, gen_random_uuid()),
+  '42501', null, 'records how it went,');
+select throws_ok('select public.tax_document_pending_retry()', '42501', null,
+  'tries a document again,');
+select throws_ok('select public.tax_documents_to_draw()', '42501', null,
+  'or lists the documents to draw');
 select tests.clear_auth();
 
 -- ─── Inviting and joining ───────────────────────────────────────────────────

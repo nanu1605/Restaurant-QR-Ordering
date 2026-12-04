@@ -37,6 +37,12 @@ const db = vi.hoisted(() => ({
   invoiceRows: new Map<string, Record<string, unknown>>(),
 }));
 const cache = vi.hoisted(() => ({ refresh: vi.fn() }));
+// What an action leaves for after its answer: the tax documents job, whose email it queued.
+const next = vi.hoisted(() => ({ tasks: [] as (() => Promise<unknown>)[] }));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => Promise<unknown>) => next.tasks.push(task),
+}));
 vi.mock('@/lib/auth/guards', () => guards);
 vi.mock('next/cache', () => cache);
 vi.mock('@/lib/supabase/server', () => ({
@@ -77,6 +83,7 @@ beforeEach(() => {
   db.invoiceRows.clear();
   cache.refresh.mockReset();
   guards.requirePlatformPermission.mockClear();
+  next.tasks = [];
 });
 
 /** The database answers each function by name. */
@@ -445,6 +452,8 @@ describe('uploading a signed PDF (money.record)', () => {
     });
     expect(db.adminRpc).not.toHaveBeenCalled();
     expect(cache.refresh).toHaveBeenCalled();
+    // The email it queued goes at once: the tax documents job starts after the answer.
+    expect(next.tasks).toHaveLength(1);
   });
 
   it('is the team’s with money.record only: nothing is read or stored without it', async () => {
@@ -460,6 +469,8 @@ describe('uploading a signed PDF (money.record)', () => {
     await expect(
       uploadSignedTaxDocument(form(signedOne, 'MM-2026-27-00001.pdf')),
     ).resolves.toMatchObject({ ok: true, data: { alreadySigned: true, emailQueued: false } });
+    // Nothing queued now, so no run of the job.
+    expect(next.tasks).toHaveLength(0);
     const other = await fakeSign(unsignedOne, 'valid', {
       llx: 370,
       lly: 50,

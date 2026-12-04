@@ -33,6 +33,8 @@ import {
   type RefundInput,
   type RefundRecorded,
 } from './credit-notes';
+import { startTaxDocumentJobs } from './document-jobs';
+import { parseEmailQueuedAgain, type EmailQueuedAgain } from './email';
 import { uploadSignedPdf, type SignedUpload } from './signed-upload';
 import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput } from './supplier';
 
@@ -42,7 +44,8 @@ import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput 
  * settings (SA-106, SA-108; settings.manage). The database checks the role again, applies the same
  * rules, refuses a closed account's details, and audits what changed. Refunds recorded by hand,
  * and invoices corrected and reissued or credited as issued in error (SA-110; money.record).
- * Signed PDFs uploaded from the PC (SA-108; money.record).
+ * Signed PDFs uploaded from the PC (SA-108; money.record). A document's email sent again (SA-109;
+ * money.record).
  */
 
 /** The error with its message on the form field the database names (its DETAIL, or its code). */
@@ -226,7 +229,8 @@ export async function creditTaxInvoiceInError(
  * Uploads one PDF signed on the PC, as the signing tool saved it, its name still holding the
  * document's number (form field `file`). It must be the document's unsigned PDF with a signature
  * appended; it is then stored once as the copy the restaurant receives, its email queued and the
- * signing audited. The same file again is "already signed".
+ * signing audited, and the email job started so that it goes at once. The same file again is
+ * "already signed".
  */
 export async function uploadSignedTaxDocument(
   formData: FormData,
@@ -241,6 +245,33 @@ export async function uploadSignedTaxDocument(
     file.name,
     new Uint8Array(await file.arrayBuffer()),
   );
-  if (result.ok) refresh();
+  if (result.ok) {
+    if (result.data.emailQueued) startTaxDocumentJobs();
+    refresh();
+  }
   return result;
+}
+
+// ─── Emails ─────────────────────────────────────────────────────────────────
+/**
+ * Sends a document's email again (a tax invoice's or a credit note's, by its id): one that was
+ * refused, failed, found no one to send to, or was sent and is asked for again. It is queued under
+ * a new key, so it really goes again, and the email job is started at once. Refused while it is on
+ * its way, before the copy the restaurant receives is ready, or with no one to send it to.
+ */
+export async function sendTaxDocumentAgain(
+  documentId: string,
+): Promise<ActionResult<EmailQueuedAgain>> {
+  await requirePlatformPermission('money.record');
+  const id = z.uuid().safeParse(documentId);
+  if (!id.success) return actionError(GENERIC_ERROR);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_send_tax_document_again', {
+    p_document_id: id.data,
+  });
+  if (error) return fromDbError(error, 'platform_send_tax_document_again');
+  startTaxDocumentJobs();
+  refresh();
+  return actionOk(parseEmailQueuedAgain(data));
 }

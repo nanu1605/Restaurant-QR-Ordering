@@ -295,9 +295,32 @@ select set_eq(
       -- signing on the PC: money.view lists what waits, money.record looks one up and stores it
       ('public.platform_tax_documents_to_sign'),
       ('public.platform_tax_document_signing'),
-      ('public.store_signed_tax_document')
+      ('public.store_signed_tax_document'),
+      -- an invoice's or credit note's email sent again (money.record)
+      ('public.platform_send_tax_document_again')
   $$,
   'authenticated can execute only the allowlisted functions'
+);
+
+-- The tax documents job's functions are the server's (the service role) alone (SA-109).
+select set_eq(
+  $$
+    select n.nspname || '.' || p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('tax_document_pending_retry', 'tax_documents_to_draw',
+        'tax_document_email_claim', 'tax_document_email_outcome', 'jobs_waiting')
+      and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+  $$,
+  $$
+    values ('public.tax_document_pending_retry'), ('public.tax_documents_to_draw'),
+           ('public.tax_document_email_claim'), ('public.tax_document_email_outcome'),
+           ('public.jobs_waiting')
+  $$,
+  'the tax documents job''s functions are executable by the server only'
 );
 
 -- Customers never call the database themselves: the server does, as service_role.

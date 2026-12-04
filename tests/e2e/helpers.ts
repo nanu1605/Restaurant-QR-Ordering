@@ -91,7 +91,7 @@ export const CRON_HEADERS = { Authorization: 'Bearer e2e-cron-secret' };
  */
 export function runJobs(
   request: APIRequestContext,
-  kind: 'data_exports' | 'hindi_names' | 'announcement_emails',
+  kind: 'data_exports' | 'hindi_names' | 'announcement_emails' | 'tax_documents',
 ) {
   return request.get(`/api/cron/jobs?kinds=${kind}`, { headers: CRON_HEADERS });
 }

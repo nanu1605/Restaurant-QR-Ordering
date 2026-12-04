@@ -97,19 +97,23 @@ export async function getTaxDocumentPdf(
 
 /**
  * A document's copy, as the caller may read it (row level security: its owners and money.view),
- * or null.
+ * or null; `only` its kind, when it is known.
  */
 export async function getTaxDocumentSnapshot(
   supabase: Client,
   id: string,
+  only?: TaxDocumentKind,
 ): Promise<TaxDocumentSnapshot | null> {
-  const invoice = await supabase
-    .from('tax_invoices')
-    .select(TAX_INVOICE_PDF_COLUMNS)
-    .eq('id', id)
-    .maybeSingle();
-  if (invoice.error) throw new Error(`Could not load the invoice: ${invoice.error.message}`);
-  if (invoice.data) return parseInvoiceSnapshot(invoice.data);
+  if (only !== 'credit_note') {
+    const invoice = await supabase
+      .from('tax_invoices')
+      .select(TAX_INVOICE_PDF_COLUMNS)
+      .eq('id', id)
+      .maybeSingle();
+    if (invoice.error) throw new Error(`Could not load the invoice: ${invoice.error.message}`);
+    if (invoice.data) return parseInvoiceSnapshot(invoice.data);
+    if (only === 'invoice') return null;
+  }
   const note = await supabase
     .from('tax_credit_notes')
     .select(TAX_CREDIT_NOTE_PDF_COLUMNS)
@@ -131,11 +135,15 @@ export class TaxDocumentPdfMismatchError extends Error {
  * Draws a document's unsigned PDF from its copy and stores it, with the service role (the caller
  * has checked who asked): once, so drawing it again changes nothing. For a document that isn't
  * signed this is the copy the restaurant receives, and its email waits from now
- * (public.store_unsigned_tax_document). Returns the PDF.
+ * (public.store_unsigned_tax_document). Returns the PDF. `admin`: the service role's client, when
+ * the caller has one (the job).
  */
-export async function drawAndStoreUnsignedPdf(doc: TaxDocumentSnapshot): Promise<Uint8Array> {
+export async function drawAndStoreUnsignedPdf(
+  doc: TaxDocumentSnapshot,
+  admin: Client = createAdminClient(),
+): Promise<Uint8Array> {
   const bytes = await renderTaxDocumentPdf(doc);
-  const { error } = await createAdminClient().rpc('store_unsigned_tax_document', {
+  const { error } = await admin.rpc('store_unsigned_tax_document', {
     p_kind: doc.kind,
     p_id: doc.id,
     p_pdf: Buffer.from(bytes).toString('base64'),

@@ -3704,6 +3704,8 @@ export type Database = {
           attempts: number
           created_at: string
           credit_note_id: string | null
+          first_attempt_at: string | null
+          generation: number
           id: string
           invoice_id: string | null
           last_error: string | null
@@ -3718,6 +3720,8 @@ export type Database = {
           attempts?: number
           created_at?: string
           credit_note_id?: string | null
+          first_attempt_at?: string | null
+          generation?: number
           id?: string
           invoice_id?: string | null
           last_error?: string | null
@@ -3732,6 +3736,8 @@ export type Database = {
           attempts?: number
           created_at?: string
           credit_note_id?: string | null
+          first_attempt_at?: string | null
+          generation?: number
           id?: string
           invoice_id?: string | null
           last_error?: string | null
@@ -4853,6 +4859,10 @@ export type Database = {
         Returns: string
       }
       platform_search: { Args: { p_q: string }; Returns: Json }
+      platform_send_tax_document_again: {
+        Args: { p_document_id: string }
+        Returns: Json
+      }
       platform_set_account_manager: {
         Args: { p_restaurant_id: string; p_user_id: string }
         Returns: undefined
@@ -5140,9 +5150,31 @@ export type Database = {
         Returns: string[]
       }
       support_sessions_close_expired: { Args: never; Returns: number }
+      tax_document_email_claim: { Args: { p_at?: string }; Returns: Json }
+      tax_document_email_outcome: {
+        Args: {
+          p_at?: string
+          p_attempt: number
+          p_email_id: string
+          p_error?: string
+          p_generation: number
+          p_outcome: string
+          p_provider_id?: string
+        }
+        Returns: string
+      }
       tax_document_pdf: {
         Args: { p_id: string; p_kind: string; p_variant?: string }
         Returns: Json
+      }
+      tax_document_pending_retry: { Args: { p_at?: string }; Returns: Json }
+      tax_documents_to_draw: {
+        Args: { p_exclude?: string[]; p_limit?: number }
+        Returns: {
+          id: string
+          kind: string
+          number: string
+        }[]
       }
     }
     Enums: {
