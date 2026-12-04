@@ -562,6 +562,71 @@ select throws_ok('select * from public.razorpay_unrecorded_payments', '42501', n
   'anon reads nothing');
 select tests.clear_auth();
 
+-- ─── 13. A charge of an autopay the restaurant has left ────────────────────
+-- It moved from Growth to Pro: the Pro autopay is its own now, and the old one's last Growth
+-- charge is recorded from Razorpay afterwards. The payment and its invoice are Growth's, the plan
+-- the old autopay's notes name, not the restaurant's plan now.
+select tests.create_restaurant('sa689-moved') as moved \gset
+insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city,
+  state_code, pincode)
+values (:'moved', 'Sa689 Moved', '3 MG Road', 'Indore', '23', '452001');
+select id as growth from public.plans where code = 'growth' \gset
+select id as pro from public.plans where code = 'pro' \gset
+update public.restaurant_subscriptions
+set plan_id = :'pro', billing_cycle = 'monthly', status = 'active', source = 'razorpay',
+  razorpay_subscription_id = 'sub_Sa689new', razorpay_status = 'active',
+  razorpay_event_at = now() - interval '1 day'
+where restaurant_id = :'moved';
+select tests.authenticate_as_platform_admin(:'finance');
+select public.platform_record_razorpay_payment('pay_Sa689old1', pg_temp.charged('sub_Sa689old',
+  'pay_Sa689old1', 106082, :'t0'::timestamptz - interval '5 days', :'moved')) as moved_old \gset
+select tests.clear_auth();
+select is(
+  (select row(:'moved_old'::jsonb ->> 'result', p.plan_id, p.billing_cycle, p.deal_id,
+     p.list_price_paise, i.plan_name, i.taxable_paise,
+     i.description like '%Growth plan subscription (monthly), %')::text
+   from public.subscription_payments p join public.tax_invoices i on i.payment_id = p.id
+   where p.razorpay_payment_id = 'pay_Sa689old1'),
+  row('not_current', :'growth'::uuid, 'monthly', null::uuid, null::bigint, 'Growth', 89900,
+    true)::text,
+  'a charge of the autopay it left is for the plan that autopay was on, on the payment and its '
+    || 'invoice, with no deal of the autopay it has now'
+);
+-- The autopay it has now: stamped from its subscription as before (its notes aside).
+select isnt(public.razorpay_record_webhook('evt_Sa689new1', pg_temp.charged('sub_Sa689new',
+  'pay_Sa689new1', 212282, now() - interval '1 hour', :'moved', 2)), 'failed',
+  'a charge of the autopay it has now goes through');
+select is(
+  (select row(p.plan_id, i.plan_name, i.taxable_paise)::text
+   from public.subscription_payments p join public.tax_invoices i on i.payment_id = p.id
+   where p.razorpay_payment_id = 'pay_Sa689new1'),
+  row(:'pro'::uuid, 'Pro', 179900)::text,
+  'and is the plan the restaurant is on now, as before'
+);
+-- A late event of the old autopay whose notes name no plan: the Razorpay plan it ran on does.
+update public.plans set razorpay_plan_id_monthly = 'plan_Sa689growthm' where id = :'growth';
+select isnt(public.razorpay_record_webhook('evt_Sa689old2', jsonb_set(
+  pg_temp.charged('sub_Sa689old', 'pay_Sa689old2', 106082, now() - interval '2 days', :'moved')
+    #- '{payload,subscription,entity,notes,plan_code}'
+    #- '{payload,subscription,entity,notes,billing_cycle}',
+  '{payload,subscription,entity,plan_id}', '"plan_Sa689growthm"')), 'failed',
+  'a late charge of the old autopay goes through');
+select is(
+  (select row(p.plan_id, p.billing_cycle, i.plan_name)::text
+   from public.subscription_payments p join public.tax_invoices i on i.payment_id = p.id
+   where p.razorpay_payment_id = 'pay_Sa689old2'),
+  row(:'growth'::uuid, 'monthly', 'Growth')::text,
+  'with notes that name no plan, the Razorpay plan it ran on names it'
+);
+select is(coalesce(current_setting('tableorder.razorpay_charge', true), ''), '',
+  'and the setting that carried the plan is cleared after each event');
+select is(
+  (select row(c.plan_id, c.billing_cycle)::text
+   from private.razorpay_charged_plan('{"plan_id": "plan_Sa689nowhere", "notes": []}') as c),
+  row(null::uuid, null::text)::text,
+  'an autopay whose notes and Razorpay plan name nothing MenuMesh knows: no plan of its own'
+);
+
 -- ─── The functions stay where they belong ───────────────────────────────────
 select ok(
   not has_function_privilege('authenticated', 'public.razorpay_check_subscriptions(jsonb)', 'execute')
