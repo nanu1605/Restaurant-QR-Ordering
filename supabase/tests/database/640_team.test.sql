@@ -24,6 +24,11 @@ values (:'rest', 'Sa640 Foods', '1 Mall Road', 'Indore', '23', '452001');
 insert into public.tax_document_pending (kind, restaurant_id, payment_id, error)
 select 'invoice', :'rest', p.id, 'Sa640 waiting' from public.subscription_payments p
 where p.restaurant_id = :'rest';
+-- A refund of it, with its credit note.
+insert into public.subscription_refunds (source, payment_id, amount_paise, refunded_at, manual_mode,
+  reason, client_request_id)
+select 'manual', p.id, 100, now(), 'upi', 'Sa640 refund', gen_random_uuid()
+from public.subscription_payments p where p.restaurant_id = :'rest';
 insert into public.site_leads (name, restaurant_name, city, phone, channel, stage)
 values ('Sa640 lead', 'Sa640 Cafe', 'Indore', '9640640640', 'phone', 'new');
 insert into public.metrics_platform_daily (day, signups_started) values ('2001-01-01', 1)
@@ -157,10 +162,13 @@ select is(
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[0, 1, 0, 1, 0, 0, 0, 39],
-  'Sales finds and reads leads and the GST states, never payments, billing details or tax invoices'
+  array[0, 1, 0, 1, 0, 0, 0, 0, 0, 39],
+  'Sales finds and reads leads and the GST states, never payments, billing details, tax invoices, '
+    || 'refunds or credit notes'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'nor the tax invoice counters');
@@ -188,10 +196,13 @@ select is(
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[1, 0, 1, 0, 1, 1, 1, 39],
-  'Finance finds and reads payments, billing details, tax invoices and the GST states, never leads'
+  array[1, 0, 1, 0, 1, 1, 1, 1, 1, 39],
+  'Finance finds and reads payments, billing details, tax invoices, refunds, credit notes and the '
+    || 'GST states, never leads'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'but not the tax invoice counters, which only the database reads');
@@ -205,11 +216,13 @@ select is(
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[0, 0, 0, 1, 0, 0, 0, 39],
-  'Support reads restaurants and the GST states but no money, no billing details, no tax invoices '
-    || 'and no funnel'
+  array[0, 0, 0, 1, 0, 0, 0, 0, 0, 39],
+  'Support reads restaurants and the GST states but no money, no billing details, no tax invoices, '
+    || 'refunds or credit notes, and no funnel'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'nor the tax invoice counters');
@@ -219,10 +232,12 @@ select is(
     (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
     (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
     (select count(*)::int from public.gst_states)
   ],
-  array[1, 1, 1, 39],
-  'an Admin reads billing details, tax invoices and the GST states'
+  array[1, 1, 1, 1, 1, 39],
+  'an Admin reads billing details, tax invoices, refunds, credit notes and the GST states'
 );
 select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
   'and no one reads the tax invoice counters, an Admin neither');

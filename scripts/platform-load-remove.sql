@@ -16,8 +16,19 @@ begin
   delete from public.waiters where restaurant_id in (select id from load_ids);
   -- Tax invoices are never deleted (docs/DECISIONS.md SA-103); the load issues none, but one
   -- made by hand for a load restaurant goes with it here, the insert-only trigger off as the
-  -- table's owner, on the local stack only.
+  -- table's owner, on the local stack only. So do refunds recorded for one and their credit
+  -- notes (SA-110), which point at its payments and invoices.
   delete from public.tax_document_pending where restaurant_id in (select id from load_ids);
+  if exists (select 1 from public.tax_credit_notes where restaurant_id in (select id from load_ids)) then
+    alter table public.tax_credit_notes disable trigger tax_credit_notes_insert_only;
+    delete from public.tax_credit_notes where restaurant_id in (select id from load_ids);
+    alter table public.tax_credit_notes enable trigger tax_credit_notes_insert_only;
+  end if;
+  if exists (select 1 from public.subscription_refunds where restaurant_id in (select id from load_ids)) then
+    alter table public.subscription_refunds disable trigger guard_subscription_refund;
+    delete from public.subscription_refunds where restaurant_id in (select id from load_ids);
+    alter table public.subscription_refunds enable trigger guard_subscription_refund;
+  end if;
   if exists (select 1 from public.tax_invoices where restaurant_id in (select id from load_ids)) then
     alter table public.tax_invoices disable trigger tax_invoices_insert_only;
     delete from public.tax_invoices where restaurant_id in (select id from load_ids);

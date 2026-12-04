@@ -491,7 +491,7 @@ select throws_ok(
   'P0001', 'TAX_DOCUMENT_IMMUTABLE', 'nor deleted'
 );
 select throws_ok(
-  'truncate public.tax_invoices, public.tax_document_pending',
+  'truncate public.tax_invoices, public.tax_document_pending, public.tax_credit_notes',
   'P0001', 'TAX_DOCUMENT_IMMUTABLE', 'nor truncated'
 );
 select throws_ok(

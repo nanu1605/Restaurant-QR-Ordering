@@ -19,13 +19,28 @@ import {
   billingDetailsSchema,
   type BillingDetailsInput,
 } from './billing-details';
+import {
+  invoiceCorrectionPatch,
+  invoiceCorrectionSchema,
+  parseCreditNoteIssued,
+  parseInvoiceReissued,
+  parseRefundRecorded,
+  refundPatch,
+  refundSchema,
+  type CreditNoteIssued,
+  type InvoiceCorrectionInput,
+  type InvoiceReissued,
+  type RefundInput,
+  type RefundRecorded,
+} from './credit-notes';
 import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput } from './supplier';
 
 /**
  * Saving a restaurant's billing details (docs/DECISIONS.md SA-105), by its owner on the
  * Subscription page or by the team for it (money.record), and the invoice section of Platform
  * settings (SA-106, SA-108; settings.manage). The database checks the role again, applies the same
- * rules, refuses a closed account's details, and audits what changed.
+ * rules, refuses a closed account's details, and audits what changed. Refunds recorded by hand,
+ * and invoices corrected and reissued or credited as issued in error (SA-110; money.record).
  */
 
 /** The error with its message on the form field the database names (its DETAIL, or its code). */
@@ -121,4 +136,85 @@ export async function updateInvoiceSettings(input: InvoiceSettingsInput): Promis
   if (error) return onField(error, 'platform_update_settings', INVOICE_SETTINGS_FIELDS);
   refresh();
   return actionOk();
+}
+
+// ─── Refunds and credit notes ───────────────────────────────────────────────
+const REFUND_FIELDS: Record<string, string> = {
+  amount_paise: 'amount',
+  mode: 'mode',
+  refunded_on: 'refundedOn',
+  reason: 'reason',
+  REASON_REQUIRED: 'reason',
+  REFUND_EXCEEDS_PAYMENT: 'amount',
+};
+const CORRECTION_FIELDS: Record<string, string> = { reason: 'reason', REASON_REQUIRED: 'reason' };
+
+/**
+ * Records money given back by hand for a payment recorded by hand. Its credit note is issued at
+ * once, or waits (an error, or the payment's invoice not issued yet), or is held on purpose for the
+ * CA (the result says which). The same request id again returns what it recorded.
+ */
+export async function recordRefund(
+  paymentId: string,
+  input: RefundInput,
+): Promise<ActionResult<RefundRecorded>> {
+  await requirePlatformPermission('money.record');
+  const id = z.uuid().safeParse(paymentId);
+  const parsed = refundSchema.safeParse(input);
+  if (!id.success) return actionError(GENERIC_ERROR);
+  if (!parsed.success) return fromZodError(parsed.error);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_record_refund', {
+    p_payment_id: id.data,
+    p_refund: refundPatch(parsed.data),
+  });
+  if (error) return onField(error, 'platform_record_refund', REFUND_FIELDS);
+  refresh();
+  return actionOk(parseRefundRecorded(data));
+}
+
+/**
+ * Corrects an invoice and issues it again: a credit note for all of it and a new invoice from the
+ * restaurant's billing details of now, both or neither.
+ */
+export async function reissueTaxInvoice(
+  invoiceId: string,
+  input: InvoiceCorrectionInput,
+): Promise<ActionResult<InvoiceReissued>> {
+  await requirePlatformPermission('money.record');
+  const id = z.uuid().safeParse(invoiceId);
+  const parsed = invoiceCorrectionSchema.safeParse(input);
+  if (!id.success) return actionError(GENERIC_ERROR);
+  if (!parsed.success) return fromZodError(parsed.error);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_reissue_tax_invoice', {
+    p_invoice_id: id.data,
+    p_request: invoiceCorrectionPatch(parsed.data),
+  });
+  if (error) return onField(error, 'platform_reissue_tax_invoice', CORRECTION_FIELDS);
+  refresh();
+  return actionOk(parseInvoiceReissued(data));
+}
+
+/** Credits in full an invoice that shouldn't have been issued (what its refunds haven't). */
+export async function creditTaxInvoiceInError(
+  invoiceId: string,
+  input: InvoiceCorrectionInput,
+): Promise<ActionResult<CreditNoteIssued>> {
+  await requirePlatformPermission('money.record');
+  const id = z.uuid().safeParse(invoiceId);
+  const parsed = invoiceCorrectionSchema.safeParse(input);
+  if (!id.success) return actionError(GENERIC_ERROR);
+  if (!parsed.success) return fromZodError(parsed.error);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_credit_tax_invoice_in_error', {
+    p_invoice_id: id.data,
+    p_request: invoiceCorrectionPatch(parsed.data),
+  });
+  if (error) return onField(error, 'platform_credit_tax_invoice_in_error', CORRECTION_FIELDS);
+  refresh();
+  return actionOk(parseCreditNoteIssued(data));
 }

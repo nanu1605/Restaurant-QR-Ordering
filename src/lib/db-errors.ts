@@ -118,6 +118,22 @@ const MESSAGES: Record<string, Message> = {
     `Money received before ${day || 'GST invoices began'} was invoiced by hand (the MMH series). Record it as invoiced by hand.`,
   SERIES_FULL: (series) =>
     `The ${series || 'year’s'} series has used all 99,999 numbers. Contact the developer to add a series.`,
+  // Refunds and credit notes (docs/DECISIONS.md SA-110)
+  REFUND_EXCEEDS_PAYMENT: (left) =>
+    !/^\d+$/.test(left)
+      ? 'That’s more than is left of this payment to refund.'
+      : Number(left) > 0
+        ? `Only ${formatINR(Number(left))} of this payment is left to refund.`
+        : 'This payment has been refunded in full already.',
+  REFUND_IN_RAZORPAY:
+    'This payment came through Razorpay: refund it in the Razorpay Dashboard. The refund and its credit note are recorded when Razorpay reports it.',
+  INVOICE_REPLACED: 'This invoice has been corrected and reissued. Use the newer invoice.',
+  INVOICE_ALREADY_CREDITED: 'This invoice already has a credit note, so it can’t be reissued.',
+  INVOICE_FULLY_CREDITED: 'This invoice has been credited in full already.',
+  CREDIT_NOTE_TIME_LIMIT: (day) =>
+    `Credit notes against this invoice could be issued until ${day || '30 November after its financial year'}. Ask the CA how to adjust it.`,
+  BILLING_DETAILS_REQUIRED:
+    'Add the restaurant’s billing details first: the new invoice is made out to them.',
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',

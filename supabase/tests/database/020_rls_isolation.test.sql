@@ -10,6 +10,11 @@ select tests.create_restaurant('alpha') as rest_a \gset
 select tests.create_restaurant('bravo') as rest_b \gset
 select tests.create_full_fixture(:'rest_a');
 select tests.create_full_fixture(:'rest_b');
+-- A refund of each one's payment, with its credit note (docs/DECISIONS.md SA-110).
+insert into public.subscription_refunds (source, payment_id, amount_paise, refunded_at, manual_mode,
+  reason, client_request_id)
+select 'manual', p.id, 100, now(), 'upi', 'Fixture refund', gen_random_uuid()
+from public.subscription_payments p where p.restaurant_id in (:'rest_a', :'rest_b');
 
 select tests.add_member(:'rest_a', 'owner', 'a_owner') as a_owner \gset
 select tests.add_member(:'rest_a', 'manager', 'a_manager') as a_manager \gset
@@ -35,7 +40,8 @@ from unnest(array[
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
   'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
-  'public.tax_invoices', 'public.tax_document_pending'
+  'public.tax_invoices', 'public.tax_document_pending', 'public.subscription_refunds',
+  'public.tax_credit_notes'
 ]) as t;
 
 select tests.authenticate_as(:'a_manager');
@@ -48,7 +54,8 @@ from unnest(array[
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
   'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
-  'public.tax_invoices', 'public.tax_document_pending'
+  'public.tax_invoices', 'public.tax_document_pending', 'public.subscription_refunds',
+  'public.tax_credit_notes'
 ]) as t;
 
 select tests.authenticate_as(:'a_waiter');
@@ -167,6 +174,11 @@ select is(
 select is(
   (select count(*) from public.tax_invoices), 1::bigint,
   'owner reads the tax invoice for it'
+);
+select is(
+  (select array[(select count(*) from public.subscription_refunds), count(*)] from public.tax_credit_notes),
+  array[1, 1]::bigint[],
+  'and its refund, with the credit note'
 );
 
 -- ─── Waiter and kitchen of A ────────────────────────────────────────────────

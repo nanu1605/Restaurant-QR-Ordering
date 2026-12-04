@@ -384,6 +384,9 @@ const TEAM_ACTIONS: Record<string, string> = {
   'standee.created': 'Standees started',
   'standee.updated': 'Standees updated',
   'billing_details.updated': 'Billing details changed',
+  'subscription.refund_recorded': 'Refund recorded',
+  'tax_invoice.reissued': 'Invoice corrected and reissued',
+  'tax_invoice.credited_in_error': 'Invoice credited as issued in error',
 };
 
 export type ActivityLine = {
