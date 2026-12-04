@@ -383,6 +383,7 @@ const TEAM_ACTIONS: Record<string, string> = {
   'announcement.ended': 'Announcement ended',
   'standee.created': 'Standees started',
   'standee.updated': 'Standees updated',
+  'billing_details.updated': 'Billing details changed',
 };
 
 export type ActivityLine = {

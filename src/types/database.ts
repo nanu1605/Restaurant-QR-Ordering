@@ -542,6 +542,27 @@ export type Database = {
         }
         Relationships: []
       }
+      gst_states: {
+        Row: {
+          code: string
+          kind: string
+          name: string
+          selectable: boolean
+        }
+        Insert: {
+          code: string
+          kind: string
+          name: string
+          selectable: boolean
+        }
+        Update: {
+          code?: string
+          kind?: string
+          name?: string
+          selectable?: boolean
+        }
+        Relationships: []
+      }
       invoice_counters: {
         Row: {
           created_at: string
@@ -1756,6 +1777,69 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "platform_admins"
             referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      restaurant_billing_details: {
+        Row: {
+          address_line1: string
+          address_line2: string | null
+          city: string
+          created_at: string
+          gstin: string | null
+          is_sez: boolean
+          legal_name: string
+          pincode: string
+          restaurant_id: string
+          state_code: string
+          trade_name: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          address_line1: string
+          address_line2?: string | null
+          city: string
+          created_at?: string
+          gstin?: string | null
+          is_sez?: boolean
+          legal_name: string
+          pincode: string
+          restaurant_id: string
+          state_code: string
+          trade_name?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          address_line1?: string
+          address_line2?: string | null
+          city?: string
+          created_at?: string
+          gstin?: string | null
+          is_sez?: boolean
+          legal_name?: string
+          pincode?: string
+          restaurant_id?: string
+          state_code?: string
+          trade_name?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_billing_details_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "restaurant_billing_details_state_code_fkey"
+            columns: ["state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
           },
         ]
       }
@@ -3330,6 +3414,7 @@ export type Database = {
       }
       admin_sample_bill: { Args: never; Returns: Json }
       admin_save_addon_group: { Args: { p_group: Json }; Returns: string }
+      admin_save_billing_details: { Args: { p_details: Json }; Returns: Json }
       admin_save_menu_item: { Args: { p_item: Json }; Returns: string }
       admin_set_waiter_on_duty: {
         Args: { p_on_duty: boolean; p_waiter_id: string }
@@ -3745,6 +3830,10 @@ export type Database = {
       }
       platform_save_announcement: {
         Args: { p_announcement: Json; p_announcement_id?: string }
+        Returns: Json
+      }
+      platform_save_billing_details: {
+        Args: { p_details: Json; p_restaurant_id: string }
         Returns: Json
       }
       platform_save_offer: {
