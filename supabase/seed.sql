@@ -50,6 +50,11 @@ select pg_temp.seed_user('a0000000-0000-4000-8000-000000000005', 'kitchen1@demo.
 
 insert into public.platform_admins (user_id) values ('a0000000-0000-4000-8000-000000000001');
 
+-- ─── Platform settings ──────────────────────────────────────────────────────
+-- Unsigned invoices may be chosen only where this runs, local and CI databases (docs/DECISIONS.md
+-- SA-108): no function turns it on, so staging and production keep PC batch signing.
+update public.platform_settings set invoice_signing_none_allowed = true where id = 1;
+
 -- ─── Restaurant ─────────────────────────────────────────────────────────────
 insert into public.restaurants (
   id, name, slug, legal_name, address_line, city, state, pincode, phone, email,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { gstState, gstStateCodeFromName } from './gst-states';
 import { gstinProblem, isValidGstin, normalizeGstin, type GstinProblem } from './gstin';
+import { PRINTABLE_ASCII, printableText, tidy } from './printable';
 
 /**
  * A restaurant's billing details (docs/DECISIONS.md SA-105): the recipient MenuMesh's own GST
@@ -12,35 +13,6 @@ import { gstinProblem, isValidGstin, normalizeGstin, type GstinProblem } from '.
  * 2026-12-04).
  */
 
-/**
- * Space to tilde: what an invoice prints. Its font has Latin letters only, and an invoice once
- * issued can't be printed again (the plan's issue 4), so Hindi, accents and emoji are refused.
- */
-export const PRINTABLE_ASCII = /^[\x20-\x7E]*$/;
-
-const NOT_ASCII = 'Use English letters, digits and common punctuation only.';
-
-/** Spaces as the database tidies them (private.tidy_text). */
-const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
-
-const requiredText = (max: number, missing: string) =>
-  z
-    .string()
-    .transform(tidy)
-    .pipe(
-      z
-        .string()
-        .min(1, missing)
-        .max(max, `Use ${max} characters or fewer.`)
-        .regex(PRINTABLE_ASCII, NOT_ASCII),
-    );
-
-const optionalText = (max: number) =>
-  z
-    .string()
-    .transform(tidy)
-    .pipe(z.string().max(max, `Use ${max} characters or fewer.`).regex(PRINTABLE_ASCII, NOT_ASCII));
-
 export const GSTIN_PROBLEMS: Record<GstinProblem, string> = {
   format: 'A GSTIN has 15 characters, e.g. 23AAHCJ6800H1ZS.',
   state: 'The first two digits aren’t a GST state code. Check the GSTIN.',
@@ -49,8 +21,8 @@ export const GSTIN_PROBLEMS: Record<GstinProblem, string> = {
 
 export const billingDetailsSchema = z
   .object({
-    legalName: requiredText(160, 'Enter the legal name, as on the GST or PAN registration.'),
-    tradeName: optionalText(160),
+    legalName: printableText(160, 'Enter the legal name, as on the GST or PAN registration.'),
+    tradeName: printableText(160),
     gstin: z
       .string()
       .transform(normalizeGstin)
@@ -58,9 +30,9 @@ export const billingDetailsSchema = z
         const problem = gstin === '' ? null : gstinProblem(gstin);
         if (problem) ctx.addIssue({ code: 'custom', message: GSTIN_PROBLEMS[problem] });
       }),
-    addressLine1: requiredText(200, 'Enter the address.'),
-    addressLine2: optionalText(200),
-    city: requiredText(80, 'Enter the city.'),
+    addressLine1: printableText(200, 'Enter the address.'),
+    addressLine2: printableText(200),
+    city: printableText(80, 'Enter the city.'),
     stateCode: z.string().refine((code) => gstState(code) !== undefined, 'Choose the state.'),
     pincode: z
       .string()

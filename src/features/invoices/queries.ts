@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
 import {
@@ -9,6 +10,12 @@ import {
   type BillingDetails,
   type BillingDetailsInput,
 } from './billing-details';
+import {
+  INVOICE_SETTINGS_COLUMNS,
+  parseInvoiceSettings,
+  type InvoiceSettings,
+  type SupplierParticulars,
+} from './supplier';
 
 /**
  * A restaurant's billing details (docs/DECISIONS.md SA-105), or null before the first save. Read
@@ -36,4 +43,33 @@ export async function getBillingDetailsPrefill(restaurantId: string): Promise<Bi
     .single();
   if (error) throw new Error(`Could not load the restaurant: ${error.message}`);
   return billingDetailsPrefill(data);
+}
+
+/**
+ * The invoice section of Platform settings (docs/DECISIONS.md SA-106, SA-108), read as the
+ * signed-in team member (platform admins read the settings row).
+ */
+export async function getInvoiceSettings(): Promise<InvoiceSettings> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('platform_settings')
+    .select(INVOICE_SETTINGS_COLUMNS)
+    .eq('id', 1)
+    .single();
+  if (error) throw new Error(`Could not load the invoice settings: ${error.message}`);
+  return parseInvoiceSettings(data);
+}
+
+/**
+ * MenuMesh's particulars as the supplier, for documents made where no one is signed in (the
+ * invoice job, a sample PDF): read with the service role. An issued invoice keeps its own copy.
+ */
+export async function getSupplierParticulars(): Promise<SupplierParticulars> {
+  const { data, error } = await createAdminClient()
+    .from('platform_settings')
+    .select(INVOICE_SETTINGS_COLUMNS)
+    .eq('id', 1)
+    .single();
+  if (error) throw new Error(`Could not load the supplier's particulars: ${error.message}`);
+  return parseInvoiceSettings(data).supplier;
 }

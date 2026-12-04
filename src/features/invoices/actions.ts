@@ -19,14 +19,24 @@ import {
   billingDetailsSchema,
   type BillingDetailsInput,
 } from './billing-details';
+import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput } from './supplier';
 
 /**
- * Saving a restaurant's billing details (docs/DECISIONS.md SA-105): its owner on the Subscription
- * page, or the team for it (money.record). The database checks the role again, refuses a closed
- * account, and audits what changed.
+ * Saving a restaurant's billing details (docs/DECISIONS.md SA-105), by its owner on the
+ * Subscription page or by the team for it (money.record), and the invoice section of Platform
+ * settings (SA-106, SA-108; settings.manage). The database checks the role again, applies the same
+ * rules, refuses a closed account's details, and audits what changed.
  */
 
-// The database's field (its error's detail) → the form's.
+/** The error with its message on the form field the database names (its DETAIL, or its code). */
+function onField(error: DbErrorLike, context: string, fields: Record<string, string>) {
+  const result = fromDbError(error, context);
+  const code = dbErrorCode(error);
+  const field = code ? (fields[error.details?.trim() ?? ''] ?? fields[code]) : undefined;
+  return field ? actionError(result.error, { [field]: result.error }) : result;
+}
+
+// ─── Billing details ────────────────────────────────────────────────────────
 const BILLING_FIELDS: Record<string, string> = {
   legal_name: 'legalName',
   trade_name: 'tradeName',
@@ -39,12 +49,6 @@ const BILLING_FIELDS: Record<string, string> = {
   is_sez: 'isSez',
 };
 
-function billingDetailsError(error: DbErrorLike, context: string) {
-  const result = fromDbError(error, context);
-  const field = dbErrorCode(error) ? BILLING_FIELDS[error.details?.trim() ?? ''] : undefined;
-  return field ? actionError(result.error, { [field]: result.error }) : result;
-}
-
 /** The owner saves their restaurant's details: also while it is read-only, so that it can pay. */
 export async function saveBillingDetails(input: BillingDetailsInput): Promise<ActionResult> {
   await requireMember(['owner']);
@@ -55,7 +59,7 @@ export async function saveBillingDetails(input: BillingDetailsInput): Promise<Ac
   const { error } = await supabase.rpc('admin_save_billing_details', {
     p_details: billingDetailsPatch(parsed.data),
   });
-  if (error) return billingDetailsError(error, 'admin_save_billing_details');
+  if (error) return onField(error, 'admin_save_billing_details', BILLING_FIELDS);
   refresh();
   return actionOk();
 }
@@ -76,7 +80,45 @@ export async function platformSaveBillingDetails(
     p_restaurant_id: id.data,
     p_details: billingDetailsPatch(parsed.data),
   });
-  if (error) return billingDetailsError(error, 'platform_save_billing_details');
+  if (error) return onField(error, 'platform_save_billing_details', BILLING_FIELDS);
+  refresh();
+  return actionOk();
+}
+
+// ─── Platform settings: invoices ────────────────────────────────────────────
+const INVOICE_SETTINGS_FIELDS: Record<string, string> = {
+  supplier_legal_name: 'supplierLegalName',
+  supplier_trade_name: 'supplierTradeName',
+  supplier_address_line1: 'supplierAddressLine1',
+  supplier_address_line2: 'supplierAddressLine2',
+  supplier_city: 'supplierCity',
+  supplier_pincode: 'supplierPincode',
+  supplier_state_code: 'supplierStateCode',
+  supplier_gstin: 'supplierGstin',
+  supplier_cin: 'supplierCin',
+  supplier_phone: 'supplierPhone',
+  supplier_email: 'supplierEmail',
+  supplier_website: 'supplierWebsite',
+  invoice_sac_subscription: 'sacSubscription',
+  invoice_sac_setup_fee: 'sacSetupFee',
+  invoice_signing: 'signing',
+  SIGNING_MODE_UNAVAILABLE: 'signing',
+};
+
+/**
+ * Saves the supplier's particulars, the SACs and the signing mode; the database audits what
+ * changed. Unsigned invoices are refused there except on local and CI databases (SA-108).
+ */
+export async function updateInvoiceSettings(input: InvoiceSettingsInput): Promise<ActionResult> {
+  await requirePlatformPermission('settings.manage');
+  const parsed = invoiceSettingsSchema.safeParse(input);
+  if (!parsed.success) return fromZodError(parsed.error);
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('platform_update_settings', {
+    p_patch: invoiceSettingsPatch(parsed.data),
+  });
+  if (error) return onField(error, 'platform_update_settings', INVOICE_SETTINGS_FIELDS);
   refresh();
   return actionOk();
 }

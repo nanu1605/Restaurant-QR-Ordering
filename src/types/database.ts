@@ -1655,10 +1655,26 @@ export type Database = {
           health_slowing_min_orders: number
           health_slowing_percent: number
           id: number
+          invoice_sac_setup_fee: string
+          invoice_sac_subscription: string
+          invoice_signing: string
+          invoice_signing_none_allowed: boolean
           setup_fee_discount_ends_at: string | null
           setup_fee_discount_paise: number
           setup_fee_paise: number
           storage_limit_mb: number | null
+          supplier_address_line1: string
+          supplier_address_line2: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_trade_name: string
+          supplier_website: string
           support_email: string | null
           support_phone: string | null
           trial_days: number
@@ -1673,10 +1689,26 @@ export type Database = {
           health_slowing_min_orders?: number
           health_slowing_percent?: number
           id?: number
+          invoice_sac_setup_fee?: string
+          invoice_sac_subscription?: string
+          invoice_signing?: string
+          invoice_signing_none_allowed?: boolean
           setup_fee_discount_ends_at?: string | null
           setup_fee_discount_paise?: number
           setup_fee_paise?: number
           storage_limit_mb?: number | null
+          supplier_address_line1: string
+          supplier_address_line2?: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_trade_name: string
+          supplier_website: string
           support_email?: string | null
           support_phone?: string | null
           trial_days?: number
@@ -1691,16 +1723,40 @@ export type Database = {
           health_slowing_min_orders?: number
           health_slowing_percent?: number
           id?: number
+          invoice_sac_setup_fee?: string
+          invoice_sac_subscription?: string
+          invoice_signing?: string
+          invoice_signing_none_allowed?: boolean
           setup_fee_discount_ends_at?: string | null
           setup_fee_discount_paise?: number
           setup_fee_paise?: number
           storage_limit_mb?: number | null
+          supplier_address_line1?: string
+          supplier_address_line2?: string | null
+          supplier_cin?: string
+          supplier_city?: string
+          supplier_email?: string
+          supplier_gstin?: string
+          supplier_legal_name?: string
+          supplier_phone?: string
+          supplier_pincode?: string
+          supplier_state_code?: string
+          supplier_trade_name?: string
+          supplier_website?: string
           support_email?: string | null
           support_phone?: string | null
           trial_days?: number
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "platform_settings_supplier_state_code_fkey"
+            columns: ["supplier_state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       platform_snoozes: {
         Row: {

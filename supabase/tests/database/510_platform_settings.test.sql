@@ -1,5 +1,6 @@
 -- Platform settings screen and the permission check (docs/SUPER_ADMIN_PLAN.md
--- 12a; docs/DECISIONS.md SA-2, SA-4, SA-5).
+-- 12a; docs/DECISIONS.md SA-2, SA-4, SA-5), and the invoices' supplier, SACs and
+-- signing (14a; SA-106, SA-108).
 begin;
 select no_plan();
 
@@ -11,11 +12,43 @@ select tests.create_user('nobody@example.test') as nobody \gset
 select has_column('public', 'platform_settings', 'setup_fee_discount_ends_at', 'the offer can have an end');
 select col_is_null('public', 'platform_settings', 'setup_fee_discount_ends_at', 'no end by default');
 
+-- The migration filled in the supplier from the legal pages (14a).
+select ok(
+  (select num_nulls(supplier_legal_name, supplier_trade_name, supplier_address_line1,
+     supplier_city, supplier_pincode, supplier_state_code, supplier_gstin, supplier_cin,
+     supplier_phone, supplier_email, supplier_website) = 0
+   from public.platform_settings),
+  'the supplier''s particulars are all there'
+);
+select col_not_null('public', 'platform_settings', c, c || ' is required')
+from unnest(array['supplier_legal_name', 'supplier_trade_name', 'supplier_address_line1',
+  'supplier_city', 'supplier_pincode', 'supplier_state_code', 'supplier_gstin', 'supplier_cin',
+  'supplier_phone', 'supplier_email', 'supplier_website', 'invoice_sac_subscription',
+  'invoice_sac_setup_fee', 'invoice_signing', 'invoice_signing_none_allowed']) as c;
+select col_default_is('public', 'platform_settings', 'invoice_signing', 'pc_batch',
+  'invoices are signed in PC batches unless chosen otherwise');
+select col_default_is('public', 'platform_settings', 'invoice_signing_none_allowed', 'false',
+  'and unsigned invoices are off unless the local seed turns them on');
+
 -- Known starting point, whatever earlier runs or the e2e screen left behind.
 update public.platform_settings
 set trial_days = 14, grace_days = 7, setup_fee_paise = 99900, setup_fee_discount_paise = 50000,
-    setup_fee_discount_ends_at = null, support_phone = null, support_email = 'help@old.test'
+    setup_fee_discount_ends_at = null, support_phone = null, support_email = 'help@old.test',
+    supplier_legal_name = 'JAINAV INFOTECH PRIVATE LIMITED', supplier_trade_name = 'MenuMesh',
+    supplier_address_line1 = '8A Brejeshwary Annex', supplier_address_line2 = 'Near Bangali Square',
+    supplier_city = 'Indore', supplier_pincode = '452016', supplier_state_code = '23',
+    supplier_gstin = '23AAHCJ6800H1ZS', supplier_cin = 'U62099MP2026PTC087972',
+    supplier_phone = '+91 92441 17127', supplier_email = 'support@menumesh.in',
+    supplier_website = 'menumesh.in', invoice_sac_subscription = '998313',
+    invoice_sac_setup_fee = '998313', invoice_signing = 'pc_batch',
+    invoice_signing_none_allowed = false
 where id = 1;
+-- What the invoice settings add to the row (14a), left out where a check is about the others.
+select array['supplier_legal_name', 'supplier_trade_name', 'supplier_address_line1',
+  'supplier_address_line2', 'supplier_city', 'supplier_pincode', 'supplier_state_code',
+  'supplier_gstin', 'supplier_cin', 'supplier_phone', 'supplier_email', 'supplier_website',
+  'invoice_sac_subscription', 'invoice_sac_setup_fee', 'invoice_signing',
+  'invoice_signing_none_allowed']::text[] as invoice_keys \gset
 
 -- ─── Updating ───────────────────────────────────────────────────────────────
 select tests.authenticate_as_platform_admin(:'admin');
@@ -27,7 +60,7 @@ select public.platform_update_settings('{
 select is(
   -- The health thresholds (stop 12d) are 560's, the plan limits (14d) 670's.
   :'updated'::jsonb - array['health_setup_days', 'health_inactive_days', 'health_slowing_percent', 'health_slowing_min_orders']
-    - array['db_limit_mb', 'storage_limit_mb'],
+    - array['db_limit_mb', 'storage_limit_mb'] - :'invoice_keys'::text[],
   '{"trial_days": 21, "grace_days": 5, "setup_fee_paise": 149900, "setup_fee_discount_paise": 0,
     "setup_fee_discount_ends_at": "2026-12-31T18:30:00+00:00", "support_phone": "+91 98765 43210",
     "support_email": "help@menumesh.test"}'::jsonb,
@@ -68,7 +101,7 @@ select is(
   public.platform_update_settings('{"support_phone": " ", "support_email": null, "setup_fee_discount_ends_at": null}')
     - array['trial_days', 'grace_days', 'setup_fee_paise', 'setup_fee_discount_paise']
     - array['health_setup_days', 'health_inactive_days', 'health_slowing_percent', 'health_slowing_min_orders']
-    - array['db_limit_mb', 'storage_limit_mb'],
+    - array['db_limit_mb', 'storage_limit_mb'] - :'invoice_keys'::text[],
   '{"support_phone": null, "support_email": null, "setup_fee_discount_ends_at": null}'::jsonb,
   'blank or null clears the contacts and the end'
 );
@@ -122,6 +155,149 @@ select throws_ok(
   $$ update public.platform_settings set trial_days = 30 $$, '42501', null,
   'no direct writes, even for platform admins'
 );
+
+-- ─── Invoices: the supplier, the SACs and signing (14a) ─────────────────────
+-- The refusal's code and the field it names, or 'saved'.
+create function pg_temp.settings_error(p_patch jsonb)
+returns text
+language plpgsql
+as $$
+declare
+  v_detail text;
+begin
+  perform public.platform_update_settings(p_patch);
+  return 'saved';
+exception when others then
+  get stacked diagnostics v_detail = pg_exception_detail;
+  return sqlerrm || coalesce(' ' || nullif(v_detail, ''), '');
+end;
+$$;
+
+select public.platform_update_settings('{
+  "supplier_legal_name": "  JAINAV   INFOTECH PRIVATE LIMITED ", "supplier_trade_name": "MenuMesh",
+  "supplier_address_line1": "8A Brejeshwary Annex", "supplier_address_line2": " ",
+  "supplier_city": "Indore", "supplier_pincode": "452 016", "supplier_state_code": "23",
+  "supplier_gstin": " 23aahcj6800h1zs", "supplier_cin": "u62099mp2026ptc087972",
+  "supplier_phone": " +91 92441  17127 ", "supplier_email": "support@menumesh.in",
+  "supplier_website": "MenuMesh.in", "invoice_sac_subscription": "998314",
+  "invoice_sac_setup_fee": " 998313 ", "invoice_signing": "pc_batch"
+}') as invoices \gset
+select is(
+  (select jsonb_object_agg(k, v) from jsonb_each(:'invoices'::jsonb) as e(k, v)
+   where k = any (:'invoice_keys'::text[])),
+  '{"supplier_legal_name": "JAINAV INFOTECH PRIVATE LIMITED", "supplier_trade_name": "MenuMesh",
+    "supplier_address_line1": "8A Brejeshwary Annex", "supplier_address_line2": null,
+    "supplier_city": "Indore", "supplier_pincode": "452016", "supplier_state_code": "23",
+    "supplier_gstin": "23AAHCJ6800H1ZS", "supplier_cin": "U62099MP2026PTC087972",
+    "supplier_phone": "+91 92441 17127", "supplier_email": "support@menumesh.in",
+    "supplier_website": "menumesh.in", "invoice_sac_subscription": "998314",
+    "invoice_sac_setup_fee": "998313", "invoice_signing": "pc_batch",
+    "invoice_signing_none_allowed": false}'::jsonb,
+  'the invoice settings save, tidied: spaces, GSTIN and CIN upper case, the website lower case'
+);
+select is(
+  (select row(before, after)::text from public.audit_logs
+   where action = 'platform_settings.updated' and created_at = now()
+     and after ? 'invoice_sac_subscription'),
+  row('{"supplier_address_line2": "Near Bangali Square", "invoice_sac_subscription": "998313"}'::jsonb,
+    '{"supplier_address_line2": null, "invoice_sac_subscription": "998314"}'::jsonb)::text,
+  'audited like every setting: only what changed'
+);
+select is(
+  pg_temp.settings_error('{"supplier_gstin": "27AAPFU0939F1ZV", "supplier_state_code": "27"}'),
+  'saved', 'a GSTIN in another state comes with that state'
+);
+select is(
+  pg_temp.settings_error('{"supplier_gstin": "23AAHCJ6800H1ZS"}'),
+  'GSTIN_STATE_MISMATCH supplier_state_code', 'and not without it'
+);
+select is(pg_temp.settings_error('{"supplier_state_code": "23"}'),
+  'GSTIN_STATE_MISMATCH supplier_state_code', 'nor the state without the GSTIN');
+select public.platform_update_settings(
+  '{"supplier_gstin": "23AAHCJ6800H1ZS", "supplier_state_code": "23"}');
+
+select is(
+  array[
+    pg_temp.settings_error('{"supplier_legal_name": "  "}'),
+    pg_temp.settings_error('{"supplier_legal_name": null}'),
+    pg_temp.settings_error(jsonb_build_object('supplier_legal_name', repeat('A', 161))),
+    pg_temp.settings_error('{"supplier_legal_name": "जैनव इन्फोटेक"}'),
+    pg_temp.settings_error('{"supplier_trade_name": "MenuMesh ™"}'),
+    pg_temp.settings_error('{"supplier_address_line1": ""}'),
+    pg_temp.settings_error('{"supplier_address_line2": "Near Bangālī Square"}'),
+    pg_temp.settings_error('{"supplier_city": "इंदौर"}'),
+    pg_temp.settings_error('{"supplier_pincode": "45201"}'),
+    pg_temp.settings_error('{"supplier_state_code": "25"}'),
+    pg_temp.settings_error('{"supplier_state_code": "99"}'),
+    pg_temp.settings_error('{"supplier_gstin": "23AAHCJ6800H1ZT"}'),
+    pg_temp.settings_error('{"supplier_gstin": null}'),
+    pg_temp.settings_error('{"supplier_cin": "U62099MP2026PTC08797"}'),
+    pg_temp.settings_error('{"supplier_cin": "X62099MP2026PTC087972"}'),
+    pg_temp.settings_error('{"supplier_phone": "call us"}'),
+    pg_temp.settings_error('{"supplier_phone": "+91 92441 17127 9999 99"}'),
+    pg_temp.settings_error('{"supplier_email": "support"}'),
+    pg_temp.settings_error('{"supplier_website": "https://menumesh.in"}'),
+    pg_temp.settings_error('{"supplier_website": "menumesh"}'),
+    pg_temp.settings_error('{"invoice_sac_subscription": "123456"}'),
+    pg_temp.settings_error('{"invoice_sac_setup_fee": "99831"}'),
+    pg_temp.settings_error('{"invoice_sac_setup_fee": 998313}'),
+    pg_temp.settings_error('{"invoice_signing": "paper"}'),
+    pg_temp.settings_error('{"invoice_signing_none_allowed": true}')
+  ],
+  array[
+    'INVALID_INPUT supplier_legal_name', 'INVALID_INPUT supplier_legal_name',
+    'INVALID_INPUT supplier_legal_name', 'INVALID_INPUT supplier_legal_name',
+    'INVALID_INPUT supplier_trade_name', 'INVALID_INPUT supplier_address_line1',
+    'INVALID_INPUT supplier_address_line2', 'INVALID_INPUT supplier_city',
+    'INVALID_INPUT supplier_pincode', 'INVALID_INPUT supplier_state_code',
+    'INVALID_INPUT supplier_state_code', 'GSTIN_INVALID supplier_gstin',
+    'GSTIN_INVALID supplier_gstin', 'INVALID_INPUT supplier_cin', 'INVALID_INPUT supplier_cin',
+    'INVALID_INPUT supplier_phone', 'INVALID_INPUT supplier_phone',
+    'INVALID_INPUT supplier_email', 'INVALID_INPUT supplier_website',
+    'INVALID_INPUT supplier_website', 'INVALID_INPUT invoice_sac_subscription',
+    'INVALID_INPUT invoice_sac_setup_fee', 'INVALID_INPUT invoice_sac_setup_fee',
+    'INVALID_INPUT invoice_signing', 'INVALID_INPUT invoice_signing_none_allowed'
+  ],
+  'each particular is checked as its column is; the unsigned switch is not a setting'
+);
+
+-- Signing: no signing service is set up, and unsigned invoices only where the seed allows them.
+select is(pg_temp.settings_error('{"invoice_signing": "remote"}'),
+  'SIGNING_MODE_UNAVAILABLE remote', 'no signing service yet');
+select is(pg_temp.settings_error('{"invoice_signing": "none"}'),
+  'SIGNING_MODE_UNAVAILABLE none', 'and never unsigned where it isn''t allowed (staging, production)');
+select tests.clear_auth();
+update public.platform_settings set invoice_signing_none_allowed = true where id = 1;
+select tests.authenticate_as_platform_admin(:'admin');
+select is(public.platform_update_settings('{"invoice_signing": "none"}') ->> 'invoice_signing',
+  'none', 'where the local seed allows it, unsigned can be chosen');
+select is(
+  (select row(before, after)::text from public.audit_logs
+   where action = 'platform_settings.updated' and created_at = now()
+     and after ? 'invoice_signing'),
+  row('{"invoice_signing": "pc_batch"}'::jsonb, '{"invoice_signing": "none"}'::jsonb)::text,
+  'and the choice is audited'
+);
+select is(public.platform_update_settings('{"invoice_signing": "pc_batch"}') ->> 'invoice_signing',
+  'pc_batch', 'and changed back');
+select tests.clear_auth();
+update public.platform_settings set invoice_signing = 'none' where id = 1;
+select throws_ok(
+  $$ update public.platform_settings set invoice_signing_none_allowed = false $$, '23514', null,
+  'unsigned can''t be switched off while it is the choice'
+);
+update public.platform_settings set invoice_signing = 'pc_batch', invoice_signing_none_allowed = false
+where id = 1;
+select throws_ok($$ update public.platform_settings set invoice_signing = 'none' $$, '23514', null,
+  'nor chosen by any other writer where it isn''t allowed');
+select throws_ok($$ update public.platform_settings set supplier_gstin = '23AAHCJ6800H1ZT' $$,
+  '23514', null, 'the table holds the GSTIN check');
+select throws_ok($$ update public.platform_settings set supplier_state_code = '27' $$,
+  '23514', null, 'and the state that goes with it');
+select throws_ok($$ update public.platform_settings set supplier_city = 'Indore ✓' $$,
+  '23514', null, 'and printable ASCII');
+select throws_ok($$ update public.platform_settings set supplier_cin = null $$,
+  '23502', null, 'and every particular but the second address line');
 
 -- ─── Who can call it ────────────────────────────────────────────────────────
 select tests.authenticate_as_platform_admin(:'admin', 'aal1');

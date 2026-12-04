@@ -105,10 +105,14 @@ const MESSAGES: Record<string, Message> = {
   EXPORT_TOO_SOON: 'A download was prepared in the last hour. Use that one, or try again later.',
   WEBHOOK_NOT_FAILED: 'This event has already been processed. Refresh the page.',
 
-  // GST invoices: billing details (docs/DECISIONS.md SA-105)
+  // GST invoices: billing details, the supplier and signing (docs/DECISIONS.md SA-105 to SA-108)
   GSTIN_INVALID: 'That GSTIN isn’t valid. Check it against the GST registration certificate.',
   GSTIN_STATE_MISMATCH: 'Choose the GSTIN’s state: its first two digits are the state code.',
   SEZ_NEEDS_GSTIN: 'An SEZ unit or developer has a GSTIN of its own. Enter it.',
+  SIGNING_MODE_UNAVAILABLE: (mode) =>
+    mode === 'none'
+      ? 'Unsigned invoices are for local testing only. Keep the daily PC batches.'
+      : 'No signing service is set up yet. Keep the daily PC batches.',
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',
