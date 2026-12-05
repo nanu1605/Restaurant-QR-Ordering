@@ -212,8 +212,11 @@ export type RestaurantTaxDocuments = {
   creditNotes: ListedCreditNote[];
 };
 
-function listedEmail(row: z.output<typeof emailRow> | undefined, now: Date): ListedEmail | null {
-  if (!row) return null;
+/** An outbox row as the screens show it; `now` decides whether "Send again" can bring it forward. */
+export function emailState(
+  row: Pick<z.output<typeof emailRow>, 'status' | 'next_attempt_at' | 'last_error' | 'sent_at'>,
+  now: Date,
+): ListedEmail {
   const dueSoon =
     row.status === 'pending' &&
     (row.next_attempt_at === null ||
@@ -225,6 +228,10 @@ function listedEmail(row: z.output<typeof emailRow> | undefined, now: Date): Lis
     lastError: row.last_error,
     canSendAgain: !dueSoon,
   };
+}
+
+function listedEmail(row: z.output<typeof emailRow> | undefined, now: Date): ListedEmail | null {
+  return row ? emailState(row, now) : null;
 }
 
 /** The rows as the screens list them; `now` decides which emails "Send again" can bring forward. */

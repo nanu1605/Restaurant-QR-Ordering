@@ -25,6 +25,23 @@ describe('the navigation by role', () => {
     ]);
   });
 
+  it('gives Finance the GST pages in the Money group', () => {
+    const finance = ['restaurants.view', 'money.view', 'money.record', 'audit.view'];
+    expect(
+      navFor(finance)
+        .find((group) => group.title === 'Money')
+        ?.items.map((item) => [item.label, item.href]),
+    ).toEqual([
+      ['Payments', '/super/money/payments'],
+      ['Dues', '/super/money/dues'],
+      ['Subscriptions', '/super/money/subscriptions'],
+      ['Revenue', '/super/money/revenue'],
+      ['GST register', '/super/money/register'],
+      ['To sign', '/super/money/signing'],
+      ['Pending and held', '/super/money/pending'],
+    ]);
+  });
+
   it('gives an Admin the team page under Settings', () => {
     const all = [...SALES, 'money.view', 'settings.manage', 'team.manage', 'audit.view'];
     expect(

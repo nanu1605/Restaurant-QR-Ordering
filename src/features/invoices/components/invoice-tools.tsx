@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Download, Ellipsis, FilePen, FileX, Mail, Undo2 } from 'lucide-react';
 import Link from 'next/link';
-import { useId, useState, useTransition, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   useForm,
   useWatch,
@@ -43,12 +43,7 @@ import { addDays } from '@/lib/date-range';
 import type { ActionResult } from '@/lib/action-result';
 import { refusalMessage } from '@/lib/db-errors';
 
-import {
-  creditTaxInvoiceInError,
-  recordRefund,
-  reissueTaxInvoice,
-  sendTaxDocumentAgain,
-} from '../actions';
+import { creditTaxInvoiceInError, recordRefund, reissueTaxInvoice } from '../actions';
 import {
   CREDIT_NOTE_HOLD_LABELS,
   CREDIT_NOTE_REASON_LABELS,
@@ -69,6 +64,7 @@ import {
   type ListedInvoice,
 } from '../restaurant-documents';
 import type { TaxSplit } from '../tax';
+import { useSendAgain, type SendAgain } from './send-again-button';
 
 /**
  * The team's tools for one invoice of a restaurant's payment, on its Billing tab
@@ -329,21 +325,6 @@ function DownloadItems({ document }: { document: ListedInvoice | ListedCreditNot
       )}
     </>
   );
-}
-
-type SendAgain = { pending: boolean; send: (document: { id: string; number: string }) => void };
-
-function useSendAgain(): SendAgain {
-  const [pending, startTransition] = useTransition();
-  return {
-    pending,
-    send: (document) =>
-      startTransition(async () => {
-        const result = await sendTaxDocumentAgain(document.id);
-        if (result.ok) toast.success(`${document.number} will be emailed again shortly`);
-        else toast.error(result.error);
-      }),
-  };
 }
 
 function SendAgainItem({

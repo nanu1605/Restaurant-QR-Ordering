@@ -28,6 +28,21 @@ export const SIGNING_BATCH_MAX = 50;
 /** Health flags the signing as late once the oldest document waiting is older than this. */
 export const SIGNING_OVERDUE_DAYS = 2;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a document issued at `issuedAt` has waited to be signed at `now`, in whole days, and
+ * whether that is overdue: more than SIGNING_OVERDUE_DAYS, as Health counts it (Rule 47's 30 days
+ * is the outer limit).
+ */
+export function signingWait(issuedAt: string, now: Date): { days: number; overdue: boolean } {
+  const waited = now.getTime() - new Date(issuedAt).getTime();
+  return {
+    days: Math.max(0, Math.floor(waited / DAY_MS)),
+    overdue: waited > SIGNING_OVERDUE_DAYS * DAY_MS,
+  };
+}
+
 /**
  * How far past the layout's signature box (src/features/invoices/pdf/layout.ts SIGNATURE_BOX) a
  * visible signature may reach, in points (a sixth of an inch): room for a box drawn by hand around

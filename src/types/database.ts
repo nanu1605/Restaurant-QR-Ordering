@@ -4728,6 +4728,10 @@ export type Database = {
       platform_list_notes: { Args: { p_restaurant_id: string }; Returns: Json }
       platform_list_offers: { Args: never; Returns: Json }
       platform_list_payments: { Args: { p_filters: Json }; Returns: Json }
+      platform_list_pending_tax_documents: {
+        Args: { p_filters: Json }
+        Returns: Json
+      }
       platform_list_restaurants: { Args: { p_filters: Json }; Returns: Json }
       platform_list_standees: {
         Args: { p_page?: number; p_status?: string }
@@ -4738,6 +4742,7 @@ export type Database = {
         Args: { p_filters: Json }
         Returns: Json
       }
+      platform_list_tax_documents: { Args: { p_filters: Json }; Returns: Json }
       platform_list_team: { Args: never; Returns: Json }
       platform_mark_alerts_seen: { Args: { p_seen: string }; Returns: string }
       platform_metrics_backfill_usage: {

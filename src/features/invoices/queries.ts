@@ -12,6 +12,17 @@ import {
   type BillingDetailsInput,
 } from './billing-details';
 import {
+  parsePendingDocuments,
+  type PendingDocuments,
+  type PendingFilters,
+} from './pending-documents';
+import {
+  parseRegisterList,
+  registerQuery,
+  type RegisterFilters,
+  type RegisterList,
+} from './register-list';
+import {
   LISTED_CREDIT_NOTE_COLUMNS,
   LISTED_EMAIL_COLUMNS,
   LISTED_INVOICE_COLUMNS,
@@ -167,4 +178,32 @@ export async function getRestaurantTaxDocuments(
     refunds: refunds.data ?? [],
     pending: pending.data ?? [],
   });
+}
+
+/**
+ * A page of the GST register (docs/DECISIONS.md SA-112): the tax invoices and credit notes
+ * issued, as the filters ask, with each one's restaurant and email (money.view; the database
+ * checks it).
+ */
+export async function listTaxDocuments(filters: RegisterFilters): Promise<RegisterList> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_list_tax_documents', {
+    p_filters: registerQuery(filters),
+  });
+  if (error) throw new Error(`Could not load the GST register: ${error.message}`);
+  return parseRegisterList(data);
+}
+
+/**
+ * A page of one list of Pending and held (docs/DECISIONS.md SA-101, SA-110): invoices not issued,
+ * credit notes waiting or held, refunds with no credit note, with every list's count (money.view;
+ * the database checks it).
+ */
+export async function listPendingTaxDocuments(filters: PendingFilters): Promise<PendingDocuments> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_list_pending_tax_documents', {
+    p_filters: { list: filters.list, page: filters.page },
+  });
+  if (error) throw new Error(`Could not load the pending tax documents: ${error.message}`);
+  return parsePendingDocuments(data);
 }

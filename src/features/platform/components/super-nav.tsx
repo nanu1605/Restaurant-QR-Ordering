@@ -7,6 +7,9 @@ import {
   ChartColumn,
   ChartLine,
   CreditCard,
+  FileClock,
+  FileSignature,
+  FileSpreadsheet,
   Funnel,
   HandCoins,
   Inbox,
@@ -72,6 +75,25 @@ const NAV: NavGroup[] = [
         permission: 'restaurants.view',
       },
       { href: '/super/money/revenue', label: 'Revenue', icon: ChartLine, permission: 'money.view' },
+      // GST invoices (docs/SUPER_ADMIN_PLAN.md 14a's Finance pages, in this group: SA-112).
+      {
+        href: '/super/money/register',
+        label: 'GST register',
+        icon: FileSpreadsheet,
+        permission: 'money.view',
+      },
+      {
+        href: '/super/money/signing',
+        label: 'To sign',
+        icon: FileSignature,
+        permission: 'money.view',
+      },
+      {
+        href: '/super/money/pending',
+        label: 'Pending and held',
+        icon: FileClock,
+        permission: 'money.view',
+      },
     ],
   },
   {

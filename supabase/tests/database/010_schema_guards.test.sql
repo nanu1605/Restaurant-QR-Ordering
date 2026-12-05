@@ -300,7 +300,10 @@ select set_eq(
       ('public.platform_send_tax_document_again'),
       -- the register for the CA's export and the year's archive, and its PDFs (money.view)
       ('public.platform_tax_register'),
-      ('public.platform_tax_document_pdfs')
+      ('public.platform_tax_document_pdfs'),
+      -- the Money group's GST register and Pending and held pages (money.view)
+      ('public.platform_list_tax_documents'),
+      ('public.platform_list_pending_tax_documents')
   $$,
   'authenticated can execute only the allowlisted functions'
 );
