@@ -98,6 +98,11 @@ export type Email = {
   subject: string;
   html: string;
   text: string;
+  /**
+   * Where a reply goes in place of `from`: one address its form has already checked, since it
+   * becomes the Reply-To header. None by default.
+   */
+  replyTo?: string;
   /** Resend sends one email per key (for 24 hours), however often it is asked. */
   idempotencyKey: string;
 };
@@ -146,6 +151,7 @@ async function post(config: EmailConfig, email: Email): Promise<string> {
         body: JSON.stringify({
           from: config.from,
           to: email.to,
+          ...(email.replyTo ? { reply_to: email.replyTo } : {}),
           subject: email.subject,
           html: email.html,
           text: email.text,

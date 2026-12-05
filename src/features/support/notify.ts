@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 import {
   CONTACT_METHOD_LABELS,
+  isContactEmail,
   SUPPORT_TOPIC_LABELS,
   type ContactMethod,
   type SupportTopic,
@@ -102,6 +103,10 @@ export async function notifySupportRequest(requestId: string): Promise<void> {
         },
         getPublicEnv().NEXT_PUBLIC_APP_URL,
       ),
+      // Replies reach whoever asked, when they asked to be emailed: their address, checked again
+      // as the form checks it since it becomes a header. A call or WhatsApp request has none.
+      replyTo:
+        row.contact_method === 'email' && isContactEmail(row.contact) ? row.contact : undefined,
       idempotencyKey: `support/${requestId}`,
     });
   } catch (error) {
