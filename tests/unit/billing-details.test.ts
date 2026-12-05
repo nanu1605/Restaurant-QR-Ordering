@@ -21,6 +21,7 @@ import {
 import {
   gstinCheckCharacter,
   gstinProblem,
+  gstinStateCode,
   isValidGstin,
   normalizeGstin,
 } from '@/features/invoices/gstin';
@@ -80,6 +81,14 @@ describe('the GSTIN check', () => {
 
   it('is typed in any case and with spaces', () => {
     expect(normalizeGstin(' 27aapfu 0939f1zv ')).toBe('27AAPFU0939F1ZV');
+  });
+
+  it('names its state once it is whole and valid, as the forms lock the state from it', () => {
+    expect(gstinStateCode(' 27aapfu0939f1zv')).toBe('27');
+    expect(gstinStateCode(withCode('28'))).toBe('28');
+    expect(gstinStateCode('27AAPFU0939F1ZW')).toBeNull();
+    expect(gstinStateCode('27AAPFU0939')).toBeNull();
+    expect(gstinStateCode('')).toBeNull();
   });
 });
 

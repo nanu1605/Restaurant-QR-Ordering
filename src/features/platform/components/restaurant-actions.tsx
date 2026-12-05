@@ -17,17 +17,11 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useState, useTransition, type ReactNode } from 'react';
-import {
-  Controller,
-  useForm,
-  useWatch,
-  type FieldValues,
-  type Path,
-  type UseFormSetError,
-} from 'react-hook-form';
+import { useId, useState, useTransition } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import { FormDialog } from '@/components/shared/form-dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,15 +34,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { DialogClose, DialogFooter } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,7 +52,7 @@ import {
 import { parsePriceInput } from '@/features/menu/schemas';
 import { splitGst, withGst } from '@/features/subscriptions/gst';
 import { StartSupportSessionForm } from '@/features/support/components/start-support-session';
-import type { ActionResult } from '@/lib/action-result';
+import { applyActionResult } from '@/lib/action-result';
 import { APP_NAME } from '@/lib/config';
 import { addDays, isDate } from '@/lib/date-range';
 import { refusalMessage } from '@/lib/db-errors';
@@ -483,44 +469,6 @@ export function DuesActions({
   );
 }
 
-function FormDialog({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {open && children}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function applyResult<T extends FieldValues, R>(
-  result: ActionResult<R>,
-  setError: UseFormSetError<T>,
-): boolean {
-  if (result.ok) return true;
-  for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
-    setError(key as Path<T>, { message });
-  }
-  if (!result.fieldErrors) setError('root' as Path<T>, { message: result.error });
-  return false;
-}
-
 function FormFooter({
   pending,
   label,
@@ -592,7 +540,7 @@ function ExtendTrialForm({ restaurantId, onDone }: { restaurantId: string; onDon
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await extendTrial(restaurantId, values), setError)) return;
+    if (!applyActionResult(await extendTrial(restaurantId, values), setError)) return;
     toast.success('Trial extended');
     onDone();
   });
@@ -640,7 +588,7 @@ function ChangePlanForm({
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await changePlan(restaurantId, values), setError)) return;
+    if (!applyActionResult(await changePlan(restaurantId, values), setError)) return;
     toast.success('Plan changed');
     onDone();
   });
@@ -746,7 +694,7 @@ function ManualPaymentForm({
       setError('invoicedByHand', { message: result.error });
       return;
     }
-    if (!applyResult(result, setError)) return;
+    if (!applyActionResult(result, setError)) return;
     if (values.purpose === 'setup_fee') {
       toast.success('Setup fee recorded');
     } else if (result.ok && !result.data.extended) {
@@ -915,7 +863,7 @@ function SuspendForm({ restaurantId, onDone }: { restaurantId: string; onDone: (
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await suspendRestaurant(restaurantId, values), setError)) return;
+    if (!applyActionResult(await suspendRestaurant(restaurantId, values), setError)) return;
     toast.success('Restaurant suspended');
     onDone();
   });
@@ -1004,7 +952,7 @@ function PaymentLinkForm({
       setGated(true);
       return;
     }
-    if (!applyResult(result, setError) || !result.ok) return;
+    if (!applyActionResult(result, setError)) return;
     toast.success('Payment link created');
     setSent(result.data);
   });
@@ -1227,7 +1175,7 @@ function OwnerPasswordForm({ memberId, onDone }: { memberId: string; onDone: () 
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await resetOwnerPassword(memberId, values), setError)) return;
+    if (!applyActionResult(await resetOwnerPassword(memberId, values), setError)) return;
     toast.success('New password set');
     onDone();
   });

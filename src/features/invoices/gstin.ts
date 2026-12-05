@@ -41,3 +41,16 @@ export function isValidGstin(gstin: string): boolean {
 export function normalizeGstin(text: string): string {
   return text.replace(/\s+/g, '').toUpperCase();
 }
+
+/** The state a full, valid GSTIN gives (its first two digits), or null. */
+export function gstinStateCode(text: string): string | null {
+  const gstin = normalizeGstin(text);
+  return isValidGstin(gstin) ? gstin.slice(0, 2) : null;
+}
+
+/** A GSTIN field upper-cased as it is typed, the caret kept where it was. */
+export function upperCaseAsTyped(input: HTMLInputElement): void {
+  const { selectionStart, selectionEnd } = input;
+  input.value = input.value.toUpperCase();
+  input.setSelectionRange(selectionStart, selectionEnd);
+}

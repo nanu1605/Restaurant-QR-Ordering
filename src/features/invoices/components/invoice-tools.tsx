@@ -4,26 +4,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Download, Ellipsis, FilePen, FileX, Mail, Undo2 } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState, type ReactNode } from 'react';
-import {
-  useForm,
-  useWatch,
-  type FieldValues,
-  type Path,
-  type UseFormSetError,
-} from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import { FormDialog } from '@/components/shared/form-dialog';
 import { Money } from '@/components/shared/money';
 import { Button, buttonVariants } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { DialogClose, DialogFooter } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,8 +26,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { formatPriceInput, parsePriceInput } from '@/features/menu/schemas';
 import { formatDate, MANUAL_MODE_LABELS, MANUAL_MODES } from '@/features/platform/platform';
+import { applyActionResult } from '@/lib/action-result';
 import { addDays } from '@/lib/date-range';
-import type { ActionResult } from '@/lib/action-result';
 import { refusalMessage } from '@/lib/db-errors';
 
 import { creditTaxInvoiceInError, recordRefund, reissueTaxInvoice } from '../actions';
@@ -77,7 +64,7 @@ import { useSendAgain, type SendAgain } from './send-again-button';
 
 const ITEM = 'min-h-11 px-2 md:min-h-9';
 const SELECT_CLASS =
-  'h-9 w-full rounded-lg border border-input bg-surface px-2.5 text-base text-ink outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm';
+  'h-11 w-full rounded-lg border border-input bg-surface px-2.5 text-base text-ink outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9 md:text-sm';
 
 /** The payment an invoice is for, as its tools need it. */
 export type ToolsPayment = {
@@ -185,7 +172,7 @@ export function InvoiceTools({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <ToolDialog
+      <FormDialog
         open={open === 'refund'}
         onClose={close}
         title="Record refund"
@@ -210,10 +197,10 @@ export function InvoiceTools({
             doesn’t show here, the nightly Razorpay check flags it.
           </Refusal>
         )}
-      </ToolDialog>
+      </FormDialog>
       {invoice && (
         <>
-          <ToolDialog
+          <FormDialog
             open={open === 'reissue'}
             onClose={close}
             title={`Correct and reissue ${invoice.number}?`}
@@ -226,8 +213,8 @@ export function InvoiceTools({
               today={today}
               onClose={close}
             />
-          </ToolDialog>
-          <ToolDialog
+          </FormDialog>
+          <FormDialog
             open={open === 'in_error'}
             onClose={close}
             title={`Credit ${invoice.number} as issued in error?`}
@@ -247,7 +234,7 @@ export function InvoiceTools({
                 onDone={close}
               />
             )}
-          </ToolDialog>
+          </FormDialog>
         </>
       )}
     </>
@@ -349,32 +336,6 @@ function SendAgainItem({
 
 // ─── Dialogs ─────────────────────────────────────────────────────────────────
 
-function ToolDialog({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {open && children}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** Why it can't be done, and a way out. */
 function Refusal({
   children,
@@ -396,18 +357,6 @@ function Refusal({
       </DialogFooter>
     </div>
   );
-}
-
-function applyResult<T extends FieldValues, R>(
-  result: ActionResult<R>,
-  setError: UseFormSetError<T>,
-): result is { ok: true; data: R } {
-  if (result.ok) return true;
-  for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
-    setError(key as Path<T>, { message });
-  }
-  if (!result.fieldErrors) setError('root' as Path<T>, { message: result.error });
-  return false;
 }
 
 /** What a credit note credits, part by part, as the database will issue it, and why. */
@@ -543,7 +492,7 @@ function RefundForm({
     if (!review) return;
     setRecording(true);
     const result = await recordRefund(payment.id, review).finally(() => setRecording(false));
-    if (!applyResult(result, setError)) {
+    if (!applyActionResult(result, setError)) {
       setReview(null);
       return;
     }
@@ -597,7 +546,7 @@ function RefundForm({
           <Input
             id={`${ids}-amount`}
             inputMode="decimal"
-            className="h-9"
+            className="h-11 md:h-9"
             aria-invalid={errors.amount ? true : undefined}
             {...register('amount')}
           />
@@ -628,7 +577,7 @@ function RefundForm({
         <Input
           id={`${ids}-day`}
           type="date"
-          className="h-9"
+          className="h-11 md:h-9"
           min={earliest}
           max={today}
           aria-invalid={errors.refundedOn ? true : undefined}
@@ -740,13 +689,13 @@ function CorrectionForm({
   const onSubmit = handleSubmit(async (values) => {
     if (kind === 'reissue') {
       const result = await reissueTaxInvoice(invoice.id, values);
-      if (!applyResult(result, setError)) return;
+      if (!applyActionResult(result, setError)) return;
       toast.success(
         `Credit note ${result.data.creditNoteNumber} and invoice ${result.data.invoiceNumber} issued.`,
       );
     } else {
       const result = await creditTaxInvoiceInError(invoice.id, values);
-      if (!applyResult(result, setError)) return;
+      if (!applyActionResult(result, setError)) return;
       toast.success(`Credit note ${result.data.creditNoteNumber} issued.`);
     }
     onDone();

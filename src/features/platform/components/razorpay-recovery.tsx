@@ -4,24 +4,17 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Ban } from 'lucide-react';
 import Link from 'next/link';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
-import { useForm, type FieldValues, type Path, type UseFormSetError } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import { FormDialog } from '@/components/shared/form-dialog';
 import { Money, withRupee } from '@/components/shared/money';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { DialogClose, DialogFooter } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import type { ActionResult } from '@/lib/action-result';
+import { applyActionResult } from '@/lib/action-result';
 import { GENERIC_ERROR } from '@/lib/db-errors';
 
 import { dismissRazorpayFinding, recordFromRazorpay, recordRefundFromRazorpay } from '../actions';
@@ -48,18 +41,6 @@ import {
  * issued as it is recorded), the refunds a recorded payment still has to record, and dismissing a
  * finding with a reason (asked first: it can't be undone). Every result and refusal is in words.
  */
-
-function applyResult<T extends FieldValues, R>(
-  result: ActionResult<R>,
-  setError: UseFormSetError<T>,
-): result is { ok: true; data: R } {
-  if (result.ok) return true;
-  for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
-    setError(key as Path<T>, { message });
-  }
-  if (!result.fieldErrors) setError('root' as Path<T>, { message: result.error });
-  return false;
-}
 
 // ─── Results ─────────────────────────────────────────────────────────────────
 
@@ -192,7 +173,7 @@ export function RecordPaymentByIdForm({ disabled }: { disabled: string | null })
   const onSubmit = handleSubmit(async (values) => {
     setRecorded(null);
     const result = await recordFromRazorpay(values);
-    if (!applyResult(result, setError)) return;
+    if (!applyActionResult(result, setError)) return;
     toast.success('Payment recorded');
     setRecorded(result.data);
     reset({ paymentId: '' });
@@ -254,7 +235,7 @@ export function RecordRefundByIdForm({ disabled }: { disabled: string | null }) 
   const onSubmit = handleSubmit(async (values) => {
     setRecorded(null);
     const result = await recordRefundFromRazorpay(values);
-    if (!applyResult(result, setError)) return;
+    if (!applyActionResult(result, setError)) return;
     toast.success('Refund recorded');
     setRecorded(result.data);
     reset({ refundId: '' });
@@ -400,32 +381,6 @@ export function FindingActions({
   );
 }
 
-function FindingDialog({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {open && children}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** Record from Razorpay for one finding: asked first, then what it recorded, or why not. */
 function RecordDialog({
   open,
@@ -440,7 +395,7 @@ function RecordDialog({
 }) {
   const refund = finding.kind === 'unrecorded_refund';
   return (
-    <FindingDialog
+    <FormDialog
       open={open}
       onClose={onClose}
       title={refund ? 'Record a refund from Razorpay' : 'Record a payment from Razorpay'}
@@ -451,7 +406,7 @@ function RecordDialog({
       }
     >
       <RecordBody finding={finding} id={id} onClose={onClose} />
-    </FindingDialog>
+    </FormDialog>
   );
 }
 
@@ -579,14 +534,14 @@ function DismissDialog({
   finding: Finding;
 }) {
   return (
-    <FindingDialog
+    <FormDialog
       open={open}
       onClose={onClose}
       title={`Dismiss: ${RAZORPAY_FINDING_LABELS[finding.kind]}`}
       description={dismissDescription(finding)}
     >
       <DismissForm finding={finding} onDone={onClose} />
-    </FindingDialog>
+    </FormDialog>
   );
 }
 
@@ -603,7 +558,7 @@ function DismissForm({ finding, onDone }: { finding: Finding; onDone: () => void
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await dismissRazorpayFinding(values), setError)) return;
+    if (!applyActionResult(await dismissRazorpayFinding(values), setError)) return;
     toast.success(`${finding.razorpayId} dismissed`);
     onDone();
   });

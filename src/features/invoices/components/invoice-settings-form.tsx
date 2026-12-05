@@ -12,7 +12,7 @@ import { formatDateTime } from '@/features/platform/platform';
 
 import { updateInvoiceSettings } from '../actions';
 import { gstState, gstStateLabel, SELECTABLE_GST_STATES } from '../gst-states';
-import { isValidGstin, normalizeGstin } from '../gstin';
+import { gstinStateCode, upperCaseAsTyped } from '../gstin';
 import {
   INVOICE_SIGNING_LABELS,
   INVOICE_SIGNING_MODES,
@@ -45,12 +45,6 @@ export const SIGNING_HINTS: Record<InvoiceSigningMode, string> = {
   none: 'Each document’s unsigned PDF is the copy its restaurant receives. For local testing only.',
 };
 
-/** The state a full, valid GSTIN gives (its first two digits), or null. */
-function stateFromGstin(text: string): string | null {
-  const gstin = normalizeGstin(text);
-  return isValidGstin(gstin) ? gstin.slice(0, 2) : null;
-}
-
 type TextName = Exclude<Path<InvoiceSettingsInput>, 'supplierStateCode' | 'signing'>;
 
 export function InvoiceSettingsSection({
@@ -77,7 +71,7 @@ export function InvoiceSettingsSection({
   });
 
   // A valid GSTIN names the state: it is set from it and can't be chosen apart from it.
-  const gstinState = stateFromGstin(useWatch({ control, name: 'supplierGstin' }) ?? '');
+  const gstinState = gstinStateCode(useWatch({ control, name: 'supplierGstin' }) ?? '');
   const stateCode = useWatch({ control, name: 'supplierStateCode' });
   const signing = useWatch({ control, name: 'signing' });
   const states = [...SELECTABLE_GST_STATES];
@@ -94,7 +88,7 @@ export function InvoiceSettingsSection({
 
   const gstinField = register('supplierGstin', {
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-      const fromGstin = stateFromGstin(event.target.value);
+      const fromGstin = gstinStateCode(event.target.value);
       if (fromGstin) {
         setValue('supplierStateCode', fromGstin, { shouldDirty: true, shouldValidate: true });
       }
@@ -212,10 +206,7 @@ export function InvoiceSettingsSection({
                 aria-describedby={describedBy(gstinId, true, errors.supplierGstin)}
                 {...gstinField}
                 onChange={(event) => {
-                  const input = event.target;
-                  const { selectionStart, selectionEnd } = input;
-                  input.value = input.value.toUpperCase();
-                  input.setSelectionRange(selectionStart, selectionEnd);
+                  upperCaseAsTyped(event.target);
                   return gstinField.onChange(event);
                 }}
               />

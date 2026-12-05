@@ -20,7 +20,7 @@ import {
   type BillingDetailsInput,
 } from '../billing-details';
 import { gstState, gstStateLabel, SELECTABLE_GST_STATES } from '../gst-states';
-import { isValidGstin, normalizeGstin } from '../gstin';
+import { gstinStateCode, upperCaseAsTyped } from '../gstin';
 
 /**
  * A restaurant's billing details (docs/DECISIONS.md SA-105): what its GST invoices are made out to,
@@ -145,12 +145,6 @@ function BillingDetailsFacts({
   );
 }
 
-/** The state a full, valid GSTIN gives (its first two digits), or null. */
-function stateFromGstin(text: string): string | null {
-  const gstin = normalizeGstin(text);
-  return isValidGstin(gstin) ? gstin.slice(0, 2) : null;
-}
-
 export function BillingDetailsForm({
   audience,
   restaurantId,
@@ -180,7 +174,7 @@ export function BillingDetailsForm({
   });
 
   // A valid GSTIN names the state: it is set from it and can't be chosen apart from it.
-  const gstinState = stateFromGstin(useWatch({ control, name: 'gstin' }) ?? '');
+  const gstinState = gstinStateCode(useWatch({ control, name: 'gstin' }) ?? '');
   const stateCode = useWatch({ control, name: 'stateCode' });
   const states = [...SELECTABLE_GST_STATES];
   for (const code of [gstinState, stateCode]) {
@@ -190,7 +184,7 @@ export function BillingDetailsForm({
 
   const gstinField = register('gstin', {
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-      const fromGstin = stateFromGstin(event.target.value);
+      const fromGstin = gstinStateCode(event.target.value);
       if (fromGstin) setValue('stateCode', fromGstin, { shouldDirty: true, shouldValidate: true });
     },
   });
@@ -274,10 +268,7 @@ export function BillingDetailsForm({
             aria-describedby={`${gstinId}-hint${errors.gstin ? ` ${gstinId}-error` : ''}`}
             {...gstinField}
             onChange={(event) => {
-              const input = event.target;
-              const { selectionStart, selectionEnd } = input;
-              input.value = input.value.toUpperCase();
-              input.setSelectionRange(selectionStart, selectionEnd);
+              upperCaseAsTyped(event.target);
               return gstinField.onChange(event);
             }}
           />
