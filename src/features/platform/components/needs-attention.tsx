@@ -3,8 +3,10 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { Money } from '@/components/shared/money';
+import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 
+import { invoiceReviewHref, reviewReasonText, summaryLine } from '@/features/invoices/attention';
 import { ONBOARDING_STEP_LABELS } from '@/features/onboarding/onboarding';
 import { SUPPORT_STATUS_LABELS, SUPPORT_TOPIC_LABELS } from '@/features/support/support';
 import { emailKindLabel, formatBytes, jobLabel } from '@/features/system/system';
@@ -21,7 +23,7 @@ import {
   type DuesRow,
 } from '../platform';
 import { DuesContact } from './dues-contact';
-import { DuesActions, type LinkDefaults } from './restaurant-actions';
+import { DuesActions, type LinkDefaults, type PaymentInvoicing } from './restaurant-actions';
 import { SnoozeMenu } from './snooze-menu';
 
 // Where each group's full list lives.
@@ -102,11 +104,20 @@ function CallButton({ phone, name }: { phone: string | null; name: string }) {
   );
 }
 
+/** What the rows need besides their own data. */
+type ItemContext = {
+  linkDefaults: (row: DuesRow) => LinkDefaults | null;
+  /** What recording a payment or sending a link needs to know first (SA-101, SA-105). */
+  invoicing: (restaurantId: string) => PaymentInvoicing;
+  /** When the page is drawn: whether signing is late. */
+  now: Date;
+};
+
 function duesItem(
   group: 'payment_failed' | 'trial_ending' | 'needs_payment',
   key: string,
   row: DuesRow,
-  linkDefaults: (row: DuesRow) => LinkDefaults | null,
+  { linkDefaults, invoicing }: ItemContext,
 ) {
   const payment = (
     <DuesActions
@@ -120,6 +131,7 @@ function duesItem(
         currentPeriodEnd: row.current_period_end,
       })}
       linkDefaults={linkDefaults(row)}
+      invoicing={invoicing(row.restaurant_id)}
     />
   );
   const due = (
@@ -181,12 +193,69 @@ function duesItem(
   );
 }
 
-function items(group: AttentionGroupList, linkDefaults: (row: DuesRow) => LinkDefaults | null) {
+function items(group: AttentionGroupList, context: ItemContext) {
   switch (group.group) {
     case 'payment_failed':
     case 'trial_ending':
     case 'needs_payment':
-      return group.items.map(({ key, data }) => duesItem(group.group, key, data, linkDefaults));
+      return group.items.map(({ key, data }) => duesItem(group.group, key, data, context));
+    // GST invoices and Razorpay money (SA-101, SA-108 to SA-111): a summary a kind, each with
+    // the Money page that lists them.
+    case 'razorpay':
+    case 'tax_documents':
+    case 'tax_documents_pending':
+      return group.items.map(({ key, data }) => {
+        const line = summaryLine(data, context.now);
+        return (
+          <Row
+            key={key}
+            itemKey={key}
+            label={line.title}
+            title={
+              <span className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                {line.title}
+                {line.overdue && <Badge variant="destructive">Overdue</Badge>}
+              </span>
+            }
+            details={line.details}
+            action={
+              line.page && (
+                <Link
+                  href={line.page.href}
+                  aria-label={`Open ${line.page.name}: ${line.title.toLowerCase()}`}
+                  className={actionClass}
+                >
+                  Open
+                </Link>
+              )
+            }
+          />
+        );
+      });
+    // Invoices made out without billing details that a reissue can still correct (SA-105).
+    case 'invoice_review':
+      return group.items.map(({ key, data }) => (
+        <Row
+          key={key}
+          itemKey={key}
+          label={`${data.name}, ${data.number}`}
+          title={<RestaurantLink id={data.restaurant_id} name={data.name} />}
+          details={[
+            `Tax invoice ${data.number}, issued ${formatShortDate(data.issued_at)}`,
+            reviewReasonText(data.review_reasons),
+            'Add or check its billing details, then Correct and reissue',
+          ]}
+          action={
+            <Link
+              href={invoiceReviewHref(data.restaurant_id)}
+              aria-label={`Open the billing of ${data.name}`}
+              className={actionClass}
+            >
+              Open billing
+            </Link>
+          }
+        />
+      ));
     case 'new_leads':
       return group.items.map(({ key, data }) => (
         <Row
@@ -389,9 +458,18 @@ function items(group: AttentionGroupList, linkDefaults: (row: DuesRow) => LinkDe
 export function NeedsAttention({
   attention,
   linkDefaults,
+  invoicing = () => ({}),
+  now = new Date(),
 }: {
   attention: Attention;
   linkDefaults: (row: DuesRow) => LinkDefaults | null;
+  /**
+   * Whether a restaurant has billing details, and when GST invoices began: the payment forms
+   * then ask for them up front. Unknown, the server's refusal says it.
+   */
+  invoicing?: (restaurantId: string) => PaymentInvoicing;
+  /** When the page is drawn: whether signing is late. */
+  now?: Date;
 }) {
   return (
     <section aria-labelledby="attention-heading" className="flex flex-col gap-3">
@@ -430,7 +508,7 @@ export function NeedsAttention({
                     </Link>
                   )}
                 </div>
-                <ul className="flex flex-col">{items(group, linkDefaults)}</ul>
+                <ul className="flex flex-col">{items(group, { linkDefaults, invoicing, now })}</ul>
               </section>
             );
           })}

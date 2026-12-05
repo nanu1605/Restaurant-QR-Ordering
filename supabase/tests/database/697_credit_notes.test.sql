@@ -1127,13 +1127,15 @@ select tests.clear_auth();
 -- ─── 14. Health ─────────────────────────────────────────────────────────────
 select is(
   (select array_agg(k order by k) from jsonb_object_keys(private.tax_document_health()) as k),
-  array['credit_notes_pending', 'emails_failing', 'oldest_email_failing_at',
-    'oldest_pdf_waiting_at', 'oldest_pending_at', 'oldest_to_sign_at', 'pdfs_waiting', 'pending',
-    'razorpay_paid_count_gaps', 'razorpay_unrecorded', 'razorpay_unrecorded_refunds',
-    'refunds_held', 'refunds_unissued', 'refunds_withheld', 'remote_to_sign', 'series',
-    'signing_overdue', 'to_sign', 'unissued', 'unmatched_refunds'],
+  array['credit_notes_pending', 'emails_failing', 'needs_review', 'oldest_email_failing_at',
+    'oldest_needs_review_at', 'oldest_pdf_waiting_at', 'oldest_pending_at', 'oldest_to_sign_at',
+    'pdfs_waiting', 'pending', 'razorpay_paid_count_gaps', 'razorpay_unrecorded',
+    'razorpay_unrecorded_refunds', 'refunds_held', 'refunds_held_recent', 'refunds_unissued',
+    'refunds_withheld', 'remote_to_sign', 'series', 'signing_overdue', 'to_sign', 'unissued',
+    'unmatched_refunds'],
   'Health says how invoices, credit notes and refunds stand, which wait for a PDF or to be signed, '
-    || 'whose emails need the team, and Razorpay payments and refunds not recorded'
+    || 'whose emails need the team, which invoices to review, and Razorpay payments and refunds '
+    || 'not recorded'
 );
 select (private.tax_document_health() ->> 'refunds_unissued')::int as unissued_before \gset
 alter table public.subscription_refunds disable trigger issue_credit_note;

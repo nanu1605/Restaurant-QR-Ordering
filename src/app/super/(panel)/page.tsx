@@ -6,6 +6,10 @@ import { Money } from '@/components/shared/money';
 import { PageHeader } from '@/components/shared/page-header';
 import { buttonVariants } from '@/components/ui/button';
 import {
+  getRestaurantsWithBillingDetails,
+  getTaxInvoicesFromDay,
+} from '@/features/invoices/queries';
+import {
   MrrChart,
   NewRestaurantsChart,
   UsageChart,
@@ -63,7 +67,7 @@ export default async function SuperHomePage({ searchParams }: PageProps<'/super'
   const denied = (await searchParams).denied === '1';
   const kinds = activityKindsFor({ money, growth, support, audit });
   const activityKinds: ActivityKind[] | undefined = params.kind ? [params.kind] : [...kinds];
-  const [home, attention, activity, plans, setupFee] = await Promise.all([
+  const [home, attention, activity, plans, setupFee, taxInvoicesFrom] = await Promise.all([
     getHome(params.period),
     getNeedsAttention(),
     // A cursor from an old link that no longer reads starts again from the newest.
@@ -72,7 +76,20 @@ export default async function SuperHomePage({ searchParams }: PageProps<'/super'
     ),
     listPlans(),
     getSetupFee(),
+    // Money received before GST invoices began was invoiced by hand (SA-101).
+    money ? getTaxInvoicesFromDay() : undefined,
   ]);
+  // Recording a payment or sending a link needs billing details first (SA-105): the money rows
+  // of Needs attention ask for them up front, as Dues does.
+  const withBillingDetails = money
+    ? await getRestaurantsWithBillingDetails(
+        attention.groups.flatMap((group) =>
+          group.group === 'payment_failed' || group.group === 'needs_payment'
+            ? group.items.map((item) => item.data.restaurant_id)
+            : [],
+        ),
+      )
+    : null;
   const today = todayInIndia();
   const { charts } = home;
   const historyNote = home.history_starts_on
@@ -107,6 +124,11 @@ export default async function SuperHomePage({ searchParams }: PageProps<'/super'
       <NeedsAttention
         attention={attention}
         linkDefaults={duesLinkDefaults(plans, setupFee, razorpayConfig() !== null)}
+        invoicing={
+          withBillingDetails
+            ? (id) => ({ billingDetails: withBillingDetails.has(id), taxInvoicesFrom })
+            : undefined
+        }
       />
 
       <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">

@@ -157,6 +157,12 @@ select is(
     'platform_list_razorpay_findings: money.view', 'platform_list_tax_documents: money.view'],
   'and the GST register, Pending and held, and Razorpay check pages, with money.view'
 );
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name = 'platform_tax_document_health'),
+  array['platform_tax_document_health: money.view'],
+  'and System health''s counts of GST invoice work, with money.view'
+);
 
 -- Who should be refused what, worked out before acting as each role.
 create temp table sa640_matrix on commit drop as

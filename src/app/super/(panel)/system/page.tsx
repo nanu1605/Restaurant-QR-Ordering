@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import { PageHeader } from '@/components/shared/page-header';
+import { getTaxDocumentHealth } from '@/features/invoices/queries';
 import { EmailLookup } from '@/features/system/components/email-lookup';
 import { SentrySection, VersionsSection } from '@/features/system/components/external-checks';
 import {
   EmailSection,
+  GstInvoicesSection,
   JobsSection,
   MenuImportsSection,
   Section,
@@ -31,14 +33,17 @@ function Loading({ id, title }: { id: string; title: string }) {
 
 /**
  * System health (docs/SUPER_ADMIN_PLAN.md 14d, docs/DECISIONS.md SA-86+):
- * scheduled jobs, webhooks, email, errors, space, menu imports and versions.
+ * scheduled jobs, webhooks, email, GST invoices (for members who see money:
+ * SA-101, SA-108 to SA-111), errors, space, menu imports and versions.
  * Sentry and the deployments stream in after the rest.
  */
 export default async function SuperSystemPage() {
   await requirePlatformPermission('system.view');
-  const [system, canEditLimits] = await Promise.all([
+  const [system, canEditLimits, gst] = await Promise.all([
     getSystem(),
     hasPlatformPermission('settings.manage'),
+    // Invoice work is money's business: Support, which sees System health, doesn't see it.
+    hasPlatformPermission('money.view').then((money) => (money ? getTaxDocumentHealth() : null)),
   ]);
 
   return (
@@ -55,6 +60,7 @@ export default async function SuperSystemPage() {
         bounces={Boolean(getServerEnv().RESEND_WEBHOOK_SECRET)}
         lookup={<EmailLookup />}
       />
+      {gst && <GstInvoicesSection health={gst} now={new Date()} />}
       <Suspense fallback={<Loading id="errors-heading" title="Errors" />}>
         <SentrySection />
       </Suspense>

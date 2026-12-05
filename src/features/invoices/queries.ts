@@ -4,6 +4,7 @@ import { todayInIndia } from '@/features/platform/platform';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
+import { parseTaxDocumentHealth, type TaxDocumentHealth } from './attention';
 import {
   BILLING_DETAILS_COLUMNS,
   billingDetailsPrefill,
@@ -211,4 +212,15 @@ export async function listPendingTaxDocuments(filters: PendingFilters): Promise<
   });
   if (error) throw new Error(`Could not load the pending tax documents: ${error.message}`);
   return parsePendingDocuments(data);
+}
+
+/**
+ * How GST invoice work stands (docs/DECISIONS.md SA-101, SA-108 to SA-111): what
+ * private.tax_document_health() counts, for System health (money.view; the database checks it).
+ */
+export async function getTaxDocumentHealth(): Promise<TaxDocumentHealth> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_tax_document_health');
+  if (error) throw new Error(`Could not load the GST invoice checks: ${error.message}`);
+  return parseTaxDocumentHealth(data);
 }

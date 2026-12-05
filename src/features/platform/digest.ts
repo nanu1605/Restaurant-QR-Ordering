@@ -11,13 +11,23 @@ import { EmailError, escapeHtml, sendEmail, type EmailConfig } from '@/lib/email
 import { formatINR } from '@/lib/money';
 import type { Database } from '@/types/database';
 
-import { ATTENTION_GROUPS, attentionGroupLabel } from './home';
+import { summaryLine } from '@/features/invoices/attention';
+
+import {
+  ATTENTION_GROUPS,
+  attentionGroupLabel,
+  attentionSummarySchema,
+  SUMMARY_GROUPS,
+  type AttentionGroup,
+} from './home';
 import { formatDate, todayInIndia } from './platform';
 
 /**
  * The daily digest (docs/SUPER_ADMIN_PLAN.md 12e, docs/DECISIONS.md SA-31):
  * yesterday's key numbers and today's Needs attention counts, emailed at
- * 08:45 India time to every platform admin, once a day.
+ * 08:45 India time to every platform admin, once a day. GST invoices and
+ * Razorpay money come a line a kind (SA-101, SA-108 to SA-111): counts only,
+ * never a name.
  */
 
 const digestSchema = z.object({
@@ -36,7 +46,14 @@ const digestSchema = z.object({
   attention: z.object({
     total: z.number(),
     inactive_days: z.number(),
-    groups: z.array(z.object({ group: z.enum(ATTENTION_GROUPS), count: z.number() })),
+    groups: z.array(
+      z.object({
+        group: z.enum(ATTENTION_GROUPS),
+        count: z.number(),
+        // The summaries of SUMMARY_GROUPS, for a line each.
+        items: z.array(attentionSummarySchema).optional(),
+      }),
+    ),
   }),
   recipients: z.array(z.string()),
 });
@@ -46,8 +63,11 @@ export const parseDigest = (json: unknown) => digestSchema.parse(json);
 const rupees = (paise: number) => formatINR(paise, { fraction: 'auto' });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Subject, plain text and HTML for one day's digest. */
-export function digestEmail(digest: Digest, appUrl: string) {
+const isSummaryGroup = (group: AttentionGroup) =>
+  (SUMMARY_GROUPS as readonly AttentionGroup[]).includes(group);
+
+/** Subject, plain text and HTML for one day's digest; `now` is when it goes out. */
+export function digestEmail(digest: Digest, appUrl: string, now = new Date()) {
   const day = formatDate(`${digest.day}T12:00:00+05:30`);
   const { states, collected, usage, attention } = digest;
   const numbers = [
@@ -56,8 +76,11 @@ export function digestEmail(digest: Digest, appUrl: string) {
     `${plural(digest.signups, 'signup', 'signups')}, ${digest.onboarded} onboarded by the team, ${plural(digest.leads, 'lead', 'leads')}.`,
     `Restaurants took ${plural(usage.orders, 'order', 'orders')}; diners paid ${rupees(usage.gmv_paise)} (GMV, taxes included).`,
   ];
-  const groups = attention.groups.map(
-    ({ group, count }) => `${attentionGroupLabel(group, attention.inactive_days)}: ${count}`,
+  // A summary group gives a line a kind, in the group's place; any other group a line, its count.
+  const groups = attention.groups.flatMap(({ group, count, items }) =>
+    items && isSummaryGroup(group)
+      ? items.map((item) => summaryLine(item, now).digest)
+      : [`${attentionGroupLabel(group, attention.inactive_days)}: ${count}`],
   );
   const needs =
     attention.total === 0
@@ -122,7 +145,7 @@ export async function sendDigest(
   const { data, error } = await admin.rpc('platform_digest', { p_day: day });
   if (error) throw new Error(`Could not load the digest: ${error.message}`);
   const digest = parseDigest(data);
-  const email = digestEmail(digest, appUrl);
+  const email = digestEmail(digest, appUrl, now);
   let sent = 0;
   for (let start = 0; start < digest.recipients.length; start += CHUNK) {
     const to = digest.recipients.slice(start, start + CHUNK);

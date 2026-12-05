@@ -305,7 +305,9 @@ select set_eq(
       ('public.platform_list_tax_documents'),
       ('public.platform_list_pending_tax_documents'),
       -- the Money group's Razorpay check page (money.view)
-      ('public.platform_list_razorpay_findings')
+      ('public.platform_list_razorpay_findings'),
+      -- System health's counts of GST invoice work (money.view)
+      ('public.platform_tax_document_health')
   $$,
   'authenticated can execute only the allowlisted functions'
 );

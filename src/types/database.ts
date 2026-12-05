@@ -4909,6 +4909,7 @@ export type Database = {
         Returns: Json
       }
       platform_system: { Args: never; Returns: Json }
+      platform_tax_document_health: { Args: never; Returns: Json }
       platform_tax_document_pdfs: { Args: { p_ids: string[] }; Returns: Json }
       platform_tax_document_signing: {
         Args: { p_number: string }

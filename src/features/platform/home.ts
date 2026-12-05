@@ -71,6 +71,10 @@ export const ATTENTION_GROUPS = [
   'payment_failed',
   'trial_ending',
   'needs_payment',
+  'razorpay',
+  'tax_documents',
+  'tax_documents_pending',
+  'invoice_review',
   'new_leads',
   'support_open',
   'stuck_onboarding',
@@ -88,6 +92,10 @@ const ATTENTION_GROUP_LABELS: Record<Exclude<AttentionGroup, 'inactive'>, string
   payment_failed: 'Payment failed',
   trial_ending: 'Trial ends in 3 days, no autopay',
   needs_payment: 'Needs a payment within 7 days',
+  razorpay: 'Razorpay money not recorded',
+  tax_documents: 'GST invoices and credit notes',
+  tax_documents_pending: 'Invoices and credit notes not issued',
+  invoice_review: 'Invoices made out without billing details',
   new_leads: 'Leads not contacted in 24 hours',
   support_open: 'Support requests open over 24 hours',
   stuck_onboarding: 'Stuck in onboarding',
@@ -109,6 +117,26 @@ export function attentionGroupLabel(group: AttentionGroup, inactiveDays: number)
 
 const item = <T extends z.ZodType>(data: T) => z.object({ key: z.string(), data }).array();
 const count = z.number();
+
+/**
+ * GST invoices and Razorpay money (docs/DECISIONS.md SA-101, SA-108 to SA-111): a summary a kind of
+ * what private.tax_document_health() counts, for money.view: what it is, how many, and since when
+ * where that is known. A key the health doesn't give reads as missing, never as an error.
+ */
+export const attentionSummarySchema = z.object({
+  what: z.string(),
+  count: z.number(),
+  oldest_at: isoOrNull.optional(),
+  // Invoices not issued: how many have no try queued.
+  unissued: z.number().nullish(),
+  // A number series running out: whose, and of which year.
+  kind: z.string().nullish(),
+  financial_year: z.string().nullish(),
+});
+export type AttentionSummary = z.infer<typeof attentionSummarySchema>;
+/** The groups made of such summaries (the digest gives each its own line). */
+export const SUMMARY_GROUPS = ['razorpay', 'tax_documents', 'tax_documents_pending'] as const;
+export type SummaryGroup = (typeof SUMMARY_GROUPS)[number];
 const quietData = z.object({
   restaurant_id: z.string(),
   name: z.string(),
@@ -123,6 +151,22 @@ const attentionGroupSchema = z.discriminatedUnion('group', [
     group: z.enum(['payment_failed', 'trial_ending', 'needs_payment']),
     count,
     items: item(duesRowSchema),
+  }),
+  z.object({ group: z.enum(SUMMARY_GROUPS), count, items: item(attentionSummarySchema) }),
+  z.object({
+    // Tax invoices made out without billing details that a reissue can still correct (SA-105).
+    group: z.literal('invoice_review'),
+    count,
+    items: item(
+      z.object({
+        invoice_id: z.string(),
+        number: z.string(),
+        restaurant_id: z.string(),
+        name: z.string(),
+        issued_at: iso,
+        review_reasons: z.array(z.string()),
+      }),
+    ),
   }),
   z.object({
     group: z.literal('new_leads'),
