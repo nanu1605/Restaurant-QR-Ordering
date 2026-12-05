@@ -426,16 +426,19 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   and `email_log` (`/super` → Health) shows every send. After fixing `EMAIL_FROM` or the sending
   domain, clear the refusals with `delete from public.announcement_email_failures;` and run the
   minute job.
-- **Run the minute job by hand** (VPS-29), for exports, Hindi names or announcement emails that
-  wait: `curl -H "Authorization: Bearer <CRON_SECRET>" "https://<domain>/api/cron/jobs"`. It answers
-  at once, `{"ok":true,"started":[…]}`, with the kinds it started (an empty list means nothing
-  waits, or this server can't do it: no menu reader key, no Resend), and the work goes on after the
-  answer: watch the logs for `[closure] export ready`, `[hindi-names]` and `[announcements] emails`.
+- **Run the minute job by hand** (VPS-29), for exports, Hindi names, announcement emails or GST
+  tax invoices and credit notes that wait:
+  `curl -H "Authorization: Bearer <CRON_SECRET>" "https://<domain>/api/cron/jobs"`. It answers at
+  once, `{"ok":true,"started":[…]}`, with the kinds it started (an empty list means nothing waits,
+  or this server can't do it: no menu reader key, no Resend; tax documents run without Resend too,
+  their emails waiting), and the work goes on after the answer: watch the logs for
+  `[closure] export ready`, `[hindi-names]`, `[announcements] emails` and `[tax-documents]`.
   While the Hindi names are paused (above), `hindi_names` is still listed, but nothing is written or
   logged until the pause ends. `?kinds=data_exports` (or `hindi_names`, `announcement_emails`,
-  several with commas) keeps it to those kinds; a wrong secret is 401, an unknown kind 400, and
-  `{"ok":false}` with 500 means it could not ask the database. It writes no `cron_runs` rows, so
-  System health doesn't show it: the scheduler's heartbeat monitor is its alarm.
+  `tax_documents`, several with commas) keeps it to those kinds; a wrong secret is 401, an unknown
+  kind 400, and `{"ok":false}` with 500 means it could not ask the database. It writes no
+  `cron_runs` rows, so System health doesn't show it: the scheduler's heartbeat monitor is its
+  alarm.
 - **Database or Vercel down:** the health monitor alerts. Tell pilot restaurants to switch to
   paper order pads and bill by hand until it is back; nothing already recorded is lost. Check
   status.supabase.com and vercel-status.com.
@@ -446,6 +449,21 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   Subscriptions** in the Razorpay dashboard once, in the same mode as the keys, and try again.
   `Authentication failed` instead means the key id and secret aren't one pair: regenerate the
   key and set both.
+- **A Razorpay payment not recorded** (the restaurant paid and Razorpay shows it captured, but
+  `/super` has no payment): if `/super` → **Webhooks** lists its event as failed, **Reprocess** it.
+  If no event came (Razorpay retries a delivery for 24 hours, reports failures to the alert email,
+  support@menumesh.in, and disables a webhook that keeps failing), `/super` → Money →
+  **Razorpay check** → **Record by ID** with its `pay_…` id, or **Record from Razorpay** on the
+  finding the nightly check listed: it is recorded as its event would have been, its tax invoice is
+  issued, and any refunds of it still to record are listed, each with its own button. Then check
+  that the Live webhook is enabled in the Razorpay Dashboard and that its secret is `web.env`'s
+  (Razorpay live switch, steps 5 and 6). Details: GST invoices, The Razorpay check.
+- **Invoice emails not delivered** (Home's "Invoice and credit note emails not delivered"): GST
+  invoices, Email failures and Send again.
+- **Signing overdue** (Home's "Invoices and credit notes to sign" marked Overdue, the digest's "the
+  oldest overdue"): the director signs a batch (GST invoices, Signing in PC batches), whose refused
+  files say why. A document waits from its issue: more than 2 days is overdue, and Rule 47's 30 days
+  is the outer limit. Restaurants see "Being signed" meanwhile, and their emails wait.
 - **A page says "Something went wrong" with an error code** (the app's own error page, VPS-9): the
   code is the error's digest and matches the server's log line for it. **Try again** fetches the
   page again and **Refresh** reloads it. A page that says "A new version is ready" is not an
@@ -500,8 +518,10 @@ restaurant → **Account**; SA-93 to SA-100).
    download link stops working with it. If its `closed account removal` step fails, Home's
    scheduled jobs group says which restaurant and it tries again the next night.
 
-Bills, payments and orders stay, with no end date until the CA's answers (SA-98). A returning owner
-is onboarded by the team: their GSTIN and FSSAI number still refuse a self-signup trial.
+Bills, payments and orders stay, with no end date until the CA's answers (SA-98), and so do
+MenuMesh's tax invoices and credit notes (SA-103). Money that arrives after closing: GST invoices, A
+closed account's late money. A returning owner is onboarded by the team: their GSTIN and FSSAI
+number still refuse a self-signup trial.
 
 ## Support requests
 
@@ -530,9 +550,247 @@ created. A team account that is also a restaurant login can't start sessions.
   the owner, a reminder email each day); then ordering pauses at the next business-day start.
   Billing open tables always works.
 - To help an owner pay: `/super` → the restaurant → **Actions** → **Send payment link** (months
-  of the plan), or **Record payment** for money received by bank transfer or UPI. Its Billing tab
-  shows the links sent and whether each was paid.
+  of the plan), or **Record payment** for money received by bank transfer or UPI, with the day it
+  was received. Both need the restaurant's billing details first, as each payment's GST tax invoice
+  is made out to them (GST invoices). Its Billing tab shows the links sent and whether each was
+  paid.
 - When a paid webhook arrives, the restaurant is active again at once.
+
+## GST invoices
+
+MenuMesh issues a GST tax invoice for every payment a restaurant makes and a credit note for every
+refund (docs/DECISIONS.md SA-101 to SA-112): numbered `MM/2026-27/00001` and `CN/2026-27/00001`,
+drawn as a PDF, signed on the PC, then emailed to the restaurant and downloadable on its
+Subscription page. Admin and Finance see the pages below (money.view); signing, recording and
+sending need money.record, which both have; Sales and Support see none of them.
+
+- Money → **GST register** (`/super/money/register`): every document by month, with its status,
+  email and flags, and the files for the CA.
+- Money → **To sign** (`/super/money/signing`): the signing batch.
+- Money → **Pending and held** (`/super/money/pending`): what isn't issued yet, and why.
+- Money → **Razorpay check** (`/super/money/razorpay`): money Razorpay took or gave back that
+  MenuMesh didn't record.
+- A restaurant's **Billing** tab: its billing details, each invoice's downloads, email and
+  **Manage** menu, and its credit notes.
+- Platform settings → **Invoices** (Admin): MenuMesh's particulars as printed, the two SACs and how
+  documents are signed.
+
+Home's Needs attention (Razorpay money not recorded; GST invoices and credit notes; Invoices and
+credit notes not issued; Invoices made out without billing details) and the daily digest say what
+waits, each row with an **Open** link to its page. The tax documents job, the minute job's
+`tax_documents` kind (`/api/cron/jobs`, every minute from the scheduler), issues again what failed
+to issue, draws the PDFs and sends the emails; Incidents, Run the minute job by hand, starts it at
+once.
+
+### Signing in PC batches
+
+Each day something waits (Home's "Invoices and credit notes to sign"), on the owner's PC, with the
+director's USB-token DSC:
+
+1. Money → **To sign** → **Download batch**: the oldest 50 waiting, as a ZIP of their unsigned PDFs
+   (`MM-2026-27-00001.pdf`, …) and `manifest.csv` (each file's number, kind, day, total and
+   SHA-256). With more than 50 waiting, one batch after another, oldest first.
+2. Unzip it into a folder directly under the user folder, never in Desktop, Documents or any
+   OneDrive folder, which sync to the cloud.
+3. Sign each PDF in the signing tool with the USB token and its PIN:
+   - in append mode (an incremental update), one signature a file, on the file as the batch gave
+     it, never one opened and saved again first;
+   - with a visible signature inside the box above "Authorised signatory", 375 to 555 pt across
+     and 56 to 116 pt up from the bottom-left corner of the A4 page (6 pt either way is allowed),
+     or with an invisible one;
+   - adding nothing after signing: no revocation or LTV data saved as a later revision (a
+     timestamp inside the signature is fine);
+   - keeping each file's name.
+4. **Upload** the signed PDFs on the same page: 1 to 50 files at a time, each at most 1.5 MB. Each
+   gets a line: Stored (its email is queued), Already stored (the same file again), Refused (why,
+   below) or Not uploaded. Then delete the batch's files from the PC.
+
+A document waits from its issue: more than 2 days is **Overdue** on To sign, Home and the digest,
+and Rule 47's 30 days is the outer limit. Meanwhile its restaurant sees "Being signed" and its
+email waits. A refused file's line says why:
+
+- **at most 1.5 MB** or **isn't a PDF**: upload the file the tool saved from the batch.
+- **isn't the batch's PDF with a signature added after it**: the file was opened and saved again,
+  or signed in a mode that rewrites it: sign the batch's file in append mode.
+- **No signature**, **isn't laid out as a PDF signature should be**, or **empty, a placeholder or
+  out of place**: sign the batch's file again.
+- **Something was added after the signature**: turn off saving revocation (LTV) data after
+  signing, then sign the batch's file again.
+- **wasn't appended … as one update**: sign in one step; a tool that adds the signature field in
+  one save and signs in another makes two.
+- **changes the document itself**: sign with the tool alone, adding no stamp, comment or mark.
+- **isn't in the signature box**: place the visible signature in the box (above).
+- **No invoice or credit note is numbered …**, **holds no document number**, or **This file is
+  …'s, not the one its name says**: keep each file's name as the batch gave it.
+- **is signed already, with another file**: that copy stays; check which batch is being uploaded.
+- **hasn't been drawn yet**: download a batch, then sign the file from it.
+
+### The signing rehearsal
+
+On staging, before the release (Razorpay live switch, step 2), the director signs a batch with the
+real tool and token as above and uploads it until every file is stored, one with a visible
+signature at least. The settings that worked are then written here: the tool and its version, the
+name of its append or incremental mode, where the visible signature goes, any timestamp server,
+and what was turned off after signing. Not done yet: until then any tool must meet the rules above.
+
+### Signing modes
+
+Platform settings → **Invoices** → how documents are signed:
+
+- **Signed in daily batches on the PC, with the director's DSC**: production's, as above.
+- **Signed by a signing service**: listed but off, as none is set up (docs/DECISIONS.md SA-108).
+- **Not signed (local testing only)**: offered only on local and CI databases.
+
+Each document keeps the mode it was issued with: after a change, To sign still lists, and takes,
+the documents issued for PC batches before it.
+
+### Refunds and credit notes
+
+- **A Razorpay payment** (autopay or a payment link) is refunded in the Razorpay Dashboard only.
+  Its `refund.processed` event records the refund and issues the credit note; a refund the webhook
+  missed is on Razorpay check (below). A `refund.failed` changes nothing.
+- **A payment recorded by hand:** its Billing tab → the invoice's **Manage** menu → **Record
+  refund…**: the amount (at most what is left), how, the day and why. The dialog shows the credit
+  note it will issue and asks once more, as it can't be undone.
+- **Correct and reissue…**, for wrong billing details on an invoice: correct the billing details
+  first; it then issues a credit note for the whole invoice and a new invoice to today's details,
+  with a reason. Only for an invoice of this financial year with no credit note; for an older one,
+  or one partly refunded, ask the CA.
+- **Credit in error…**, for an invoice that shouldn't exist (a payment recorded by mistake): a
+  credit note for what is left, with a reason.
+- Numbers are never cancelled or reused: a wrong document is credited.
+- **The 30 November rule:** credit notes against an invoice can be issued until 30 November after
+  the end of its financial year (2027-11-30 for 2026-27, by India date). After it a refund is
+  still recorded but its credit note is held for the CA (Pending and held), and Correct and
+  reissue and Credit in error are refused: ask the CA how to adjust it.
+
+### Email failures and Send again
+
+A document's email goes once the copy the restaurant receives is stored (for PC batches, at the
+upload), to the restaurant's active owners and its email in Settings, with the PDF attached and
+replies going to the support email (Platform settings). It is tried again 1 minute, 5 minutes, 30
+minutes, 2 hours, 6 hours and 20 hours after its first try, then given up: Failed, "Not sent within
+23 hours of its first try. Last error: …". Home's "Invoice and credit note emails not delivered"
+and the GST register's **Only documents whose email failed** list them:
+
+- **Refused** (Resend refused it; three in a row pause the emails 30 minutes, as a wrong
+  `EMAIL_FROM` or sending domain would): fix the cause, then **Send again**.
+- **Failed** (Resend kept failing for 23 hours: down, rate-limited, or a wrong `RESEND_API_KEY`):
+  fix the cause, then **Send again**.
+- **No recipient** (no active owner and no valid email, as for a closed account after its
+  removal): the owner corrects the restaurant's email in Settings, then **Send again**; or download
+  the PDF (its number on the register, or the Billing tab's **Manage** → **Download the
+  restaurant's copy**) and send it yourself.
+
+The register offers Send again beside a failed email; the Billing tab's **Manage** → **Send email
+again** also sends a sent email once more, when a restaurant or its accountant asks, and brings
+forward one waiting for its next try. A bounce Resend reports shows in System health's email log
+only: the register still says Sent.
+
+### Pending and held
+
+Money → **Pending and held** is read-only, in four tabs:
+
+- **Invoices not issued** and **Credit notes waiting**: issuing failed or waits on something; the
+  tax documents job tries again after 1 minute, 5 minutes, 30 minutes and 2 hours, then every 6
+  hours. One that stays needs the developer: the row says why (`SERIES_FULL`, for one, is a series
+  that ran out).
+- **Credit notes held**: for the CA; the system never issues them. A refund of money from before
+  GST invoices (invoiced by hand), of an invoice already credited in full, or past 30 November.
+- **Refunds with no credit note**, and any row that says nothing will try it again: ask the
+  developer.
+
+### The Razorpay check
+
+Each night the daily run's `razorpay check` step reads Razorpay Live, writing nothing there: the
+payment links sent in the last 45 days, the refunds of the last 45 days, and the autopays that
+charged more than MenuMesh recorded. What MenuMesh missed is on Money → **Razorpay check** and
+Home's "Razorpay money not recorded", in four tabs:
+
+- **Payments not recorded:** **Record from Razorpay**, which asks first, as the tax invoice it
+  issues can't be taken back. The payment is recorded as its event would have been, and any
+  refunds of it still to record are listed, each with its own button.
+- **Refunds not recorded:** **Record from Razorpay**: the refund and its credit note.
+- **Refunds matching no payment:** **Record its payment**, which links the refund and issues its
+  credit note. Autopay's set-up charge of ₹10 or less, refunded at once, is never a payment:
+  dismiss its refund (Home counts only those over ₹10 and a day old).
+- **Autopay charges not recorded:** the autopay's charge count is ahead of the payments recorded:
+  find the charge in the Razorpay Dashboard and record it by ID.
+
+**Record by ID**, above the tabs, takes a `pay_…` or `rfnd_…` id. **Dismiss…** (a reason; it can't
+be undone) closes a finding whose money was recorded some other way. The step fails, on Home's
+scheduled jobs, when Razorpay or the database won't answer, and the 03:30 IST retry runs it again;
+`[razorpay-check]` in the logs gives its counts.
+
+**Each month**, for the month before: the Razorpay Dashboard's captured payments and processed
+refunds (Live Mode) against Money → **Payments** and the GST register's invoices and credit notes.
+Record any missing one by ID (`pay_…`, `rfnd_…`).
+
+### Files for the CA
+
+- **Each month**, once it is over: GST register → the month → **Export December 2026 for the CA**
+  (`/super/money/register/export?month=2026-12`), `menumesh-gst-2026-12.zip`: `README.txt`,
+  `register.csv`, `hsn_summary.csv` (GSTR-1 Table 12, B2B and B2C), `b2c_by_state.csv` (Table 7),
+  `credit_notes.csv` (Table 9B) and `documents_issued.csv` (Table 13). The README explains the
+  flags (`needs_review`, `paid_other_month`, `issued_late`, `odd_amount`). Add any `MMH` invoices
+  to Table 13 by hand, as its line says.
+- **Each financial year**, after 31 March, and whenever the CA asks: **Archive of financial year
+  2026-27, with PDFs** (`/super/money/register/archive?fy=2026-27`): the same files for the year,
+  every PDF (the signed copy, else `…-unsigned.pdf`) and `pdfs_missing.txt` when one is missing.
+  At most 100 MiB of PDFs, about 1,500 signed documents: past it the download is refused and names
+  the month's archives (**Archive of April 2026, with PDFs**, `&month=2026-04`, to March 2027),
+  taken one by one. Keep the archives with MenuMesh's records; the database keeps every document
+  too (docs/DECISIONS.md SA-103).
+
+### The financial year
+
+- **1 April:** nothing to do. Both series start again at 00001 for the new year by themselves
+  (`MM/2027-28/00001`), by India time.
+- **Before 31 March:** Correct and reissue works only within an invoice's own financial year, so
+  correct wrong billing details on the year's invoices before it ends (Home lists those made out
+  without billing details).
+- **30 November** after a year: the last day for its credit notes (The 30 November rule, above).
+- After the year: its archive for the CA.
+
+### Invoiced by hand (the MMH series)
+
+Money received before GST invoices began (Platform settings → **Invoices** says when) gets no `MM`
+invoice. One made by hand has its own series, `MMH/2026-27/001`, kept outside the system with
+MenuMesh's records. Record such money with its **Received on** day and **Invoiced by hand (MMH
+series)** ticked: required before that day, optional on it, hidden after it. The CA adds the MMH
+series to GSTR-1 Table 13, as `documents_issued.csv` reminds. A refund of such money gets no
+credit note from the system: it is held for the CA.
+
+### TDS
+
+A restaurant may pay by bank transfer after deducting TDS. Record the payment at the gross amount,
+what the invoice is for, with the TDS deducted written in the payment's notes: the invoice and its
+GST are on the gross, and the CA matches the TDS (an open question for the CA,
+docs/SUPER_ADMIN_PLAN.md 14a).
+
+### A closed account's late money
+
+Money can still arrive after an account closes (a payment link paid late, a bank transfer). A
+payment recorded for it gets its tax invoice as any other, and the team (money.record) can still
+add or correct a closed account's billing details on its Billing tab, which Record payment needs.
+Refunds, credit notes, Correct and reissue and Credit in error work as before, also after the
+removal of its personal data. Its emails go to the restaurant's email until that removal, then to
+no one (No recipient): download the PDF and send it to the owner yourself.
+
+### Number series
+
+Each series holds 99,999 numbers a financial year. At 90,000 Home shows "MM/2026-27 numbers running
+out" (System health shows how far each series has gone): ask the developer, as past 99,999 new
+documents wait unissued (`SERIES_FULL`) until a series is added.
+
+### Restores
+
+A whole restore needs nothing: the VPS's base backup and WAL (Backups and restore (VPS)) are a
+physical copy, and a whole dump loads its data before it makes its triggers. A data-only load runs
+with the triggers off: `pg_restore --data-only --disable-triggers`, or
+`set session_replication_role = replica` first, as Backups and restore, Restore from an export,
+step 4 does. With them on, its payments would issue invoices again or be refused, and a truncate
+reaching the invoice tables is refused (docs/DECISIONS.md SA-103).
 
 ## Rotating secrets
 
@@ -589,9 +847,13 @@ and restore (VPS).
      `git switch main`.
   4. Load the data. With the local stack running (`pnpm db:start`, for its `psql`) and the new
      project's session-pooler connection string (Connect → Session pooler):
-     `docker exec -i supabase_db_tableorder psql "<connection string>" -v ON_ERROR_STOP=1 --single-transaction -c "truncate public.plans, public.platform_settings cascade" -f - < data.sql`
+     `docker exec -i supabase_db_tableorder psql "<connection string>" -v ON_ERROR_STOP=1 --single-transaction -c "set session_replication_role = replica" -c "truncate public.plans, public.platform_settings cascade" -f - < data.sql`
      (the migrations insert default plans and settings; the backup has the real ones). It is one
-     transaction: an error loads nothing, so fix it and run it again.
+     transaction: an error loads nothing, so fix it and run it again. No trigger fires in it: the
+     first `-c` turns them off for the session, as the Supabase CLI's data dump does at its start,
+     so the truncate, whose cascade reaches the GST invoice tables, isn't refused, and the
+     payments and refunds it loads issue no tax invoice or credit note again (docs/DECISIONS.md
+     SA-103; GST invoices, Restores).
   5. Point the Vercel variables (Supabase URL and keys) and the `PRODUCTION_SUPABASE_*` secrets at
      the new project, then Release. Then open the new deployment → ⋯ → **Skew Protection
      Threshold** → **Set**, pause the old project if it still runs, and ask staff to reload their
@@ -1328,6 +1590,13 @@ recreates them; a `restart` keeps the old values.
   `up -d web` (or `web-staging`). A new `CUSTOMER_COOKIE_SECRET` gives phones new device ids, as on
   Vercel, and ends the signup and Forgot password codes and Team invite links given out before
   (docs/DECISIONS.md VPS-163).
+- Production's `RAZORPAY_WEBHOOK_SECRET`: a new value from the password manager's generator, as at
+  registration (Razorpay live switch, step 5), typed into the Live webhook's settings in the
+  Razorpay Dashboard and into `web.env` as above, then `up -d web`, in a deploy window (Deploys on
+  the VPS, When to deploy). Events between the two answer 400, and Razorpay retries them for 24
+  hours, so none is lost. The owner handles the value alone, never in a chat, a shared screen or
+  any file but `web.env`, and deletes it from Windows' clipboard history (Win+V) once pasted
+  (docs/DECISIONS.md VPS-164).
 - Production's `SUPABASE_SECRET_KEY`: a new key from a fresh `pnpm vps:secrets --out <new folder>`
   (that value only) in `.env`, then `up -d api-gw web` together; the old key stops working at once.
 - Hosted staging's pooler login (`STAGING_DB_*`): a new database password for hosted staging (its
@@ -1917,19 +2186,24 @@ the server took: fix forward instead (Deploys on the VPS, Rolling back by hand; 
 (VPS)), and go back only when the server cannot run, accepting the loss. If the server still answers
 then, note from `/super` whom it took (Leads, Restaurants), to contact them.
 
-1. Supabase → the paused production project → **Restore project**, then wait until its dashboard
+1. **Disable the Live webhook**, once Razorpay live switch, step 5, has registered it: the Razorpay
+   Dashboard in Live Mode → Accounts & Settings → Website and app settings → Webhooks → the
+   `menumesh.in` webhook, disabled there (or deleted) (docs/DECISIONS.md VPS-164). The build and
+   the database the way back serves issue no GST invoices, so no payment may reach them (W-21.7):
+   while they serve, send no payment link and create no plan in Razorpay.
+2. Supabase → the paused production project → **Restore project**, then wait until its dashboard
    shows it running. A paused free project can be restored for a limited time (90 days by
    Supabase's note of 2024, a year by its current page): the 14 days are well inside it.
-2. Cloudflare → DNS: the apex and `www` back to Vercel's written-down values, DNS only, and the
+3. Cloudflare → DNS: the apex and `www` back to Vercel's written-down values, DNS only, and the
    `api` record deleted (Vercel's build never calls it). Resolvers holding the server's answer keep
    it for up to 5 minutes.
-3. Vercel's production project: Schedules → Cron Jobs → **Enable Cron Jobs**.
-4. `BACKUP_PRODUCTION` `true`.
-5. On the server, production's `web` and `scheduler` stopped, so that nothing runs on its database
+4. Vercel's production project: Schedules → Cron Jobs → **Enable Cron Jobs**.
+5. `BACKUP_PRODUCTION` `true`.
+6. On the server, production's `web` and `scheduler` stopped, so that nothing runs on its database
    beside hosted's, and production's heartbeat monitors (`daily`, `digest`, `jobs`) paused:
    `sudo app-compose menumesh stop web scheduler`. `db`, the Supabase services and `backup` keep
    running, so that the nights keep what the server took. Staging stays on the server.
-6. `SMOKE_URL=https://menumesh.in EXPECTED_VERSION=<the commit Vercel serves> pnpm smoke`, every
+7. `SMOKE_URL=https://menumesh.in EXPECTED_VERSION=<the commit Vercel serves> pnpm smoke`, every
    test passed; then sign in with hosted's login and the authenticator's hosted entry.
 
 A later production night is part 1's count and part 4 again, without the first admin's link and
@@ -3576,25 +3850,100 @@ Supabase stack is only ever read.
 
 On the shared server, where production runs from the production night (The shared server (VPS),
 The server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14;
-Secrets (VPS)):
+Secrets (VPS)). No payment of any kind comes before GST invoices are live (docs/DECISIONS.md W-21.7,
+SA-101), so payments open with the GST invoices release, in the order below (VPS-164). Each step
+says what it does to the way back (The server rehearsal and the cut-over, part 5), which the first
+real payment ends. The release and the webhook's secret go in a deploy window (Deploys on the VPS,
+When to deploy).
 
-1. While Vercel serves production: move hosted production to Supabase Pro (daily backups, no pausing
-   when idle); keep the nightly export. On the server, its database is the server's own, backed up
-   every night (Backups and restore (VPS)).
-2. KYC approved; live mode enabled in the Razorpay dashboard. Open **Payments → Subscriptions**
-   once in live mode: that switches the product on (step 6 fails until then).
-3. Create live keys; put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `web.env`.
-4. Add the webhook `https://menumesh.in/api/webhooks/razorpay` with the `subscription.*` and
-   `payment_link.paid` events and a new secret; put it in `web.env` as `RAZORPAY_WEBHOOK_SECRET`.
-5. The edited `web.env` installed again and its copy in `~/incoming` shredded (First install,
-   step 14), then `sudo app-compose menumesh up -d web` (Secrets (VPS), Rotation): `up -d`
-   recreates `web` with the new values, where a `restart` keeps the old ones. While Vercel serves
-   production, the three go in the production Vercel project instead, then a Release of
-   production, as a changed variable reaches only new deployments.
-6. `/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle (live plans are
-   separate from test ones).
-7. Subscribe a real test restaurant with a small plan, check the webhook arrives and the
-   payment shows at `/super`, then cancel it.
+Done before the production night: KYC approved, live mode enabled, and the live keys,
+`RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, in `web.env`. Until step 7 send no payment link: one
+paid before step 5 leaves no payment and no invoice, as no Live webhook is registered yet, and a
+link has no expiry.
+
+1. **Nothing taken yet** (read-only, now and again before step 7): the Razorpay Dashboard in Live
+   Mode shows no payment link and no payment (cancel any link found), and `/super` → Money →
+   **Payments** has no row. Way back: not affected.
+2. **Staging, in Razorpay's Test Mode**, before the release. Razorpay's test-mode webhook for
+   staging (the Razorpay dashboard in Test Mode → Webhooks → the staging endpoint) gets
+   `refund.processed` and `refund.failed` too, then:
+   - the signing rehearsal with the director's own tool and token (GST invoices, The signing
+     rehearsal), whose settings are then written there;
+   - a test card checkout (`subscription.charged` and its tax invoice), a refund of it in the
+     dashboard (`refund.processed` and its credit note), a setup-fee link with the launch discount
+     (the invoice's gross and discount lines) and a payment recorded by hand, each signed in a
+     batch, emailed with its PDF and downloaded by the owner on Subscription;
+   - what the code could not check offline (docs/DECISIONS.md SA-111): Razorpay's `GET /refunds`
+     and `GET /payments/:id/refunds` answer in the shapes the nightly check and Record from
+     Razorpay read (the daily run's `razorpay check` step and Money → **Razorpay check** run
+     them), and `paid_count` counts no refunded authorisation charge: an hour after an autopay is
+     set up during a trial, Home lists no "Autopays with charges not recorded" for it;
+   - the CA approves the sample invoice, credit note and emails.
+
+   Way back: not affected.
+
+3. **The release**, on the owner's go: the GST invoices PR merged, then a **VPS release** (such as
+   `v1.1.0`; Deploys on the VPS, Production). Its migrations set the moment GST invoices begin,
+   which Platform settings → **Invoices** shows. From that night the daily run's `razorpay check`
+   step reads Razorpay Live, so **Payments → Subscriptions** must have been opened once in live
+   mode by then: that switches the product on, and until it is on the step can fail each night and
+   step 7 fails (Incidents, Create … plan in Razorpay says `401`). Way back: still open; the
+   build and the database it goes back to hold no invoice to lose.
+4. **The invoice settings**, `/super` → Platform settings → **Invoices**: the supplier's particulars
+   as on the GST registration certificate, both SACs 998313, and signing "Signed in daily batches
+   on the PC, with the director's DSC". Way back: still open.
+5. **The Live webhook**, by the owner, in a deploy window: the Razorpay Dashboard in Live Mode →
+   Accounts & Settings → Website and app settings → Webhooks → **+ Add New Webhook**:
+   - **Webhook URL** `https://menumesh.in/api/webhooks/razorpay`.
+   - **Secret**: a new one from the password manager's generator, 32 characters or more, saved
+     there first and never used before. It is typed here and put in `web.env` as
+     `RAZORPAY_WEBHOOK_SECRET`. The edited `web.env` installed again and its copy in `~/incoming`
+     shredded (First install, step 14), then `sudo app-compose menumesh up -d web` (Secrets (VPS),
+     Rotation): `up -d` recreates `web` with the new values, where a `restart` keeps the old ones.
+     The owner handles the value alone: never in a chat, a shared screen or any file but
+     `web.env`, and deleted from Windows' clipboard history (Win+V) once pasted.
+   - **Alert email** support@menumesh.in, where Razorpay reports deliveries that fail.
+   - **Active events**: `subscription.authenticated`, `subscription.activated`,
+     `subscription.charged`, `subscription.completed`, `subscription.updated`,
+     `subscription.pending`, `subscription.halted`, `subscription.cancelled`,
+     `subscription.paused`, `subscription.resumed`, `payment_link.paid`, `refund.processed` and
+     `refund.failed`. No other: the app ignores `payment.*`, `invoice.*`, `order.*` and the other
+     `payment_link.*` events.
+   - **Create Webhook**; an OTP it asks for is the owner's to type.
+
+   Way back: still open; from here part 5's first step disables this webhook.
+
+6. **The unsigned probe**, from this machine; it writes nothing:
+
+   ```sh
+   curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' %{http_code}\n' https://menumesh.in/api/webhooks/razorpay
+   ```
+
+   It prints `{"error":"Invalid signature"} 400`: Cloudflare's skip for `/api/webhooks/`, Caddy and
+   the route answered, and the secret is set (`503` means it isn't: step 5's `up -d web`). Never
+   send production a signed event. A wrong secret shows only at the first real event, as 400s
+   that Razorpay retries for 24 hours and reports to the alert email: the same new secret in both
+   places within them lets the retries through. Way back: still open.
+
+7. **Thu 17 Dec 2026 or later** (the owner's choice), after step 1's check again:
+   `/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle (live plans are
+   separate from test ones). The ids go into the database, read on every request: no change to
+   `web.env` and no restart. From here every owner can subscribe and payment links may be sent.
+   Way back: still open until someone pays; the plan ids stay in the server's database.
+8. **The first real payment** is the point of no return (part 5): going back would lose it and its
+   invoice.
+9. **After it:** Razorpay's webhook page shows the delivery answered 200; `/super` → **Webhooks**
+   shows the event Processed; its tax invoice is in Money → **GST register**; the batch with it is
+   signed and uploaded (Money → **To sign**); System health's email log lists its email (Tax
+   invoices); the owner downloads the PDF on Subscription; and the month's export for the CA holds
+   it.
+
+The old step 7, subscribing a real test restaurant and cancelling it, is dropped: it would issue
+the real invoice `MM/2026-27/00001` for a sale that isn't one, then need a refund and a credit
+note. Step 2 on staging and step 6's probe take its place.
+
+While Vercel serves production (the way back), payments stay closed: its build and the hosted
+project issue no GST invoices.
 
 ## The first platform admin (production)
 
