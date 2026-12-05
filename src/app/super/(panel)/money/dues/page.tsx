@@ -10,7 +10,15 @@ import { Pager } from '@/components/shared/pager';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DuesContact } from '@/features/platform/components/dues-contact';
-import { DuesActions, type LinkDefaults } from '@/features/platform/components/restaurant-actions';
+import {
+  getRestaurantsWithBillingDetails,
+  getTaxInvoicesFromDay,
+} from '@/features/invoices/queries';
+import {
+  DuesActions,
+  type LinkDefaults,
+  type PaymentInvoicing,
+} from '@/features/platform/components/restaurant-actions';
 import { SubscriptionStateBadge } from '@/features/platform/components/status-badges';
 import { duesMessage } from '@/features/platform/dues-messages';
 import { filterParams, readDuesFilters } from '@/features/platform/params';
@@ -52,11 +60,16 @@ export default async function DuesPage({ searchParams }: PageProps<'/super/money
   await requirePlatformPermission('money.view');
   const manage = await hasPlatformPermission('restaurants.manage');
   const filters = readDuesFilters(await searchParams);
-  const [list, plans, setupFee] = await Promise.all([
+  const [list, plans, setupFee, taxInvoicesFrom] = await Promise.all([
     listDues(filters),
     listPlans(),
     getSetupFee(),
+    getTaxInvoicesFromDay(),
   ]);
+  // Recording a payment or sending a link needs billing details first (SA-105).
+  const withBillingDetails = await getRestaurantsWithBillingDetails(
+    list.rows.map((row) => row.restaurant_id),
+  );
   const linkDefaults = duesLinkDefaults(plans, setupFee, razorpayConfig() !== null);
   const { bucket } = filters;
   const tabLink = (next: DuesBucket) =>
@@ -72,6 +85,10 @@ export default async function DuesPage({ searchParams }: PageProps<'/super/money
           row={row}
           linkDefaults={linkDefaults(row)}
           manage={manage}
+          invoicing={{
+            billingDetails: withBillingDetails.has(row.restaurant_id),
+            taxInvoicesFrom,
+          }}
         />
       ))}
     </ul>
@@ -255,12 +272,14 @@ function DuesItem({
   row,
   linkDefaults,
   manage,
+  invoicing,
 }: {
   bucket: DuesBucket;
   row: DuesRow;
   linkDefaults: LinkDefaults | null;
   /** Extending a trial needs restaurants.manage (docs/SUPER_ADMIN_PLAN.md §3). */
   manage: boolean;
+  invoicing: PaymentInvoicing;
 }) {
   const cycle = row.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
   return (
@@ -327,6 +346,7 @@ function DuesItem({
             currentPeriodEnd: row.current_period_end,
           })}
           linkDefaults={linkDefaults}
+          invoicing={invoicing}
         />
       </div>
     </li>

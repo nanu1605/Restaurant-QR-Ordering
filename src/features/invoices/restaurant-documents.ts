@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
+import { dbErrorMessage } from '@/lib/db-errors';
+
 import {
+  CREDIT_NOTE_HOLD_LABELS,
   CREDIT_NOTE_HOLDS,
   CREDIT_NOTE_REASONS,
   type CreditableInvoice,
@@ -367,4 +370,30 @@ export function teamDocumentHref(id: string, variant: 'signed' | 'unsigned'): st
 /** How a document stands for its restaurant: its PDF ready, or not yet. */
 export function waitingLabel(signingMode: SigningMode): string {
   return signingMode === 'none' ? 'Being prepared' : 'Being signed';
+}
+
+// ─── A document waiting to be issued ─────────────────────────────────────────
+
+const PENDING_WORDS: Record<string, string> = {
+  INVOICE_PENDING: 'Its invoice isn’t issued yet: the credit note follows it.',
+  REFUND_NOT_MATCHED: 'Its payment isn’t recorded yet.',
+  NO_TAX_INVOICE: CREDIT_NOTE_HOLD_LABELS.no_tax_invoice,
+  INVOICE_FULLY_CREDITED: CREDIT_NOTE_HOLD_LABELS.fully_credited,
+  CREDIT_NOTE_TIME_LIMIT: CREDIT_NOTE_HOLD_LABELS.time_limit,
+};
+
+/**
+ * Why a document waits to be issued, in words. Its pending row keeps the error as a code
+ * (private.tax_document_error: 'SERIES_FULL (MM/2026-27)', or 'SQLSTATE 23514 (a constraint)');
+ * a code the app words gets those words, anything else is named for the developer.
+ */
+export function pendingIssueText(error: string): string {
+  const match = /^([A-Z][A-Z_]+)(?: \((.*)\))?$/.exec(error.trim());
+  if (match) {
+    const [, code = '', detail = ''] = match;
+    const words =
+      PENDING_WORDS[code] ?? dbErrorMessage({ code: 'P0001', message: code, details: detail });
+    if (words) return words;
+  }
+  return `Issuing it failed (${error}). It is tried again by itself; if it keeps failing, ask the developer.`;
 }

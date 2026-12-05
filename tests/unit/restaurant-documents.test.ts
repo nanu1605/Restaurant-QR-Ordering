@@ -9,6 +9,7 @@ import {
 import {
   deliverableVariant,
   ownerDocumentHref,
+  pendingIssueText,
   restaurantTaxDocuments,
   SEND_AGAIN_AFTER_MS,
   teamDocumentHref,
@@ -423,5 +424,26 @@ describe('refusalMessage', () => {
       'Money received before 17 Dec 2026 was invoiced by hand (the MMH series). Record it as invoiced by hand.',
     );
     expect(refusalMessage('NOT_A_CODE')).toBe('Something went wrong. Try again.');
+  });
+});
+
+describe('pendingIssueText', () => {
+  it('words the codes a pending row keeps, and names the rest for the developer', () => {
+    expect(pendingIssueText('SERIES_FULL (MM/2026-27)')).toBe(
+      'The MM/2026-27 series has used all 99,999 numbers. Contact the developer to add a series.',
+    );
+    expect(pendingIssueText('INVOICE_PENDING')).toBe(
+      'Its invoice isn’t issued yet: the credit note follows it.',
+    );
+    expect(pendingIssueText('NO_TAX_INVOICE')).toBe(
+      'Paid before GST invoices began, so there is no MM invoice to credit. Ask the CA.',
+    );
+    expect(pendingIssueText('CREDIT_NOTE_TIME_LIMIT (2027-11-30)')).toBe(
+      'Past 30 November after the invoice’s financial year. Ask the CA.',
+    );
+    expect(pendingIssueText('SQLSTATE 23514 (tax_invoices_printable)')).toBe(
+      'Issuing it failed (SQLSTATE 23514 (tax_invoices_printable)). It is tried again by itself; if it keeps failing, ask the developer.',
+    );
+    expect(pendingIssueText('SOMETHING_NEW')).toMatch(/^Issuing it failed \(SOMETHING_NEW\)/);
   });
 });

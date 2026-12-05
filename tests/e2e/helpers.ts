@@ -134,7 +134,8 @@ export async function createTestRestaurant({
 
 /**
  * Billing details as the owner would save them (unregistered, in Madhya Pradesh), straight into
- * the table: the forms for them come with the invoice screens.
+ * the table, for tests that aren't about them; the tests of the forms themselves drive the owner's
+ * card (subscription.spec.ts) and the team's (super-restaurant-page.spec.ts).
  */
 export async function addBillingDetails(restaurantId: string, legalName = 'E2E Foods') {
   await adminClient()

@@ -123,20 +123,21 @@ export function PaymentInvoices({
   );
 }
 
-/** A document's email for the team: sent, waiting, refused, failed or no recipient. */
+/**
+ * A document's email for the team: sent, waiting, refused, failed or no recipient. It is queued
+ * with the copy the restaurant receives, so until that is ready there is none.
+ */
 export function EmailState({
   email,
-  ready,
   formatTime,
 }: {
   email: ListedEmail | null;
-  ready: boolean;
   formatTime: (iso: string) => string;
 }) {
   if (!email) {
     return (
       <span className="text-xs text-ink-muted">
-        {ready ? 'Email: not queued' : 'Email: goes once the PDF is ready'}
+        Email: goes once the restaurant’s copy is ready
       </span>
     );
   }

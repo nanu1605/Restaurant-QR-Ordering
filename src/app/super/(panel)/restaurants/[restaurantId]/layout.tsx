@@ -2,6 +2,10 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { getClosure } from '@/features/closure/queries';
+import {
+  getRestaurantsWithBillingDetails,
+  getTaxInvoicesFromDay,
+} from '@/features/invoices/queries';
 import { AccountManagerMenu } from '@/features/platform/components/account-manager-menu';
 import { Breadcrumbs } from '@/features/platform/components/breadcrumbs';
 import { RestaurantActions } from '@/features/platform/components/restaurant-actions';
@@ -54,19 +58,34 @@ export default async function RestaurantLayout({
   const { restaurantId } = await params;
   const detail = await getRestaurantDetail(restaurantId);
   if (!detail) notFound();
-  const [plans, setupFee, tags, team, support, manage, record, canSupport, canClose, closure] =
-    await Promise.all([
-      listPlans(),
-      getSetupFee(),
-      listTags(),
-      getTeam(),
-      getSupportWindow(restaurantId, user.id),
-      hasPlatformPermission('restaurants.manage'),
-      hasPlatformPermission('money.record'),
-      hasPlatformPermission('restaurants.support'),
-      hasPlatformPermission('restaurants.close'),
-      detail.restaurant.status === 'closed' ? getClosure(restaurantId) : null,
-    ]);
+  const [
+    plans,
+    setupFee,
+    tags,
+    team,
+    support,
+    manage,
+    record,
+    canSupport,
+    canClose,
+    closure,
+    withBillingDetails,
+    taxInvoicesFrom,
+  ] = await Promise.all([
+    listPlans(),
+    getSetupFee(),
+    listTags(),
+    getTeam(),
+    getSupportWindow(restaurantId, user.id),
+    hasPlatformPermission('restaurants.manage'),
+    hasPlatformPermission('money.record'),
+    hasPlatformPermission('restaurants.support'),
+    hasPlatformPermission('restaurants.close'),
+    detail.restaurant.status === 'closed' ? getClosure(restaurantId) : null,
+    // What recording a payment needs first (SA-101, SA-105), for those who see money.
+    detail.money ? getRestaurantsWithBillingDetails([restaurantId]) : null,
+    detail.money ? getTaxInvoicesFromDay() : null,
+  ]);
   const supportWindow = support.window;
   const { restaurant, subscription, access } = detail;
   const autopay = subscription
@@ -157,6 +176,14 @@ export default async function RestaurantLayout({
               lastName: support.lastName,
             }}
             can={{ manage, record, support: canSupport }}
+            invoicing={
+              withBillingDetails && taxInvoicesFrom
+                ? {
+                    billingDetails: withBillingDetails.has(restaurantId),
+                    taxInvoicesFrom,
+                  }
+                : {}
+            }
           />
         </div>
 
