@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { adminClient, createTestRestaurant } from './helpers';
 import {
@@ -43,6 +43,24 @@ async function linksFor(
   });
   const { payment_links } = (await response.json()) as { payment_links: MockLink[] };
   return payment_links.filter((link) => link.notes.restaurant_id === restaurantId);
+}
+
+/**
+ * Opens the Razorpay check's page that lists a payment flag: oldest first, 50 a page, and the e2e
+ * database keeps other runs' open flags, so it needn't be on the first page. The newest are last.
+ */
+async function openFlagPage(page: Page, razorpayPaymentId: string) {
+  const { count } = await adminClient()
+    .from('razorpay_unrecorded_payments')
+    .select('razorpay_payment_id', { count: 'exact', head: true })
+    .is('resolved_at', null)
+    .throwOnError();
+  const flags = page.getByRole('main').getByRole('table', { name: 'Payments not recorded' });
+  for (let n = Math.max(1, Math.ceil((count ?? 0) / 50)); n >= 1; n -= 1) {
+    await page.goto(`/super/money/razorpay${n > 1 ? `?page=${n}` : ''}`);
+    if ((await flags.getByRole('row').filter({ hasText: razorpayPaymentId }).count()) > 0) return;
+  }
+  throw new Error(`${razorpayPaymentId} is on no page of the Razorpay check`);
 }
 
 async function subscriptionRow(restaurantId: string) {
@@ -320,6 +338,7 @@ test('the Razorpay check records a payment and its refund the webhook missed, an
   await expect(page).toHaveURL(/\/super\/money\/razorpay$/);
   const main = page.getByRole('main');
   const flags = main.getByRole('table', { name: 'Payments not recorded' });
+  await openFlagPage(page, payment.id);
   const row = flags.getByRole('row').filter({ hasText: payment.id });
   await expect(row).toContainText(restaurant.name);
   await expect(row).toContainText('₹1,060.82');
@@ -368,6 +387,7 @@ test('the Razorpay check records a payment and its refund the webhook missed, an
   expect(refundRow).toEqual({ payment_id: recordedPayment!.id, amount_paise: 30000 });
 
   // The flag nothing will fix: dismissed with a reason, asked first.
+  await openFlagPage(page, stray);
   const strayRow = flags.getByRole('row').filter({ hasText: stray });
   await strayRow.getByRole('button', { name: `Dismiss ${stray}` }).click();
   const dismiss = page.getByRole('dialog', { name: 'Dismiss: Payment not recorded' });

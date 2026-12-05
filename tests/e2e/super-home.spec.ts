@@ -184,7 +184,29 @@ test('GST invoice work shows on Home for money, and an invoice to review leaves 
     .throwOnError();
   expect(invoice!.needs_review).toBe(true);
 
-  await logInAsPlatformAdmin(page, await createPlatformAdmin('home-gst', 'finance'));
+  // Home lists the oldest 5 invoices to review, and the e2e database keeps other runs' leftovers:
+  // those are snoozed for this member, so this test's own invoice is among the rows.
+  const finance = await createPlatformAdmin('home-gst', 'finance');
+  const { data: others } = await db
+    .from('tax_invoices')
+    .select('id')
+    .eq('needs_review', true)
+    .neq('payment_id', payment!.id)
+    .order('issued_at')
+    .throwOnError();
+  if (others!.length > 0) {
+    await db
+      .from('platform_snoozes')
+      .insert(
+        others!.map((other) => ({
+          admin_id: finance.userId,
+          item_key: `invoice_review:${other.id}`,
+          until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        })),
+      )
+      .throwOnError();
+  }
+  await logInAsPlatformAdmin(page, finance);
   await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
 
   // A summary, with the page that lists them.
