@@ -122,6 +122,9 @@ export function registerParams(filters: RegisterFilters): Record<string, string 
 /** The register's path. */
 export const REGISTER_PATH = '/super/money/register';
 
+/** The heading of the register's totals: where the focus goes when a row's button leaves. */
+export const REGISTER_TOTALS_ID = 'register-totals';
+
 const MAX_MONTHS = 120;
 
 /**

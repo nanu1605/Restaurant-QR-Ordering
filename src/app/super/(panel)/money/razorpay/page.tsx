@@ -100,7 +100,7 @@ export default async function RazorpayCheckPage({
         </div>
       </Section>
 
-      <nav aria-label="Razorpay check" className="flex flex-wrap gap-2">
+      <nav id="razorpay-findings" aria-label="Razorpay check" className="flex flex-wrap gap-2">
         {RAZORPAY_FINDING_KINDS.map((next) => (
           <Link
             key={next}
@@ -123,7 +123,7 @@ export default async function RazorpayCheckPage({
       )}
 
       {/* Above the list, so a dialog stays open while recording drops its finding's row. */}
-      <FindingActionsProvider>
+      <FindingActionsProvider returnFocusTo="#razorpay-findings [aria-current=page]">
         {findings.rows.length === 0 ? (
           <EmptyState
             icon={SearchCheck}

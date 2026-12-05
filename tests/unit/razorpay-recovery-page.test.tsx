@@ -328,6 +328,52 @@ describe('a finding’s actions', () => {
     );
   });
 
+  it('hand the focus to the list’s tab when the row that opened the dialog is gone', async () => {
+    vi.mocked(recordFromRazorpay).mockResolvedValue(actionOk(recorded()));
+    vi.mocked(dismissRazorpayFinding).mockResolvedValue(actionOk());
+    const list = (rows: Finding[]) => (
+      <>
+        <nav id="findings" aria-label="Razorpay check">
+          <a href="/super/money/razorpay" aria-current="page">
+            Payments not recorded
+          </a>
+        </nav>
+        <FindingActionsProvider returnFocusTo="#findings [aria-current=page]">
+          <ul>
+            {rows.map((row) => (
+              <li key={row.razorpayId}>
+                <FindingActions finding={row} canRecord razorpayReady />
+              </li>
+            ))}
+          </ul>
+        </FindingActionsProvider>
+      </>
+    );
+    const second = finding({ razorpayId: 'pay_Sample02' });
+    const { rerender } = render(list([finding(), second]));
+    const tab = screen.getByRole('link', { name: 'Payments not recorded' });
+
+    // Recorded: its row goes with the refresh, and Done hands the focus to the tab.
+    fireEvent.click(screen.getByRole('button', { name: 'Record from Razorpay: pay_Sample01' }));
+    let dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }));
+    await within(dialog).findByRole('status');
+    rerender(list([second]));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(tab).toHaveFocus());
+
+    // Dismissed: the same.
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss pay_Sample02' }));
+    dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Why'), {
+      target: { value: 'Recorded by hand' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    rerender(list([]));
+    await waitFor(() => expect(tab).toHaveFocus());
+  });
+
   it('say why a payment can’t be recorded, in the dialog', async () => {
     vi.mocked(recordFromRazorpay).mockResolvedValue(
       actionError('x', {

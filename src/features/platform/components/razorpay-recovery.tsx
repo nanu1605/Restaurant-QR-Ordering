@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Ban } from 'lucide-react';
 import Link from 'next/link';
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
@@ -297,19 +297,38 @@ function recordId(finding: Finding): string | null {
 /**
  * The list's dialogs, above its rows: recording a finding refreshes the page, which drops the
  * finding's row, so a dialog in the row would close before it showed what was recorded and the
- * refunds still to record. Here it stays open with them.
+ * refunds still to record. Here it stays open with them. Once a finding is recorded or dismissed,
+ * its row and the button that opened the dialog go, so the dialog hands the focus to
+ * `returnFocusTo` (a selector: the list's tab) rather than to nothing.
  */
-export function FindingActionsProvider({ children }: { children: ReactNode }) {
+export function FindingActionsProvider({
+  children,
+  returnFocusTo,
+}: {
+  children: ReactNode;
+  returnFocusTo?: string;
+}) {
   const [opened, setOpened] = useState<Opened | null>(null);
+  const done = useRef(false);
   const close = () => setOpened((current) => current && { ...current, open: false });
+  const finalFocus = () =>
+    (done.current && returnFocusTo ? document.querySelector<HTMLElement>(returnFocusTo) : null) ??
+    true;
   const id = opened ? recordId(opened.finding) : null;
   return (
-    <FindingDialogs.Provider value={(finding, what) => setOpened({ finding, what, open: true })}>
+    <FindingDialogs.Provider
+      value={(finding, what) => {
+        done.current = false;
+        setOpened({ finding, what, open: true });
+      }}
+    >
       {children}
       {opened && id && (
         <RecordDialog
           open={opened.open && opened.what === 'record'}
           onClose={close}
+          onDone={() => (done.current = true)}
+          finalFocus={finalFocus}
           finding={opened.finding}
           id={id}
         />
@@ -318,6 +337,8 @@ export function FindingActionsProvider({ children }: { children: ReactNode }) {
         <DismissDialog
           open={opened.open && opened.what === 'dismiss'}
           onClose={close}
+          onDone={() => (done.current = true)}
+          finalFocus={finalFocus}
           finding={opened.finding}
         />
       )}
@@ -386,11 +407,16 @@ export function FindingActions({
 function RecordDialog({
   open,
   onClose,
+  onDone,
+  finalFocus,
   finding,
   id,
 }: {
   open: boolean;
   onClose: () => void;
+  /** It was recorded: its row will go. */
+  onDone: () => void;
+  finalFocus: () => HTMLElement | true;
   finding: Finding;
   id: string;
 }) {
@@ -399,6 +425,7 @@ function RecordDialog({
     <FormDialog
       open={open}
       onClose={onClose}
+      finalFocus={finalFocus}
       title={refund ? 'Record a refund from Razorpay' : 'Record a payment from Razorpay'}
       description={
         refund
@@ -406,7 +433,7 @@ function RecordDialog({
           : `Reads ${id} from Razorpay and records it as its webhook would have. Its tax invoice is issued as it is recorded, and can’t be taken back.`
       }
     >
-      <RecordBody finding={finding} id={id} onClose={onClose} />
+      <RecordBody finding={finding} id={id} onClose={onClose} onDone={onDone} />
     </FormDialog>
   );
 }
@@ -415,10 +442,12 @@ function RecordBody({
   finding,
   id,
   onClose,
+  onDone,
 }: {
   finding: Finding;
   id: string;
   onClose: () => void;
+  onDone: () => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -433,12 +462,14 @@ function RecordBody({
       if (isRefund) {
         const result = await recordRefundFromRazorpay({ refundId: id });
         if (result.ok) {
+          onDone();
           toast.success('Refund recorded');
           setRefund(result.data);
         } else setError(result.fieldErrors?.refundId ?? result.error);
       } else {
         const result = await recordFromRazorpay({ paymentId: id });
         if (result.ok) {
+          onDone();
           toast.success('Payment recorded');
           setPayment(result.data);
         } else setError(result.fieldErrors?.paymentId ?? result.error);
@@ -528,20 +559,32 @@ function dismissDescription(finding: Finding): string {
 function DismissDialog({
   open,
   onClose,
+  onDone,
+  finalFocus,
   finding,
 }: {
   open: boolean;
   onClose: () => void;
+  /** It was dismissed: its row will go. */
+  onDone: () => void;
+  finalFocus: () => HTMLElement | true;
   finding: Finding;
 }) {
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      finalFocus={finalFocus}
       title={`Dismiss: ${RAZORPAY_FINDING_LABELS[finding.kind]}`}
       description={dismissDescription(finding)}
     >
-      <DismissForm finding={finding} onDone={onClose} />
+      <DismissForm
+        finding={finding}
+        onDone={() => {
+          onDone();
+          onClose();
+        }}
+      />
     </FormDialog>
   );
 }

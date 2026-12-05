@@ -18,6 +18,7 @@ import {
   readRegisterFilters,
   REGISTER_KIND_LABELS,
   REGISTER_PATH,
+  REGISTER_TOTALS_ID,
   registerArchiveHref,
   registerExportHref,
   registerFinancialYear,
@@ -68,10 +69,14 @@ export default async function RegisterPage({ searchParams }: PageProps<'/super/m
       <RegisterFilterForm filters={filters} months={months} />
 
       <section
-        aria-labelledby="register-totals"
+        aria-labelledby={REGISTER_TOTALS_ID}
         className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4"
       >
-        <h2 id="register-totals" className="text-sm font-medium text-ink-muted">
+        <h2
+          id={REGISTER_TOTALS_ID}
+          tabIndex={-1}
+          className="text-sm font-medium text-ink-muted outline-none"
+        >
           {month ? month.title : 'Every month'}
           {filters.kind ? `, ${REGISTER_KIND_LABELS[filters.kind].toLowerCase()}` : ''}
           {narrowed ? ' that match' : ''}: {documents} {documents === 1 ? 'document' : 'documents'}

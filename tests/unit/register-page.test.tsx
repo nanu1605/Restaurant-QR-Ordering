@@ -14,6 +14,7 @@ import {
 import {
   parseRegisterList,
   readRegisterFilters,
+  REGISTER_TOTALS_ID,
   registerMonths,
 } from '@/features/invoices/register-list';
 import { actionError, actionOk } from '@/lib/action-result';
@@ -250,6 +251,30 @@ describe('the documents', () => {
       expect(toast.success).toHaveBeenCalledWith('MM/2026-27/00012 will be emailed again shortly'),
     );
     expect(sendTaxDocumentAgain).toHaveBeenCalledWith(registerId(12));
+  });
+
+  it('keep a keyboard user’s place once the sent email’s button goes', async () => {
+    vi.mocked(sendTaxDocumentAgain).mockResolvedValue(
+      actionOk({ kind: 'invoice', id: registerId(12), number: 'MM/2026-27/00012', generation: 2 }),
+    );
+    const page = (list: ReturnType<typeof rows>) => (
+      <>
+        <h2 id={REGISTER_TOTALS_ID} tabIndex={-1}>
+          December 2026: 2 documents
+        </h2>
+        <RegisterTable rows={list} canRecord />
+      </>
+    );
+    const { rerender } = render(page(rows()));
+    const button = within(rowOf('MM/2026-27/00012')).getByRole('button', {
+      name: 'Send again: MM/2026-27/00012',
+    });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    // The refreshed list of failed emails no longer has it: the focus goes to the totals.
+    rerender(page(rows().filter((row) => row.document.number !== 'MM/2026-27/00012')));
+    expect(screen.getByRole('heading', { name: 'December 2026: 2 documents' })).toHaveFocus();
   });
 
   it('say why an email can’t go again', async () => {

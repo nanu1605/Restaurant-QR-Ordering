@@ -20,6 +20,7 @@ import {
   flagLabel,
   REGISTER_FLAG_LABELS,
   registerCopy,
+  REGISTER_TOTALS_ID,
   type RegisterFlag,
   type RegisterKind,
   type RegisterRow,
@@ -119,7 +120,10 @@ function Email({ row, canRecord }: { row: RegisterRow; canRecord: boolean }) {
     <span className="flex flex-col items-start gap-1 whitespace-normal">
       <EmailState email={row.email} formatTime={formatDateTime} />
       {failed && canRecord && (
-        <SendAgainButton document={{ id: row.document.id, number: row.document.number }} />
+        <SendAgainButton
+          document={{ id: row.document.id, number: row.document.number }}
+          fallbackFocusId={REGISTER_TOTALS_ID}
+        />
       )}
       {failed && !canRecord && (
         <span className="text-xs text-ink-muted">
