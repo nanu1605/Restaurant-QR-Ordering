@@ -70,7 +70,8 @@ export const manualPaymentSchema = z
     periodEnd: z.string(),
     notes: z.string().trim().max(500, 'Use 500 characters or fewer.'),
     // The day the money arrived ('YYYY-MM-DD', India), the payment date on its tax invoice
-    // (docs/DECISIONS.md SA-101): today when left out, as the form leaves it until it asks.
+    // (docs/DECISIONS.md SA-101): today when left out (an older caller); given, it must be a day,
+    // so a field emptied by hand is asked for rather than quietly taken as today.
     receivedOn: z.string().optional(),
     // One per form opened, so a payment sent twice is recorded once.
     clientRequestId: z.uuid().optional(),
@@ -79,7 +80,7 @@ export const manualPaymentSchema = z
     invoicedByHand: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
-    const receivedOnProblem = value.receivedOn && receivedOnMessage(value.receivedOn);
+    const receivedOnProblem = value.receivedOn !== undefined && receivedOnMessage(value.receivedOn);
     if (receivedOnProblem) {
       ctx.addIssue({ code: 'custom', path: ['receivedOn'], message: receivedOnProblem });
     }

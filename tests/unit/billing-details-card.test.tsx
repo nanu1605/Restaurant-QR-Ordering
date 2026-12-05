@@ -285,6 +285,22 @@ describe('the owner’s billing details', () => {
     expect(refusal).toHaveAttribute('role', 'alert');
     expect(toast.success).not.toHaveBeenCalled();
   });
+
+  it('say a request lost on its way in words, above the button', async () => {
+    vi.mocked(saveBillingDetails).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(
+      <BillingDetailsCard
+        audience="owner"
+        restaurantId={RESTAURANT}
+        details={null}
+        prefill={PREFILL}
+      />,
+    );
+    type('Legal name', 'Sample Kitchen Private Limited');
+    save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
 });
 
 describe('the team’s billing details', () => {

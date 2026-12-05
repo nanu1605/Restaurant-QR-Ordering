@@ -248,6 +248,40 @@ describe('Record payment', () => {
     );
   });
 
+  it('asks for a day received that was emptied, rather than taking today', async () => {
+    vi.setSystemTime(new Date('2026-12-20T06:00:00Z'));
+    actions({ billingDetails: true, taxInvoicesFrom: FIRST_DAY });
+    const dialog = await open('Record payment');
+    fireEvent.change(within(dialog).getByLabelText('Amount received, with GST (₹)'), {
+      target: { value: '588.82' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Received on'), { target: { value: '' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }));
+    expect(await within(dialog).findByText('Choose a date.')).toBeInTheDocument();
+    expect(recordManualPayment).not.toHaveBeenCalled();
+  });
+
+  it('shows a refusal about the first day above the button when the box isn’t there', async () => {
+    vi.setSystemTime(new Date('2026-12-20T06:00:00Z'));
+    vi.mocked(recordManualPayment).mockResolvedValueOnce({
+      ok: false,
+      error:
+        'Money received before GST invoices began was invoiced by hand (the MMH series). Record it as invoiced by hand.',
+      code: 'RECEIVED_BEFORE_TAX_INVOICES',
+      detail: '',
+    });
+    actions({ billingDetails: true });
+    const dialog = await open('Record payment');
+    fireEvent.change(within(dialog).getByLabelText('Amount received, with GST (₹)'), {
+      target: { value: '588.82' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Record it as invoiced by hand.',
+    );
+    expect(within(dialog).queryByRole('checkbox', { name: /Invoiced by hand/ })).toBeNull();
+  });
+
   it('gives way to the billing details when the server asks for them', async () => {
     vi.setSystemTime(new Date('2026-12-20T06:00:00Z'));
     vi.mocked(recordManualPayment).mockResolvedValueOnce({

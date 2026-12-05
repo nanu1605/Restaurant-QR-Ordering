@@ -690,8 +690,13 @@ function ManualPaymentForm({
       return;
     }
     if (!result.ok && result.code === 'RECEIVED_BEFORE_TAX_INVOICES') {
-      if (result.detail && isDate(result.detail)) setFirstDay(result.detail);
-      setError('invoicedByHand', { message: result.error });
+      const day = result.detail && isDate(result.detail) ? result.detail : firstDay;
+      if (day) setFirstDay(day);
+      // Under the invoiced-by-hand box, which shows for a day received on or before the first;
+      // otherwise above the button, so the refusal is never out of sight.
+      const received = values.receivedOn ?? '';
+      const boxShown = day !== null && isDate(received) && received <= day;
+      setError(boxShown ? 'invoicedByHand' : 'root', { message: result.error });
       return;
     }
     if (!applyActionResult(result, setError)) return;

@@ -139,15 +139,16 @@ export const refundSchema = z
         'Enter the amount refunded in rupees, e.g. 300.',
       ),
     mode: z.enum(MANUAL_MODES, { message: 'Choose how the money went back.' }),
-    // The day it went back ('YYYY-MM-DD', India): today when left out. The database also refuses
-    // a day before the money came in.
+    // The day it went back ('YYYY-MM-DD', India): today when left out; given, it must be a day (a
+    // field emptied by hand is asked for, not taken as today). The database also refuses a day
+    // before the money came in.
     refundedOn: z.string().optional(),
     reason: reasonText,
     // One per form opened, so a refund sent twice is recorded once.
     clientRequestId: z.uuid(),
   })
   .superRefine((value, ctx) => {
-    const problem = value.refundedOn && receivedOnMessage(value.refundedOn);
+    const problem = value.refundedOn !== undefined && receivedOnMessage(value.refundedOn);
     if (problem) ctx.addIssue({ code: 'custom', path: ['refundedOn'], message: problem });
   });
 export type RefundInput = z.input<typeof refundSchema>;

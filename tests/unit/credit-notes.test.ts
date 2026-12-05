@@ -243,6 +243,10 @@ describe('refundSchema', () => {
     expect(issues(refund({ refundedOn: 'soon' }), refundSchema)).toEqual({
       refundedOn: 'Choose a date.',
     });
+    // Emptied by hand, it is asked for rather than taken as today.
+    expect(issues(refund({ refundedOn: '' }), refundSchema)).toEqual({
+      refundedOn: 'Choose a date.',
+    });
     expect(issues(refund({ refundedOn: addDays(today, -365) }), refundSchema)).toEqual({});
   });
 });

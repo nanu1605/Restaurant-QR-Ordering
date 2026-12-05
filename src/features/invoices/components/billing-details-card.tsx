@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Pencil } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { formatDateTime } from '@/features/platform/platform';
+import { actionError, applyActionResult } from '@/lib/action-result';
+import { GENERIC_ERROR } from '@/lib/db-errors';
 
 import { platformSaveBillingDetails, saveBillingDetails } from '../actions';
 import {
@@ -248,17 +250,13 @@ export function BillingDetailsForm({
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    const result =
+    // A request that fails on its way is said above the button, as a refusal is.
+    const result = await (
       audience === 'owner'
-        ? await saveBillingDetails(values)
-        : await platformSaveBillingDetails(restaurantId, values);
-    if (!result.ok) {
-      for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
-        setError(key as Path<BillingDetailsInput>, { message });
-      }
-      if (!result.fieldErrors) setError('root', { message: result.error });
-      return;
-    }
+        ? saveBillingDetails(values)
+        : platformSaveBillingDetails(restaurantId, values)
+    ).catch(() => actionError(GENERIC_ERROR));
+    if (!applyActionResult(result, setError)) return;
     toast.success('Billing details saved');
     onDone();
   });

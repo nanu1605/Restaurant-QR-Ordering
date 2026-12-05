@@ -13,6 +13,7 @@ import {
 import {
   CreditNoteTools,
   InvoiceTools,
+  REFUND_LOST,
   type ToolsPayment,
 } from '@/features/invoices/components/invoice-tools';
 import type { ListedCreditNote, ListedInvoice } from '@/features/invoices/restaurant-documents';
@@ -264,6 +265,37 @@ describe('Record refund', () => {
     expect(ids[0]).toBe(ids[1]);
   });
 
+  it('says when a request is lost on its way, and tries again with the same details', async () => {
+    vi.mocked(recordRefund)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(
+        actionOk({
+          refundId: 'r1',
+          creditNoteId: 'c1',
+          creditNoteNumber: 'CN/2026-27/00009',
+          creditNote: 'issued' as const,
+          hold: null,
+        }),
+      );
+    tools();
+    const dialog = await choose('Record refund…');
+    fireEvent.change(within(dialog).getByLabelText('Why'), { target: { value: 'Paid twice' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Record refund' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(REFUND_LOST);
+    // Its details can't change under the same request: no way back to the form.
+    expect(within(dialog).queryByRole('button', { name: 'Back' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Refund recorded. Credit note CN/2026-27/00009 issued.',
+      ),
+    );
+    const calls = vi.mocked(recordRefund).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+  });
+
   it('says what is wrong before anything is sent', async () => {
     tools({ payment: { refundedPaise: 30000 } });
     const dialog = await choose('Record refund…');
@@ -453,6 +485,20 @@ describe('Credit in error', () => {
   });
 });
 
+describe('a correction whose request is lost', () => {
+  it('says so in words, nothing issued as far as the page knows', async () => {
+    vi.mocked(creditTaxInvoiceInError).mockRejectedValue(new TypeError('Failed to fetch'));
+    tools();
+    const dialog = await choose('Credit in error…');
+    fireEvent.change(within(dialog).getByLabelText('Why'), { target: { value: 'Wrong one' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Credit in error' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Try again.',
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
 describe('Send email again', () => {
   it('queues the email again, and says so', async () => {
     vi.mocked(sendTaxDocumentAgain).mockResolvedValue(
@@ -464,6 +510,16 @@ describe('Send email again', () => {
     await waitFor(() => expect(sendTaxDocumentAgain).toHaveBeenCalledWith('i1'));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith('MM/2026-27/00042 will be emailed again shortly'),
+    );
+  });
+
+  it('says a request lost on its way in words', async () => {
+    vi.mocked(sendTaxDocumentAgain).mockRejectedValue(new TypeError('Failed to fetch'));
+    tools();
+    const menu = await openMenu();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Send email again' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Something went wrong. Try again.'),
     );
   });
 

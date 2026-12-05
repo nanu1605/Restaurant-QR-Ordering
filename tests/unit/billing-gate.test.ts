@@ -219,7 +219,7 @@ describe('the day a payment was received', () => {
     expect(receivedOnMessage('2026-02-30', now)).toBe('Choose a date.');
   });
 
-  it('may be left out, and a request id is a uuid', () => {
+  it('may be left out, but not emptied, and a request id is a uuid', () => {
     const form = {
       purpose: 'setup_fee',
       amount: '588.82',
@@ -230,7 +230,12 @@ describe('the day a payment was received', () => {
       notes: '',
     };
     expect(manualPaymentSchema.safeParse(form).success).toBe(true);
-    expect(manualPaymentSchema.safeParse({ ...form, receivedOn: '' }).success).toBe(true);
+    // A field emptied by hand is asked for, not quietly taken as today.
+    const emptied = manualPaymentSchema.safeParse({ ...form, receivedOn: '' });
+    expect(emptied.success).toBe(false);
+    expect(emptied.error?.issues.map((issue) => [issue.path.join('.'), issue.message])).toEqual([
+      ['receivedOn', 'Choose a date.'],
+    ]);
     const wrong = manualPaymentSchema.safeParse({ ...form, receivedOn: 'yesterday' });
     expect(wrong.success).toBe(false);
     expect(wrong.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['receivedOn']);

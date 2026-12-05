@@ -14,7 +14,7 @@ import { DialogClose, DialogFooter } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { applyActionResult } from '@/lib/action-result';
+import { actionError, applyActionResult } from '@/lib/action-result';
 import { GENERIC_ERROR } from '@/lib/db-errors';
 
 import { dismissRazorpayFinding, recordFromRazorpay, recordRefundFromRazorpay } from '../actions';
@@ -172,7 +172,7 @@ export function RecordPaymentByIdForm({ disabled }: { disabled: string | null })
 
   const onSubmit = handleSubmit(async (values) => {
     setRecorded(null);
-    const result = await recordFromRazorpay(values);
+    const result = await recordFromRazorpay(values).catch(() => actionError(GENERIC_ERROR));
     if (!applyActionResult(result, setError)) return;
     toast.success('Payment recorded');
     setRecorded(result.data);
@@ -234,7 +234,7 @@ export function RecordRefundByIdForm({ disabled }: { disabled: string | null }) 
 
   const onSubmit = handleSubmit(async (values) => {
     setRecorded(null);
-    const result = await recordRefundFromRazorpay(values);
+    const result = await recordRefundFromRazorpay(values).catch(() => actionError(GENERIC_ERROR));
     if (!applyActionResult(result, setError)) return;
     toast.success('Refund recorded');
     setRecorded(result.data);
@@ -558,7 +558,8 @@ function DismissForm({ finding, onDone }: { finding: Finding; onDone: () => void
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyActionResult(await dismissRazorpayFinding(values), setError)) return;
+    const result = await dismissRazorpayFinding(values).catch(() => actionError(GENERIC_ERROR));
+    if (!applyActionResult(result, setError)) return;
     toast.success(`${finding.razorpayId} dismissed`);
     onDone();
   });

@@ -5,14 +5,15 @@ import { useTransition } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { GENERIC_ERROR } from '@/lib/db-errors';
 
 import { sendTaxDocumentAgain } from '../actions';
 
 /**
  * Sending a tax invoice's or credit note's email again (docs/DECISIONS.md SA-109; money.record,
  * which the action checks again): queued under a new key, so it really goes again, and the email
- * job started at once. A refusal (on its way already, not ready, no one to send it to) is said in
- * words.
+ * job started at once. A refusal (on its way already, not ready, no one to send it to), or a
+ * request that failed on its way, is said in words.
  */
 export type SendAgain = {
   pending: boolean;
@@ -25,9 +26,10 @@ export function useSendAgain(): SendAgain {
     pending,
     send: (document) =>
       startTransition(async () => {
-        const result = await sendTaxDocumentAgain(document.id);
-        if (result.ok) toast.success(`${document.number} will be emailed again shortly`);
-        else toast.error(result.error);
+        // Thrown in a transition, a failed request would take the page down: catch it.
+        const result = await sendTaxDocumentAgain(document.id).catch(() => null);
+        if (result?.ok) toast.success(`${document.number} will be emailed again shortly`);
+        else toast.error(result?.error ?? GENERIC_ERROR);
       }),
   };
 }

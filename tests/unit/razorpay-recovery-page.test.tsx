@@ -203,6 +203,14 @@ describe('a payment by its ID', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('says a request lost on its way in words', async () => {
+    vi.mocked(recordFromRazorpay).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<RecordPaymentByIdForm disabled={null} />);
+    submit('pay_Sample01');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('is off, saying why, without the keys or the permission', () => {
     render(<RecordPaymentByIdForm disabled="Add the Razorpay keys to the environment first." />);
     expect(within(form()).getByLabelText('Razorpay payment ID')).toBeDisabled();

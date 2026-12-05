@@ -28,7 +28,7 @@ import { formatPriceInput, parsePriceInput } from '@/features/menu/schemas';
 import { formatDate, MANUAL_MODE_LABELS, MANUAL_MODES } from '@/features/platform/platform';
 import { applyActionResult } from '@/lib/action-result';
 import { addDays } from '@/lib/date-range';
-import { refusalMessage } from '@/lib/db-errors';
+import { GENERIC_ERROR, refusalMessage } from '@/lib/db-errors';
 
 import { creditTaxInvoiceInError, recordRefund, reissueTaxInvoice } from '../actions';
 import {
@@ -63,6 +63,10 @@ import { useSendAgain, type SendAgain } from './send-again-button';
  */
 
 const ITEM = 'min-h-11 px-2 md:min-h-9';
+
+/** A refund whose request failed on its way: it may or may not be recorded. */
+export const REFUND_LOST =
+  'The connection failed, so it isn’t known whether the refund was recorded. Try again: it is recorded only once. Or close this and refresh the page to check.';
 const SELECT_CLASS =
   'h-11 w-full rounded-lg border border-input bg-surface px-2.5 text-base text-ink outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9 md:text-sm';
 
@@ -454,6 +458,10 @@ function RefundForm({
   const [clientRequestId] = useState(() => crypto.randomUUID());
   const [review, setReview] = useState<RefundInput | null>(null);
   const [recording, setRecording] = useState(false);
+  // The request failed on its way (the connection, say), so whether it was recorded isn't known.
+  // Sent again with the same details and request id it is recorded once; the details stay as
+  // reviewed, as going back to change them would send others under the same request.
+  const [lost, setLost] = useState(false);
   const left = payment.amountPaise - payment.refundedPaise;
   const {
     register,
@@ -491,7 +499,16 @@ function RefundForm({
   async function confirm() {
     if (!review) return;
     setRecording(true);
-    const result = await recordRefund(payment.id, review).finally(() => setRecording(false));
+    let result: Awaited<ReturnType<typeof recordRefund>>;
+    try {
+      result = await recordRefund(payment.id, review);
+    } catch {
+      setLost(true);
+      return;
+    } finally {
+      setRecording(false);
+    }
+    setLost(false);
     if (!applyActionResult(result, setError)) {
       setReview(null);
       return;
@@ -516,18 +533,29 @@ function RefundForm({
           {formatDate(review.refundedOn || today)}? This can’t be undone.
         </p>
         <RefundOutcome invoice={invoice} payment={payment} refundPaise={paise} today={today} />
+        {lost && (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {REFUND_LOST}
+          </p>
+        )}
         <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            disabled={recording}
-            onClick={() => setReview(null)}
-          >
-            Back
-          </Button>
+          {lost ? (
+            <DialogClose render={<Button type="button" variant="outline" size="lg" />}>
+              Close
+            </DialogClose>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={recording}
+              onClick={() => setReview(null)}
+            >
+              Back
+            </Button>
+          )}
           <Button type="button" size="lg" disabled={recording} onClick={() => void confirm()}>
-            {recording ? 'Recording…' : 'Record refund'}
+            {recording ? 'Recording…' : lost ? 'Try again' : 'Record refund'}
           </Button>
         </DialogFooter>
       </div>
@@ -687,16 +715,22 @@ function CorrectionForm({
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (kind === 'reissue') {
-      const result = await reissueTaxInvoice(invoice.id, values);
-      if (!applyActionResult(result, setError)) return;
-      toast.success(
-        `Credit note ${result.data.creditNoteNumber} and invoice ${result.data.invoiceNumber} issued.`,
-      );
-    } else {
-      const result = await creditTaxInvoiceInError(invoice.id, values);
-      if (!applyActionResult(result, setError)) return;
-      toast.success(`Credit note ${result.data.creditNoteNumber} issued.`);
+    try {
+      if (kind === 'reissue') {
+        const result = await reissueTaxInvoice(invoice.id, values);
+        if (!applyActionResult(result, setError)) return;
+        toast.success(
+          `Credit note ${result.data.creditNoteNumber} and invoice ${result.data.invoiceNumber} issued.`,
+        );
+      } else {
+        const result = await creditTaxInvoiceInError(invoice.id, values);
+        if (!applyActionResult(result, setError)) return;
+        toast.success(`Credit note ${result.data.creditNoteNumber} issued.`);
+      }
+    } catch {
+      // The request failed on its way: sent again under the same request id, it is made once.
+      setError('root', { message: GENERIC_ERROR });
+      return;
     }
     onDone();
   });

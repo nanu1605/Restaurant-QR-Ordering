@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { formatDateTime } from '@/features/platform/platform';
+import { actionError, applyActionResult } from '@/lib/action-result';
+import { GENERIC_ERROR } from '@/lib/db-errors';
 
 import { updateInvoiceSettings } from '../actions';
 import { gstState, gstStateLabel, SELECTABLE_GST_STATES } from '../gst-states';
@@ -96,14 +98,9 @@ export function InvoiceSettingsSection({
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    const result = await updateInvoiceSettings(values);
-    if (!result.ok) {
-      for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
-        setError(key as Path<InvoiceSettingsInput>, { message });
-      }
-      if (!result.fieldErrors) setError('root', { message: result.error });
-      return;
-    }
+    // A request that fails on its way is said above the button, as a refusal is.
+    const result = await updateInvoiceSettings(values).catch(() => actionError(GENERIC_ERROR));
+    if (!applyActionResult(result, setError)) return;
     // What was saved, as saved: reset() would otherwise keep the edited fields as typed
     // (resetOptions keeps dirty values for a refresh that comes while editing).
     reset(values, { keepDirtyValues: false });
