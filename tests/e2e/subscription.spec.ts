@@ -139,9 +139,10 @@ test('an owner sets up autopay, and webhooks move the subscription through its s
   await expect(payments.getByRole('row')).toHaveCount(2); // header + one payment
   await expect(payments).toContainText('Online (Razorpay)');
   await expect(payments).toContainText('₹899.00');
-  // Its GST tax invoice was issued with it (SA-101); the copy the restaurant receives waits for
-  // the signing batch, so there is nothing to download yet, here or at its address.
-  const invoiceCell = payments.getByRole('row').nth(1).getByRole('cell').last();
+  // Its GST tax invoice was issued with it (SA-101), in the second column; the copy the
+  // restaurant receives waits for the signing batch, so there is nothing to download yet, here or
+  // at its address.
+  const invoiceCell = payments.getByRole('row').nth(1).getByRole('cell').nth(1);
   await expect(invoiceCell).toContainText(/MM\/\d{4}-\d{2}\/\d{5}/);
   await expect(invoiceCell).toContainText('Being signed');
   await expect(invoiceCell.getByRole('link')).toHaveCount(0);
