@@ -259,3 +259,142 @@ test('the daily cron emails a trial reminder once', async ({ request }) => {
     .eq('restaurant_id', restaurant.restaurantId);
   expect(count).toBe(1);
 });
+
+// The Razorpay check (docs/DECISIONS.md SA-111): a payment link paid with no webhook, flagged as the
+// nightly check flags it, recorded from the page with its tax invoice; its refund, made with no
+// webhook, recorded by its ID with its credit note; and a flag nothing will fix, dismissed with a
+// reason. Numbers are never asserted.
+test('the Razorpay check records a payment and its refund the webhook missed, and dismisses a flag', async ({
+  page,
+  request,
+}) => {
+  const restaurant = await createTestRestaurant({ prefix: 'e2e-rzp-check' });
+  const db = adminClient();
+  const headers = { Authorization: RAZORPAY_AUTH };
+
+  // A month's link, paid in Razorpay; its webhook never came.
+  const made = await request.post(`${MOCK}/razorpay/v1/payment_links`, {
+    headers,
+    data: {
+      amount: 106082,
+      description: 'MenuMesh Growth, 1 month, with GST',
+      notes: { restaurant_id: restaurant.restaurantId, purpose: 'subscription', months: '1' },
+    },
+  });
+  const link = (await made.json()) as { id: string };
+  const paid = await request.post(`${MOCK}/razorpay/v1/__e2e/pay_link`, {
+    headers,
+    data: { payment_link_id: link.id },
+  });
+  const { payment } = (await paid.json()) as { payment: { id: string; created_at: number } };
+  // The nightly check flags it, and a payment nothing will fix.
+  const stray = razorpayId('pay');
+  await db
+    .rpc('razorpay_flag_unrecorded', {
+      p_found: [
+        {
+          razorpay_payment_id: payment.id,
+          kind: 'payment_link',
+          restaurant_id: restaurant.restaurantId,
+          razorpay_payment_link_id: link.id,
+          amount_paise: 106082,
+          paid_at: payment.created_at,
+        },
+        {
+          razorpay_payment_id: stray,
+          kind: 'payment_link',
+          restaurant_id: restaurant.restaurantId,
+          razorpay_payment_link_id: razorpayId('plink'),
+          amount_paise: 58882,
+          paid_at: payment.created_at,
+        },
+      ],
+    })
+    .throwOnError();
+
+  await logInAsPlatformAdmin(page, await createPlatformAdmin('e2e-rzp-check', 'finance'));
+  await page
+    .getByRole('navigation', { name: 'Platform sections' })
+    .getByRole('link', { name: 'Razorpay check' })
+    .click();
+  await expect(page).toHaveURL(/\/super\/money\/razorpay$/);
+  const main = page.getByRole('main');
+  const flags = main.getByRole('table', { name: 'Payments not recorded' });
+  const row = flags.getByRole('row').filter({ hasText: payment.id });
+  await expect(row).toContainText(restaurant.name);
+  await expect(row).toContainText('₹1,060.82');
+  await expect(row).toContainText('Payment link');
+
+  // Recorded from Razorpay, asked first: its tax invoice is issued with it.
+  await row.getByRole('button', { name: `Record ${payment.id} from Razorpay` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record a payment from Razorpay' });
+  await expect(dialog).toContainText('Its tax invoice is issued as it is recorded');
+  await dialog.getByRole('button', { name: 'Record payment' }).click();
+  const recorded = dialog.getByRole('status');
+  await expect(recorded).toContainText('Recorded ₹1,060.82');
+  await expect(recorded).toContainText(/Tax invoice MM\/\d{4}-\d{2}\/\d{5} issued\./);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(flags.getByRole('row').filter({ hasText: payment.id })).toHaveCount(0);
+  const { data: recordedPayment } = await db
+    .from('subscription_payments')
+    .select('id, source')
+    .eq('razorpay_payment_id', payment.id)
+    .single()
+    .throwOnError();
+  expect(recordedPayment!.source).toBe('payment_link');
+
+  // Rs 300 of it refunded in Razorpay with no webhook: recorded by its ID, with its credit note.
+  const refunded = await request.post(`${MOCK}/razorpay/v1/__e2e/refund`, {
+    headers,
+    data: { payment_id: payment.id, amount: 30000 },
+  });
+  const { refund } = (await refunded.json()) as { refund: { id: string } };
+  const byId = main.getByRole('form', { name: 'Record a Razorpay refund by its ID' });
+  await byId.getByLabel('Razorpay refund ID').fill(refund.id);
+  await byId.getByRole('button', { name: 'Record refund' }).click();
+  await expect(byId.getByRole('status')).toContainText(
+    /^Recorded the refund of ₹300\.00, made .+\. Credit note CN\/\d{4}-\d{2}\/\d{5} issued\./,
+  );
+  // Recorded once: the same ID again is refused on the ID, in words.
+  await byId.getByLabel('Razorpay refund ID').fill(refund.id);
+  await byId.getByRole('button', { name: 'Record refund' }).click();
+  await expect(byId).toContainText('This refund is recorded already. Refresh the page to see it.');
+  const { data: refundRow } = await db
+    .from('subscription_refunds')
+    .select('payment_id, amount_paise')
+    .eq('razorpay_refund_id', refund.id)
+    .single()
+    .throwOnError();
+  expect(refundRow).toEqual({ payment_id: recordedPayment!.id, amount_paise: 30000 });
+
+  // The flag nothing will fix: dismissed with a reason, asked first.
+  const strayRow = flags.getByRole('row').filter({ hasText: stray });
+  await strayRow.getByRole('button', { name: `Dismiss ${stray}` }).click();
+  const dismiss = page.getByRole('dialog', { name: 'Dismiss: Payment not recorded' });
+  await expect(dismiss).toContainText('This can’t be undone');
+  await dismiss.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(dismiss).toContainText('Say why: the team reads this later.');
+  await dismiss.getByLabel('Why').fill('Paid again by bank transfer, recorded by hand');
+  await dismiss.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(dismiss).toBeHidden();
+  await expect(flags.getByRole('row').filter({ hasText: stray })).toHaveCount(0);
+  const { data: flag } = await db
+    .from('razorpay_unrecorded_payments')
+    .select('dismiss_reason, resolved_at')
+    .eq('razorpay_payment_id', stray)
+    .single()
+    .throwOnError();
+  expect(flag!.dismiss_reason).toBe('Paid again by bank transfer, recorded by hand');
+  expect(flag!.resolved_at).not.toBeNull();
+});
+
+test('Sales has no Razorpay check', async ({ page }) => {
+  await logInAsPlatformAdmin(page, await createPlatformAdmin('e2e-rzp-sales', 'sales'));
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Platform sections' })
+      .getByRole('link', { name: 'Razorpay check' }),
+  ).toHaveCount(0);
+  await page.goto('/super/money/razorpay');
+  await expect(page).toHaveURL(/\/super\?denied=1$/);
+});

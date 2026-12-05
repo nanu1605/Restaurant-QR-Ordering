@@ -303,7 +303,9 @@ select set_eq(
       ('public.platform_tax_document_pdfs'),
       -- the Money group's GST register and Pending and held pages (money.view)
       ('public.platform_list_tax_documents'),
-      ('public.platform_list_pending_tax_documents')
+      ('public.platform_list_pending_tax_documents'),
+      -- the Money group's Razorpay check page (money.view)
+      ('public.platform_list_razorpay_findings')
   $$,
   'authenticated can execute only the allowlisted functions'
 );

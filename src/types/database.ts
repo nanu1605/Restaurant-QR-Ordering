@@ -4732,6 +4732,10 @@ export type Database = {
         Args: { p_filters: Json }
         Returns: Json
       }
+      platform_list_razorpay_findings: {
+        Args: { p_filters: Json }
+        Returns: Json
+      }
       platform_list_restaurants: { Args: { p_filters: Json }; Returns: Json }
       platform_list_standees: {
         Args: { p_page?: number; p_status?: string }

@@ -39,6 +39,7 @@ describe('the navigation by role', () => {
       ['GST register', '/super/money/register'],
       ['To sign', '/super/money/signing'],
       ['Pending and held', '/super/money/pending'],
+      ['Razorpay check', '/super/money/razorpay'],
     ]);
   });
 

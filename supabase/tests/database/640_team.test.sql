@@ -151,9 +151,11 @@ select is(
 );
 select is(
   (select array_agg(name || ': ' || permission order by name) from sa640_calls
-   where name in ('platform_list_tax_documents', 'platform_list_pending_tax_documents')),
-  array['platform_list_pending_tax_documents: money.view', 'platform_list_tax_documents: money.view'],
-  'and the GST register and Pending and held pages, with money.view'
+   where name in ('platform_list_tax_documents', 'platform_list_pending_tax_documents',
+     'platform_list_razorpay_findings')),
+  array['platform_list_pending_tax_documents: money.view',
+    'platform_list_razorpay_findings: money.view', 'platform_list_tax_documents: money.view'],
+  'and the GST register, Pending and held, and Razorpay check pages, with money.view'
 );
 
 -- Who should be refused what, worked out before acting as each role.
