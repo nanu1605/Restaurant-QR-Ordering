@@ -3,7 +3,8 @@
 -- members who see money (money.view): a summary a kind counting what Health counts, with its
 -- thresholds (a PDF not drawn 15 minutes on; a credit note held in the last 7 days), and the
 -- invoices made out without billing details that a reissue can still correct, one a row; their
--- snoozes; the digest's summaries (counts, never a name); public.platform_tax_document_health()
+-- snoozes (a summary's keyed by what it shows: its count, the India day of its oldest, and whether
+-- signing is late); the digest's summaries (counts, never a name); public.platform_tax_document_health()
 -- for System health. The database is shared with other tests and e2e runs: a summary's count is
 -- compared with Health's at the same moment, changes are deltas, and numbers drawn from the series
 -- are never compared with written ones. Restaurants are named sa705-*.
@@ -113,16 +114,30 @@ create function pg_temp.attention(p_admin uuid default null, p_money boolean def
 returns jsonb language sql as $$
   select private.attention(p_admin, p_money, true, true, 10000);
 $$;
--- An item's data, by its key; null when it isn't there.
+-- An item's data, by its key; null when it isn't there. A summary is found by its kind
+-- ('tax_documents:to_sign'): its key goes on with what it shows.
 create function pg_temp.item(p jsonb, p_key text) returns jsonb language sql as $$
   select i -> 'data'
   from jsonb_array_elements(p -> 'groups') as g
   cross join jsonb_array_elements(g -> 'items') as i
-  where i ->> 'key' = p_key;
+  where i ->> 'key' = p_key
+    or (g ->> 'group' in ('razorpay', 'tax_documents', 'tax_documents_pending')
+      and starts_with(i ->> 'key', p_key || ':'));
 $$;
--- The keys of a group's items, in order.
+-- A summary's whole key, by its kind; null when it isn't there.
+create function pg_temp.key(p jsonb, p_kind text) returns text language sql as $$
+  select i ->> 'key'
+  from jsonb_array_elements(p -> 'groups') as g
+  cross join jsonb_array_elements(g -> 'items') as i
+  where g ->> 'group' in ('razorpay', 'tax_documents', 'tax_documents_pending')
+    and (i ->> 'key' = p_kind or starts_with(i ->> 'key', p_kind || ':'));
+$$;
+-- The keys of a group's items, in order; a summary's as its kind.
 create function pg_temp.keys(p jsonb, p_group text) returns text[] language sql as $$
-  select coalesce(array_agg(i ->> 'key' order by n), '{}')
+  select coalesce(array_agg(case
+      when p_group in ('razorpay', 'tax_documents', 'tax_documents_pending')
+        then regexp_replace(i ->> 'key', '^([^:]+:[^:]+):.*$', '\1')
+      else i ->> 'key' end order by n), '{}')
   from jsonb_array_elements(p -> 'groups') as g
   cross join jsonb_array_elements(g -> 'items') with ordinality as x(i, n)
   where g ->> 'group' = p_group;
@@ -204,6 +219,18 @@ select is(pg_temp.item(:'att', 'tax_documents:to_sign'),
     'oldest_at', (select issued_at from public.tax_invoices where id = :'billed_inv')),
   'an invoice issued waits to be signed: how many, and the oldest'
 );
+select is(pg_temp.key(:'att', 'tax_documents:to_sign'),
+  'tax_documents:to_sign:1:' || to_char(
+    (select issued_at from public.tax_invoices where id = :'billed_inv') at time zone 'Asia/Kolkata',
+    'YYYY-MM-DD'),
+  'its key is what it shows: how many, and the India day of the oldest'
+);
+select tests.authenticate_as_platform_admin(:'finance');
+select ok(public.platform_snooze(pg_temp.key(:'att', 'tax_documents:to_sign'), 7) > now(),
+  'Finance snoozes it for a week');
+select ok(pg_temp.item(public.platform_needs_attention(), 'tax_documents:to_sign') is null,
+  'and it is gone for Finance');
+select tests.clear_auth();
 select ok(pg_temp.health('pdfs_waiting') = 1 and pg_temp.item(:'att', 'tax_documents:pdfs_waiting') is null,
   'its PDF, not drawn yet, is no news: the tax documents job draws it within a minute');
 
@@ -215,6 +242,12 @@ select is(pg_temp.item(:'att', 'tax_documents:pdfs_waiting'),
 );
 select is((pg_temp.item(:'att', 'tax_documents:to_sign') ->> 'count')::int, 2,
   'both wait to be signed');
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  (pg_temp.item(public.platform_needs_attention(), 'tax_documents:to_sign') ->> 'count')::int, 2,
+  'another document to sign shows it to Finance again, snoozed or not'
+);
+select tests.clear_auth();
 
 select pg_temp.copy(:'late_copy', interval '1 minute', 99982, 'remote') as remote_copy \gset
 select is(pg_temp.item(pg_temp.attention(), 'tax_documents:remote_to_sign'),
@@ -225,6 +258,16 @@ select is(pg_temp.but_series(pg_temp.keys(pg_temp.attention(), 'tax_documents'))
   array['tax_documents:to_sign', 'tax_documents:pdfs_waiting', 'tax_documents:remote_to_sign'],
   'in their order'
 );
+-- Signing turning late is news of its own: the key says it, so no snooze from before hides it.
+select pg_temp.copy(:'remote_copy', interval '3 days', 99984, 'pc_batch') as overdue_copy \gset
+select is(pg_temp.key(pg_temp.attention(), 'tax_documents:to_sign'),
+  'tax_documents:to_sign:3:'
+    || to_char((now() - interval '3 days') at time zone 'Asia/Kolkata', 'YYYY-MM-DD')
+    || ':overdue',
+  'one waiting more than 2 days makes signing overdue, in its key too'
+);
+select is(pg_temp.key(pg_temp.attention(), 'tax_documents:remote_to_sign'),
+  'tax_documents:remote_to_sign:1', 'a summary with no oldest is keyed by its count alone');
 select pg_temp.set_aside();
 select is(pg_temp.but_series(pg_temp.keys(pg_temp.attention(), 'tax_documents')), '{}'::text[],
   'signed and drawn, they go by themselves');
@@ -471,10 +514,11 @@ select ok(
 );
 
 -- ─── 9. Snoozes ─────────────────────────────────────────────────────────────
+select pg_temp.key(pg_temp.attention(), 'razorpay:unrecorded_payment') as rzp_key \gset
 select tests.authenticate_as_platform_admin(:'finance');
-select ok(public.platform_snooze('tax_documents_pending:held', 1) > now(),
-  'a summary is snoozed as any item');
-select ok(public.platform_snooze('razorpay:unrecorded_payment', 3) > now(), 'Razorpay''s too');
+select ok(public.platform_snooze('tax_documents_pending:held:1', 1) > now(),
+  'a summary''s key is one a snooze takes');
+select ok(public.platform_snooze(:'rzp_key', 3) > now(), 'Razorpay''s too');
 select ok(public.platform_snooze('invoice_review:' || :'profile_inv', 7) > now(),
   'and an invoice to review');
 select public.platform_needs_attention() as att_snoozed \gset
@@ -489,6 +533,18 @@ select ok(
     and pg_temp.item(pg_temp.attention(), 'invoice_review:' || :'profile_inv') is not null,
   'not for anyone else, nor the digest'
 );
+-- One more payment nobody recorded: the summary no longer says what was snoozed.
+insert into public.razorpay_unrecorded_payments (razorpay_payment_id, restaurant_id, kind,
+  razorpay_payment_link_id, amount_paise)
+values ('pay_SA705flag2', :'billed', 'payment_link', 'plink_SA705flag2', 105082);
+select isnt(pg_temp.key(pg_temp.attention(), 'razorpay:unrecorded_payment'), :'rzp_key',
+  'its key changes with its count');
+select tests.authenticate_as_platform_admin(:'finance');
+select ok(
+  pg_temp.item(public.platform_needs_attention(), 'razorpay:unrecorded_payment') is not null,
+  'so it shows again for whoever snoozed it'
+);
+select tests.clear_auth();
 
 -- ─── 10. The digest ─────────────────────────────────────────────────────────
 select tests.as_service_role();

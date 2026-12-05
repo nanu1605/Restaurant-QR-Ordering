@@ -12,6 +12,8 @@ import {
   registerMonths,
   registerParams,
   registerQuery,
+  SEARCH_MAX,
+  searchText,
 } from '@/features/invoices/register-list';
 import { REGISTER_FLAGS } from '@/features/invoices/register';
 
@@ -61,6 +63,22 @@ describe('the filters', () => {
     expect(readRegisterFilters({ q: 'x'.repeat(100) }, TODAY).q).toHaveLength(80);
     expect(readRegisterFilters({ page: '10001' }, TODAY).page).toBe(1);
     expect(readRegisterFilters({ kind: ['invoice', 'credit_note'] }, TODAY).kind).toBe('invoice');
+  });
+
+  it('keep a search the database can take: no control characters, no half of an emoji', () => {
+    // A NUL or a tab can't travel in the database's JSON: it becomes a space.
+    expect(readRegisterFilters({ q: 'a\u0000b' }, TODAY).q).toBe('a b');
+    expect(readRegisterFilters({ q: '\tSample\nKitchen\u007f' }, TODAY).q).toBe('Sample Kitchen');
+    expect(readRegisterFilters({ q: '\u0000' }, TODAY).q).toBeUndefined();
+    // 79 characters and an emoji: cut by characters, the emoji whole or not at all.
+    const emoji = '\u{1F37D}';
+    expect(searchText(`${'x'.repeat(79)}${emoji}y`)).toBe(`${'x'.repeat(79)}${emoji}`);
+    expect(Array.from(searchText(`${'x'.repeat(79)}${emoji}y`)!)).toHaveLength(SEARCH_MAX);
+    expect(searchText(`${'x'.repeat(80)}${emoji}`)).toBe('x'.repeat(80));
+    // Half a pair alone is dropped; a % or _ stays, for the database to take as written.
+    expect(searchText('a\uD83Db')).toBe('ab');
+    expect(searchText('50%_off')).toBe('50%_off');
+    expect(searchText(undefined)).toBeUndefined();
   });
 
   it('are asked of the database as it takes them: no month for every month', () => {

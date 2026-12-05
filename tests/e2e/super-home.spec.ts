@@ -244,15 +244,18 @@ test('GST invoice work shows on Home for money, and an invoice to review leaves 
       .filter({ hasText: restaurant.name }),
   ).toHaveCount(0);
 
-  // A summary is snoozed as any item.
+  // A summary is snoozed as it was seen: gone, unless what it says changes (another test's document
+  // to sign brings it back with another count, which is what such a snooze is for).
   const summary = page
     .getByRole('region', { name: /^GST invoices and credit notes \(\d+\)$/ })
     .getByRole('listitem')
     .filter({ hasText: 'Invoices and credit notes to sign' });
+  const seen = (await summary.locator('p').textContent())!;
+  expect(seen).toMatch(/\d+ waiting/);
   await summary.getByRole('button', { name: 'Snooze Invoices and credit notes to sign' }).click();
   await page.getByRole('menuitem', { name: 'For 1 day' }).click();
   await expect(page.getByText('Snoozed for 1 day')).toBeVisible();
-  await expect(summary).toHaveCount(0);
+  await expect(summary.filter({ hasText: seen })).toHaveCount(0);
 });
 
 test('Sales sees no GST invoice work on Home', async ({ page }) => {

@@ -50,6 +50,22 @@ function page(params: SearchParams): number {
   return Number.isInteger(value) && value >= 1 && value <= 10000 ? value : 1;
 }
 
+/** The longest search the database takes, in characters. */
+export const SEARCH_MAX = 80;
+
+/**
+ * A search as the database can take it: control characters (a NUL, a tab) become spaces and half
+ * a surrogate pair goes, as JSON can't carry either; then at most SEARCH_MAX characters, counted
+ * by code point so an emoji is never cut in half; trimmed. Nothing left: no search.
+ */
+export function searchText(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const characters = Array.from(value.replace(/\p{Cc}/gu, ' ').trim()).filter(
+    (character) => !/^[\uD800-\uDFFF]$/.test(character),
+  );
+  return characters.slice(0, SEARCH_MAX).join('').trim() || undefined;
+}
+
 /**
  * The filters a page URL asks for; this India month by default (`today` is India's date). Unknown
  * values are dropped rather than sent to the database, which would refuse them.
@@ -57,11 +73,10 @@ function page(params: SearchParams): number {
 export function readRegisterFilters(params: SearchParams, today: string): RegisterFilters {
   const month = firstParam(params, 'month');
   const kind = firstParam(params, 'kind');
-  const q = firstParam(params, 'q')?.trim().slice(0, 80);
   return {
     month: month === ALL_MONTHS || monthPeriod(month ?? null) ? month! : today.slice(0, 7),
     kind: REGISTER_KINDS.includes(kind as RegisterKind) ? (kind as RegisterKind) : undefined,
-    q: q || undefined,
+    q: searchText(firstParam(params, 'q')),
     email: firstParam(params, 'email') === 'failing' ? 'failing' : undefined,
     page: page(params),
   };

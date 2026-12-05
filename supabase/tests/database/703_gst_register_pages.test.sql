@@ -1,6 +1,7 @@
 -- The team's GST pages in the Money group (docs/DECISIONS.md SA-112, SA-101, SA-110): the GST
--- register page (public.platform_list_tax_documents: a month by India date, a kind, a search, the
--- documents whose email failed, newest first, with the restaurant, the email and the totals) and the
+-- register page (public.platform_list_tax_documents: a month by India date, a kind, a search taken
+-- as written, the documents whose email failed, newest first, with the restaurant, the email and
+-- the totals) and the
 -- Pending and held page (public.platform_list_pending_tax_documents: invoices not issued, credit
 -- notes waiting or held, refunds with no credit note, oldest first, with each list's count); who
 -- may call them; that they only read. Numbers drawn from the series are never compared with written
@@ -91,6 +92,20 @@ create function pg_temp.register(p_filters jsonb) returns jsonb language sql as 
   select public.platform_list_tax_documents(p_filters);
 $$;
 grant execute on function pg_temp.register(jsonb) to authenticated;
+-- Every row of a Pending and held list, page after page, oldest first: the database is shared, so
+-- this file's rows needn't be on the first page.
+create function pg_temp.pending_rows(p_list text) returns jsonb language sql as $$
+  with first as (
+    select public.platform_list_pending_tax_documents(jsonb_build_object('list', p_list)) as f
+  )
+  select coalesce(jsonb_agg(e.r order by p.n, e.n), '[]'::jsonb)
+  from first
+  cross join lateral generate_series(
+    1, greatest(1, ceil((first.f ->> 'total')::numeric / 50)::int)) as p(n)
+  cross join lateral jsonb_array_elements(public.platform_list_pending_tax_documents(
+    jsonb_build_object('list', p_list, 'page', p.n)) -> 'rows') with ordinality as e(r, n);
+$$;
+grant execute on function pg_temp.pending_rows(text) to authenticated;
 
 -- Issued now: an invoice of each restaurant (the Maharashtra one later), and a credit note for
 -- Rs 300 of the first.
@@ -360,6 +375,33 @@ select is(
   'every month, newest first'
 );
 
+-- A search is taken as written: its % and _ (and \) match only themselves.
+select tests.clear_auth();
+select tests.create_restaurant('sa703-pct') as pct \gset
+update public.restaurants set name = 'Sa703 Half 50%_Off \Cafe' where id = :'pct';
+select pg_temp.pay(:'pct') as pct_pay \gset
+select number as pct_inv_number from public.tax_invoices where payment_id = :'pct_pay' \gset
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  jsonb_build_array(
+    pg_temp.numbers(pg_temp.register('{"q": "50%_off"}')),
+    pg_temp.numbers(pg_temp.register(jsonb_build_object('q', 'off \cafe'))),
+    pg_temp.numbers(pg_temp.register('{"q": "sa703_mh"}')),
+    pg_temp.numbers(pg_temp.register('{"q": "sa703%mh"}'))
+  ),
+  jsonb_build_array(array[:'pct_inv_number'], array[:'pct_inv_number'], '{}'::text[],
+    '{}'::text[]),
+  'a search''s %, _ and \ are its own characters, never wildcards'
+);
+select ok(
+  (select coalesce(bool_and(strpos(concat_ws(' ', e.r #>> '{document,number}',
+       e.r #>> '{document,recipient_legal_name}', e.r #>> '{document,recipient_trade_name}',
+       e.r #>> '{document,recipient_gstin}', e.r ->> 'restaurant_name', e.r ->> 'restaurant_slug'),
+       '_') > 0), false)
+   from jsonb_array_elements(pg_temp.register('{"q": "_"}') -> 'rows') as e(r)),
+  'a search for "_" finds only what has one, not every document'
+);
+
 select pg_temp.writes() as writes_before \gset
 select pg_temp.register(jsonb_build_object('month', :'month', 'q', 'sa703')) as read_again \gset
 select pg_temp.writes() as writes_after \gset
@@ -417,6 +459,7 @@ select is(
   'it refuses an unknown list, a bad page or key'
 );
 select public.platform_list_pending_tax_documents('{}') as invoices \gset
+select pg_temp.pending_rows('invoices') as invoice_rows \gset
 select is(
   (select jsonb_object_agg(k.key, (k.value)::int - ((:'counts_before'::jsonb) ->> k.key)::int)
    from jsonb_each((:'invoices'::jsonb) -> 'counts') as k),
@@ -431,7 +474,7 @@ select is(
 select is(
   (select jsonb_agg(e.r - 'restaurant_id' - 'restaurant_name' - 'payment' - 'since'
        - 'last_attempt_at' - 'next_attempt_at' order by e.n)
-   from jsonb_array_elements((:'invoices'::jsonb) -> 'rows') with ordinality as e(r, n)
+   from jsonb_array_elements(:'invoice_rows'::jsonb) with ordinality as e(r, n)
    where e.r ->> 'restaurant_slug' = 'sa703-mh'),
   jsonb_build_array(
     jsonb_build_object('pending_id', null, 'payment_id', :'lost_pay', 'refund_id', null,
@@ -449,7 +492,7 @@ select is(
          then now() - interval '3 hours' else now() - interval '2 hours' end),
        (e.r ->> 'last_attempt_at')::timestamptz,
        (e.r ->> 'next_attempt_at')::timestamptz) order by e.n)
-   from jsonb_array_elements((:'invoices'::jsonb) -> 'rows') with ordinality as e(r, n)
+   from jsonb_array_elements(:'invoice_rows'::jsonb) with ordinality as e(r, n)
    where e.r ->> 'restaurant_slug' = 'sa703-mh'),
   jsonb_build_array(
     jsonb_build_array(true, null, null),
@@ -457,7 +500,7 @@ select is(
   'since when, the last try, and the next one (5 minutes after a second try); none queued for the other'
 );
 select is(
-  (select e.r -> 'payment' from jsonb_array_elements((:'invoices'::jsonb) -> 'rows') as e(r)
+  (select e.r -> 'payment' from jsonb_array_elements(:'invoice_rows'::jsonb) as e(r)
    where e.r ->> 'payment_id' = :'waiting_pay'),
   jsonb_build_object('amount_paise', 58882, 'source', 'manual', 'manual_mode', 'upi',
     'razorpay_payment_id', null,
@@ -465,11 +508,11 @@ select is(
   'with the payment: how much, how, and when the money came'
 );
 
-select public.platform_list_pending_tax_documents('{"list": "credit_notes"}') as waiting \gset
+select pg_temp.pending_rows('credit_notes') as waiting_rows \gset
 select is(
   (select jsonb_agg(e.r - 'restaurant_id' - 'restaurant_name' - 'since' - 'last_attempt_at'
        - 'next_attempt_at' - 'payment' - 'pending_id')
-   from jsonb_array_elements((:'waiting'::jsonb) -> 'rows') as e(r)
+   from jsonb_array_elements(:'waiting_rows'::jsonb) as e(r)
    where e.r ->> 'restaurant_slug' like 'sa703-%'),
   jsonb_build_array(jsonb_build_object('payment_id', :'waiting_pay', 'refund_id', :'waiting_refund',
     'restaurant_slug', 'sa703-mh',
@@ -481,32 +524,32 @@ select is(
 );
 select is(
   (select (e.r ->> 'next_attempt_at')::timestamptz - (e.r ->> 'last_attempt_at')::timestamptz
-   from jsonb_array_elements((:'waiting'::jsonb) -> 'rows') as e(r)
+   from jsonb_array_elements(:'waiting_rows'::jsonb) as e(r)
    where e.r ->> 'refund_id' = :'waiting_refund'),
   interval '1 minute',
   'tried again a minute after its first try'
 );
-select public.platform_list_pending_tax_documents('{"list": "held"}') as held \gset
+select pg_temp.pending_rows('held') as held_rows \gset
 select is(
   (select jsonb_agg(jsonb_build_array(e.r ->> 'refund_id', e.r ->> 'hold', e.r ->> 'error',
        e.r ->> 'next_attempt_at', e.r ->> 'invoice_number'))
-   from jsonb_array_elements((:'held'::jsonb) -> 'rows') as e(r)
+   from jsonb_array_elements(:'held_rows'::jsonb) as e(r)
    where e.r ->> 'restaurant_slug' like 'sa703-%'),
   jsonb_build_array(jsonb_build_array(:'held_refund', 'no_tax_invoice', 'NO_TAX_INVOICE', null, null)),
   'a credit note held for the CA: why, and never tried again'
 );
-select public.platform_list_pending_tax_documents('{"list": "refunds"}') as lost \gset
+select pg_temp.pending_rows('refunds') as lost_rows \gset
 select is(
   (select jsonb_agg(jsonb_build_array(e.r ->> 'refund_id', e.r ->> 'invoice_number',
        e.r ->> 'pending_id', e.r ->> 'error', e.r ->> 'next_attempt_at', e.r #>> '{refund,amount_paise}'))
-   from jsonb_array_elements((:'lost'::jsonb) -> 'rows') as e(r)
+   from jsonb_array_elements(:'lost_rows'::jsonb) as e(r)
    where e.r ->> 'restaurant_slug' like 'sa703-%'),
   jsonb_build_array(jsonb_build_array(:'lost_refund', :'mp_inv_number', null, null, null, '1000')),
   'a refund with no credit note and no try queued, with the invoice it would credit'
 );
 select is(
   (select array_agg(distinct e.r ->> 'restaurant_name')
-   from jsonb_array_elements((:'invoices'::jsonb) -> 'rows') as e(r)
+   from jsonb_array_elements(:'invoice_rows'::jsonb) as e(r)
    where e.r ->> 'restaurant_slug' = 'sa703-mh'),
   array[(select name from public.restaurants where id = :'mh')],
   'each with its restaurant''s name'
@@ -519,10 +562,10 @@ select tests.authenticate_as_platform_admin(:'finance');
 select is(
   array[
     (select count(*)::int from jsonb_array_elements(
-       public.platform_list_pending_tax_documents('{}') -> 'rows') as e(r)
+       pg_temp.pending_rows('invoices')) as e(r)
      where e.r ->> 'payment_id' = :'waiting_pay'),
     (select count(*)::int from jsonb_array_elements(
-       public.platform_list_pending_tax_documents('{"list": "credit_notes"}') -> 'rows') as e(r)
+       pg_temp.pending_rows('credit_notes')) as e(r)
      where e.r ->> 'refund_id' = :'waiting_refund')
   ],
   array[0, 0],
