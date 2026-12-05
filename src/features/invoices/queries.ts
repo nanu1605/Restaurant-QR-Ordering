@@ -115,10 +115,10 @@ export async function getRestaurantsWithBillingDetails(
 }
 
 /**
- * The India day GST invoices began (platform_settings.tax_invoices_from, set by the release): money
- * received before it was invoiced by hand (docs/DECISIONS.md SA-101), so recording it asks so.
+ * When GST invoices began (platform_settings.tax_invoices_from, set by the release and never by a
+ * form): money received before it was invoiced by hand (docs/DECISIONS.md SA-101).
  */
-export async function getTaxInvoicesFromDay(): Promise<string> {
+export async function getTaxInvoicesFrom(): Promise<string> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('platform_settings')
@@ -126,7 +126,12 @@ export async function getTaxInvoicesFromDay(): Promise<string> {
     .eq('id', 1)
     .single();
   if (error) throw new Error(`Could not load when GST invoices began: ${error.message}`);
-  return todayInIndia(new Date(data.tax_invoices_from));
+  return data.tax_invoices_from;
+}
+
+/** The India day GST invoices began: recording money received before it asks so. */
+export async function getTaxInvoicesFromDay(): Promise<string> {
+  return todayInIndia(new Date(await getTaxInvoicesFrom()));
 }
 
 /**
