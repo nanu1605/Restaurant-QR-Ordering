@@ -1165,6 +1165,7 @@ out of order, and can't be delivered to localhost; plans can't be edited once cr
   must allow `checkout.razorpay.com` and `api.razorpay.com`. No owner invite emails (user). No
   custom subscription invoices (§14.7). Yearly Pro (₹17,990) is above the ₹15,000 e-mandate limit,
   so its renewals may ask the owner to approve each year: to confirm in Razorpay test mode.
+  _Superseded in part on 2026-12-05 by SA-101: MenuMesh issues its own GST tax invoices._
 
 ### Review fixes (Stop A)
 
@@ -2183,7 +2184,8 @@ of 16 findings were confirmed and fixed.
   "+ GST" and what each payment is with it. Payments are recorded at what Razorpay took. A
   Razorpay plan created before this change, or typed in by hand, must charge the price with GST;
   clear its id and create it again from `/super/plans` otherwise. A custom GST invoice stays out
-  of scope (§14.7).
+  of scope (§14.7). _Superseded in part on 2026-12-05 by SA-101: MenuMesh issues its own GST tax
+  invoices (W-21.7)._
 
 ### Review fixes (website W3)
 
@@ -4201,6 +4203,353 @@ stay at 13g, since nobody else gets `/super` before then.
   fast (the list by state and Subscriptions 0.2 s to 0.09 s, Revenue 0.33 s to 0.22 s), while the
   service-role ones barely move, since the check skips a call with no signed-in user.
 
+### 14a · GST invoices, credit notes and the Live webhook
+
+Built 2026-12-04 to 2026-12-05 on `feat/gst-invoices` (migrations `20261205100000` to
+`20261205101900`). The owner's choices of 2026-12-04: signing in daily batches on the PC with the
+director's USB-token DSC; SAC 998313; the `MM` and `CN` series; no IRN (turnover under ₹5 crore);
+prices before GST plus 18%, in whole rupees; billing details required; the nightly Razorpay check
+and the financial year's archive in this PR; a new webhook secret at registration; payments open
+on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_PLAN.md 14a).
+
+- **SA-101 · A tax invoice of MenuMesh's own for every payment (W-21.7):** an autopay charge
+  (`subscription.charged`), a payment link (`payment_link.paid`, months of the plan or the setup
+  fee), a payment recorded by hand (`platform_record_manual_payment`, `platform_record_setup_fee`)
+  and one recorded from Razorpay (SA-111) each get a GST tax invoice. This records W-21.7 and
+  supersedes SA-93's "MenuMesh issues none of its own" and SPEC §14.7's "out of scope": Razorpay's
+  receipts aren't tax invoices, and the invoice says so. An `AFTER INSERT` trigger on
+  `subscription_payments` (`issue_tax_invoice`) issues it in the payment's transaction, in a block
+  of its own: whatever fails there, the payment stays recorded and a `tax_document_pending` row
+  keeps the error (`private.tax_document_error`: a code with its detail, else the SQLSTATE and the
+  constraint, never another error's text), which the tax documents job tries again after 1 minute,
+  5 minutes, 30 minutes and 2 hours, then every 6 hours with no end (`private.retry_tax_invoice`,
+  SA-109). `private.issue_tax_invoice` locks the payment row and returns the invoice it has: one
+  invoice a payment, besides a reissue's (SA-110). Nothing is issued for autopay's authentication
+  charge (never a payment), saves and syncs, or a payment from before the release:
+  `subscription_payments.before_tax_invoices` is true on every earlier row (a fast default, no
+  update) and false on new ones, and only a transaction-local setting
+  (`tableorder.before_tax_invoices`, which `private.guard_before_tax_invoices` reads) makes a new
+  one true. `platform_settings.tax_invoices_from`, set by the release's migration and by nothing
+  else, is when GST invoices began, as Platform settings → Invoices says. Money received by hand
+  before its India day is refused (`RECEIVED_BEFORE_TAX_INVOICES`) unless **Invoiced by hand (MMH
+  series)** is ticked, which records it before tax invoices: its invoice is the hand-made `MMH`
+  one (SA-102); on that day either is allowed, and after it the box is hidden. A webhook event
+  received before that moment and reprocessed, and a payment Record from Razorpay finds made
+  before it, are recorded the same way. A live event isn't checked against its payment's time:
+  none can come before the release, which registers the Live webhook (VPS-164), and a silent skip
+  would hide a payment. Earlier payments get `MM` invoices only if the CA says so.
+  `subscription_payments` gains `razorpay_subscription_id`, `razorpay_invoice_id`,
+  `razorpay_order_id` and `method` (each filled once from the event), `paid_at` (when the money
+  came: Razorpay's payment time, or 00:00 India time of the day it was received for a payment by
+  hand) and `client_request_id` (a form sent twice records once). Record payment asks for
+  **Received on**: today by default, not after today, at most 365 days back. No 30-day bound, as
+  refusing an old receipt would block recording real money: the CA's export flags an invoice
+  issued more than 30 days after the money (Rule 47, SA-112). An autopay charge's line names the
+  plan, the cycle and the period's first and last days; a payment link's or a payment by hand's
+  the plan and the days; a setup fee's `<trade name> setup fee (onboarding and printed QR codes)`.
+  The owner's Payments list by Paid on, newest first, and Record payment and Send payment link say
+  the invoice is issued when the money is recorded or paid, and that a wrong one can only be
+  credited.
+- **SA-102 · Numbering:** two series a financial year, by India time: tax invoices
+  `MM/2026-27/00001` and credit notes `CN/2026-27/00001`, 16 characters, Rule 46's most. Each holds
+  99,999 numbers a year: past them `SERIES_FULL`, the document waits as pending (SA-101), and
+  Home's "MM/2026-27 numbers running out" comes at 90,000 (System health shows how far each series
+  has gone). `public.tax_document_counters` (kind, financial year, last number; no role reads it)
+  is taken by `private.next_tax_document_number` as the issuing transaction's last step, after one
+  advisory lock both series share: a rollback leaves no gap, dates follow the numbers, and an
+  invoice and a credit note never deadlock. Numbers are never reused or cancelled: a wrong
+  document is credited (SA-110). On 1 April both series start again at 00001 by themselves. An
+  invoice made by hand before the release takes its own series, `MMH/2026-27/001` (Rule 46(b)
+  allows several), outside the system, so `MM` stays the system's own and gapless; the CA lists
+  the three in GSTR-1 Table 13 (SA-112). A test database's series can have gaps (pgTAP 696 deletes
+  what it committed), so no test asserts a number.
+- **SA-103 · Copies that never change, PDFs in the database, and how long they stay:**
+  `tax_invoices` and `tax_credit_notes` keep everything the PDF prints, copied at issue: the
+  supplier's particulars from Platform settings (SA-106), the recipient's from the billing details
+  (SA-105; `recipient_source`), the place of supply and supply type, the line, SAC, amounts, rate
+  and signing mode, the payment's reference and day (`snapshot_payment`), and on a credit note the
+  invoice's number and date, the reason and the refund's reference, mode and day
+  (`snapshot_refund`); every printed text printable ASCII. A later change to settings or billing
+  details changes no issued document. Both tables, `subscription_refunds` (but for linking its
+  payment, SA-110) and `tax_document_files` are insert-only: a statement trigger refuses `UPDATE`,
+  `DELETE` and `TRUNCATE` for every role (`TAX_DOCUMENT_IMMUTABLE`); foreign keys are `restrict`
+  and `created_by` a plain id. The restaurant's owner or `money.view` (Admin, Finance) reads them;
+  managers and support sessions read none, nor their rows of the audit log. PDFs are `bytea` in
+  `tax_document_files` (an unsigned and a signed copy a document, 6 bytes to 2 MiB, starting
+  `%PDF-`, with their SHA-256), so the nightly dump, the base backup and the WAL keep them (Rule
+  57): about 2 to 3 MB a restaurant a year. Only the server stores an unsigned copy
+  (`store_unsigned_tax_document`), drawn from the document's copy; PDFs cross PostgREST as base64
+  and every download checks the SHA-256. The account data export (SA-93) adds `invoices.csv`,
+  `credit_notes.csv` and the PDFs the restaurant receives, up to 20 MiB of them (the rest named in
+  `pdfs_not_included.txt`). **How long:** until the latest of the end of the document's financial
+  year plus 8 years (the Privacy Policy's promise, Companies Act s.128(5)), the account's closure
+  plus 8 years (Terms 15.6, W-21.4) and the end of any proceeding or hold. Nothing deletes them
+  yet, and a deletion job will need a privileged path past the insert-only triggers; the closed
+  account's removal (SA-97) keeps them and the billing details byte for byte. **Restores:** a whole
+  one needs nothing (the VPS's base backup and WAL are physical, and a whole dump makes its
+  triggers after its data); a data-only load runs with triggers off (`--disable-triggers`, or
+  `session_replication_role = replica`, as the Supabase CLI's data dump starts), since with them
+  on the guard refuses the first payment marked before tax invoices and a truncate reaching these
+  tables is refused (docs/RUNBOOK.md, GST invoices, Restores).
+- **SA-104 · The tax on each document:** the amount paid is the total T, GST included; the taxable
+  value V is T × 100/118 rounded half up to the paisa (the payment's `base_paise`), and the GST is
+  T − V. Within the state (the place of supply is the supplier's state, Madhya Pradesh, and the
+  recipient isn't an SEZ unit or developer) CGST is half the GST rounded down and SGST the rest;
+  otherwise all of it is IGST. The total is always what was paid, with no round-off line.
+  `private.tax_split(total, intra)` is the one source; `taxSplit` (`src/features/invoices/tax.ts`)
+  copies it for previews, and the same cases run in pgTAP and vitest, with a test that no part
+  ever shrinks as the amount grows. The rate stays in code (`private.fee_gst_bps()`, 18%): the
+  issuer refuses a payment at another rate or whose `base_paise` isn't V. Prices are whole rupees
+  (the owner's choice): triggers (`private.refuse_paise_prices`) refuse paise in plan prices, the
+  setup fee and its discount for every writer, as deals already did, so CGST and SGST are equal,
+  9% each: ₹899 a month is ₹1,060.82, ₹899.00 + ₹80.91 + ₹80.91 (₹161.82 of IGST in Maharashtra);
+  the setup fee of ₹999 less ₹500 is ₹588.82, ₹499.00 + ₹44.91 + ₹44.91. An amount typed by hand
+  keeps its paise, as a total with GST: ₹500 is ₹423.73 + ₹38.13 + ₹38.14, flagged `odd_amount` in
+  the CA's export (CA question 3). The gross and discount lines print only when the list price less
+  the discount is the taxable value (a deal off a list price, a discounted setup-fee link);
+  otherwise the taxable value stands alone. A credit note splits cumulatively: it takes the split of
+  everything credited against the invoice so far, this refund included, less what the earlier
+  notes took, so every part is zero or more, each note totals its refund and full refunds add up to
+  the invoice exactly (a ₹300 refund of ₹588.82 is ₹254.24 + ₹22.88 + ₹22.88, and the rest's note
+  ₹244.76 + ₹22.03 + ₹22.03).
+- **SA-105 · Billing details, the place of supply and the gates:** `restaurant_billing_details`,
+  one row a restaurant, is what its invoices are made out to: legal name, trade name (optional),
+  GSTIN (optional; `private.gstin_valid`: the format, the check character and one of 39 state
+  codes), address lines, city, state, PIN code, and whether it is an SEZ unit or developer (which
+  needs a GSTIN: `SEZ_NEEDS_GSTIN`). With a GSTIN the state is its first two digits
+  (`GSTIN_STATE_MISMATCH`), the old codes 25 and 28 accepted only that way; without one, a state
+  of `gst_states` (01 to 38 and 97). Printed fields are printable ASCII, their spaces tidied. The
+  owner saves them on Subscription (`admin_save_billing_details`: owners only, never a support
+  session; also while read-only or suspended, so a lapsed restaurant can pay; not once closed),
+  the team on the restaurant's Billing tab (`platform_save_billing_details`, money.record); both
+  are audited as `billing_details.updated` with the keys that changed, and a save that changes
+  nothing writes nothing. The owner's form starts from the restaurant's profile, with only what
+  passes the rules, and a valid GSTIN fills and locks the state. A change reaches the invoices
+  issued after it, never one issued. The team may also add or correct a closed account's billing
+  details (the UI review, 2026-12-05, for the owner to confirm; the owner's save still refuses
+  `RESTAURANT_CLOSED`): money can arrive after closing, and a payment recorded by hand or a
+  correction needs them; they are business records the removal keeps (SA-94, W-21.4). **Place of
+  supply:** the GSTIN's state, else the billing state; CGST and SGST when it is the supplier's,
+  IGST otherwise, and always IGST for an SEZ unit or developer, with the endorsement (SA-107).
+  **The gates** (the owner's choice): no Subscribe, payment link or payment by hand until billing
+  details are saved (`BILLING_DETAILS_REQUIRED` in the actions: the owner's plans say "Add billing
+  details first", the team's dialogs link to the card). The webhook and Record from Razorpay have
+  none, as the money has come: without billing details the invoice falls back to the profile (its
+  GSTIN if valid; else the state its free-text state names; else the supplier's, Madhya Pradesh;
+  never a guess from the PIN code, whose postal circles cross state lines), marked `needs_review`
+  (`no_billing_details`, and `text_replaced` when text had to be made ASCII). Home lists each such
+  invoice under "Invoices made out without billing details" while Correct and reissue can still
+  fix it: the payment's current invoice, with no credit note, of this financial year
+  (`private.tax_invoices_to_review`).
+- **SA-106 · MenuMesh's particulars and the SACs are settings:** `platform_settings` gains twelve
+  `supplier_*` columns (legal name, trade name, registered office lines 1 and 2, city, PIN code,
+  state code, GSTIN, CIN, phone, email and website; all required but the second address line),
+  filled from the legal pages (Terms 1.2 and 17.10) and checked (the CIN's and GSTIN's formats, the
+  state the GSTIN's). They are apart from the support phone and email, so the billhead stays as
+  registered when those change. `invoice_sac_subscription` and `invoice_sac_setup_fee` are both
+  998313 (CA question 4 may give the setup fee its own); the 18% stays in code. An Admin edits them
+  in Platform settings → **Invoices** (settings.manage, through `platform_update_settings`,
+  audited by the keys that changed); **Save invoice settings** waits until something changes ("No
+  changes to save."). Each document copies them when issued (SA-103). The section also says when
+  GST invoices began, which only the release sets (SA-101).
+- **SA-107 · The PDF:** drawn on the server with pdf-lib 1.17.1 and @pdf-lib/fontkit 1.1.1 (exact
+  versions, outside the bundle: `serverExternalPackages`) in Noto Sans Regular and Bold (OFL,
+  committed whole, embedded as subsets), traced into the standalone build, which the Dockerfile
+  checks. One A4 page, layout 1 (`layout_version`, so a later layout never redraws an old document
+  another way): "TAX INVOICE" and "ORIGINAL FOR RECIPIENT" (Rule 48(2)); MenuMesh's legal and
+  trade name, registered office, state, GSTIN, CIN, phone, email and website (the Companies Act
+  s.12(3)(c) line); number and date; the place of supply with its code and "Reverse charge: No";
+  Bill to, with the address (also the place of delivery), GSTIN and state; the line, SAC, gross,
+  discount and taxable value, CGST and SGST or IGST with their rates, the total and the total in
+  words; Paid on and the payment's reference; for a Razorpay payment "Razorpay’s payment receipt is
+  not a tax invoice."; the 15 days to dispute it (Terms 6.10); on an SEZ unit's invoice (not its
+  credit notes) rule 46's endorsement "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER
+  FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX" (CA question 7); and the signature box,
+  375 to 555 pt across and 56 to 116 pt up from the page's bottom-left corner, with
+  `For <legal name>` above it and "Authorised signatory" below, nothing else inside. A credit note
+  adds the invoice's number and date and the reason in words. The same copy gives the same bytes
+  (dates from `issued_at`, no object streams, subset names from a hash), and the file ends with a
+  line feed after `%%EOF`, so a signing tool's update starts on a line of its own. A character the
+  fonts lack is refused, never printed as `?` (`UNDRAWABLE_CHARACTER`); long text shrinks in steps
+  to fit the page. Files are named `MM-2026-27-00001.pdf`, with `-unsigned` for a copy the restaurant
+  doesn't receive. The owner downloads the copy they receive from
+  `GET /admin/subscription/documents/[id]` (owners only; another restaurant's, one being signed or
+  an unknown id is the same 404), linked from Payments' Invoice column, which marks a number
+  "Being signed", "Credited", "Partly credited" or "Replaced by", and from Credit notes; the team
+  downloads either copy from `GET /super/money/documents/[id]` (money.view; it draws an unsigned
+  copy not drawn yet). Both answer `private, no-store`, and every link to them is a plain
+  download, never prefetched.
+- **SA-108 · Signing on the PC, and what an upload must be:** the director's Class 3 DSC on a USB
+  token signs each day's documents on the owner's PC, in one batch (the owner's choice: no cost or
+  vendor, and the key never leaves the token); a document's email goes once its signed copy is
+  stored (SA-109). `platform_settings.invoice_signing` is `pc_batch`; `remote`, a signing service,
+  is a framework only (`src/features/invoices/remote-signer.ts`, no vendor; the settings refuse it
+  with `SIGNING_MODE_UNAVAILABLE` until one is built); `none`, the unsigned copy going out, only
+  where `invoice_signing_none_allowed` is set, which only `supabase/seed.sql` does: local and CI
+  databases. Each document keeps the mode it was issued with. Money → **To sign**
+  (`/super/money/signing`, money.view; the batch and the upload money.record): **Download batch**
+  (`GET /super/money/signing/batch`) gives the oldest 50 waiting as a ZIP of their unsigned PDFs
+  and `manifest.csv` (number, kind, day, total and the unsigned SHA-256; no names), dated by India's
+  clock; a document that can't be drawn is left out and named. The upload takes 1 to 50 files, each
+  at most 1.5 MiB, one call a file and a line each (Stored, Already stored, Refused, Not uploaded).
+  The checks run in `src/features/invoices/signed-pdf.ts` and again in SQL
+  (`private.signed_pdf_problem`): the name holds one document number (else it is the one waiting
+  document whose PDF the file starts with); the file is that document's unsigned PDF byte for byte
+  followed by one incremental update, starting on a line of its own, with one signature dictionary
+  whose `/ByteRange [0 a b c]` covers the whole file but one `/Contents` gap after the unsigned PDF,
+  which starts as CMS signed data; the update rewrites only the catalogue, the page and `/Info`,
+  changes nothing they show (values compared once parsed, as tools write them their own way), and
+  adds only signature widgets, of no area (invisible) or with a `/Rect` in the box give or take 6
+  pt (`SIGNATURE_BOX_MARGIN`); nothing comes after it. A refusal names its problem in words
+  (`too_large`, `not_pdf`, `not_appended`, `no_signature`, `byte_range`, `not_to_end`, `contents`,
+  `not_incremental`, `changes_document`, `signature_box`; docs/RUNBOOK.md, GST invoices). Not
+  checked: the signature's CMS and its certificate, scripts an update could add, and a compressed
+  cross-reference stream's entry types (14a-2). `store_signed_tax_document` stores a document's
+  signed copy once (the same file again is already stored; another is refused,
+  `TAX_DOCUMENT_ALREADY_SIGNED`), queues its email and audits `tax_document.signed`. A document
+  waiting more than 2 days is Overdue (`SIGNING_OVERDUE_DAYS`) on To sign, Home and the digest;
+  Rule 47's 30 days is the outer limit. Before payments open the director rehearses on staging
+  with the real tool and token, and the RUNBOOK keeps the settings that worked (VPS-164).
+- **SA-109 · Email from an outbox:** `tax_document_emails` holds one email a document (pending,
+  sent, refused, failed or no recipient), added when the copy the restaurant receives is stored:
+  the signed one, or the unsigned one where nothing signs. The minute job's fourth kind,
+  `tax_documents` (`/api/cron/jobs`, VPS-25; `runTaxDocumentJobs`, one run at a time, up to 120 s),
+  issues again what is due on Pending and held (SA-101, SA-110), draws every missing unsigned PDF,
+  then sends what is due, one at a time; without Resend it still issues and draws, and the emails
+  wait. A document that fails never stops the others. Storing a signed copy, recording a payment
+  or a refund, a reissue, a credit in error, Record from Razorpay and Send again start it at once
+  (`after()`). An email is tried at once, then 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours
+  and 20 hours after its first try, and never 23 hours or more after it, as Resend keeps an
+  idempotency key 24 hours: it is then failed ("Not sent within 23 hours of its first try. Last
+  error: …"). Resend's 400 or 422 is refused; a 409 for a key used before is sent; anything else
+  waits for the next try. Three refusals in a row pause the emails 30 minutes (a fault such as
+  `EMAIL_FROM`), three failures in a row end the round. Each is taken under a 5-minute lease
+  (`for update skip locked`), so no two runs send one. The key is `tax_invoice/<id>` or
+  `credit_note/<id>` (`/<generation>` once sent again), so `email_log`'s kinds are `tax_invoice`
+  and `credit_note`; from `EMAIL_FROM`, replying to the support email when it is an address, with
+  the PDF the restaurant receives attached and a link to Subscription ("Tax invoice
+  MM/2026-27/00001 from MenuMesh"). **Recipients** follow the reminders' rule
+  (`private.tax_document_recipients`, asked at each try, never stored): the active owners' login
+  addresses, without the staff placeholders, and `restaurants.email` whoever set it (the owner, a
+  manager or a support session, in Settings: it is where the restaurant's notices go, Terms 6.7,
+  and the one shared To line shows the owner every address an invoice went to), trimmed,
+  lower-cased, once each and only real addresses, whatever the restaurant's state. A closed
+  account's go to `restaurants.email` until its personal data is removed (SA-97), then to no one
+  (no recipient: the team downloads the PDF and sends it). **Send again**
+  (`platform_send_tax_document_again`, money.record, audited) sends a sent, refused, failed or
+  unaddressed email again under a new key, or brings forward one waiting more than 5 minutes; it
+  is refused while one is on its way (`EMAIL_PENDING`), before the copy is ready
+  (`EMAIL_NOT_QUEUED`) and with no one to send to (`NO_EMAIL_RECIPIENT`). A bounce Resend reports
+  updates `email_log` only, not the outbox.
+- **SA-110 · Refunds, credit notes and corrections:** `subscription_refunds` holds every refund,
+  insert-only but for linking its payment: Razorpay's from `refund.processed` (unique by refund
+  id; `refund.failed` is only audited) and the team's by hand (`platform_record_refund`,
+  money.record), which only a payment recorded by hand takes: a Razorpay payment is refunded in the
+  Razorpay Dashboard, whose event records it (`REFUND_IN_RAZORPAY`), so no money is recorded twice.
+  A refund by hand has its amount (at most what is left: `REFUND_EXCEEDS_PAYMENT`), how, the day
+  (not before the money came, at most a year back) and why. A refund event that comes before its
+  payment waits unmatched and is linked, oldest first, once the payment is recorded; the refund of
+  autopay's authentication charge never matches, and Health counts only those over ₹10 and a day
+  old. Each refund gets a credit note (`tax_credit_notes`, insert-only, the `CN` series, SA-104's
+  cumulative split) against the payment's current invoice, by a trigger as it is recorded or
+  linked; every issuer locks the payment row first. One that can't be issued yet (its invoice still
+  pending) waits on Pending and held and the job tries it again; one that won't be is held for the
+  CA, and nothing issues it: the money came before GST invoices (`no_tax_invoice`), its invoice is
+  credited in full (`fully_credited`), or it is past **30 November after the end of the invoice's
+  financial year**, by India date (`time_limit`; 2027-11-30 for 2026-27; section 34(2)). **Correct
+  and reissue** (`platform_reissue_tax_invoice`, money.record, a reason) credits the whole invoice
+  (reason `reissue`) and issues a new one to today's billing details, which it needs; it is refused
+  for an invoice already replaced, with any credit note (so a partly refunded invoice's details
+  can't be corrected here: CA question 12), past the time limit, or of a financial year that has
+  ended (`REISSUE_YEAR_CLOSED`), so a reissue stays in its invoice's year. **Credit in error**
+  (`platform_credit_tax_invoice_in_error`, a reason) credits what is left (`invoice_error`), for an
+  invoice that shouldn't exist, such as one for a payment recorded by mistake. A closed account
+  still gets refunds, credit notes, reissues and credits in error, before and after its personal
+  data is removed: money can go back after closing, and these are MenuMesh's records (W-21.4).
+  Money → **Pending and held** (`/super/money/pending`, money.view, read-only) lists Invoices not
+  issued, Credit notes waiting, Credit notes held and Refunds with no credit note, each with why,
+  its tries and the next.
+- **SA-111 · Payments and refunds a webhook missed:** Razorpay retries a failed delivery for 24
+  hours and reports it to the alert email (VPS-164); the nightly check and Home's paid_count check
+  find the rest, as flags for money.view (owners and managers read none), and the monthly
+  reconciliation against Razorpay's Dashboard is the backstop (docs/RUNBOOK.md, GST invoices, The
+  Razorpay check). The daily run's `razorpay check` step
+  (`src/features/platform/razorpay-check.ts`; skipped without Razorpay's keys; it only reads
+  Razorpay) looks at the payment links sent in the last 45 days with no payment recorded (at most
+  100), Razorpay's refunds of the last 45 days (at most 10 pages of 100), and the subscriptions (at
+  most 20 pages of 100) whose `paid_count` is above the charges recorded, then their invoices (at
+  most 5 pages each), one request at a time, within 300 requests, 120 s and 10 s a request. It
+  flags into `razorpay_unrecorded_payments` and `razorpay_unrecorded_refunds`, never waits for a
+  payment being recorded, and a part that fails leaves the others to run, then fails the step (the
+  route's 500, so the retry runs). Home's paid_count check (`private.razorpay_paid_count_gaps`)
+  compares the highest `paid_count` a stored `subscription.*` event of the last 400 days gave with
+  the charges recorded, once that event is an hour old; it assumes `paid_count` leaves out the
+  refunded authentication charge, as Razorpay's docs say, to be checked in Test mode before
+  payments open (VPS-164). **Record from Razorpay** (money.record; Money → **Razorpay check**,
+  `/super/money/razorpay`, by a finding or **Record by ID**) fetches the payment with its
+  subscription invoice and subscription, or its payment link, and records it as its webhook would
+  have, through the same path (`platform_record_razorpay_payment`, as `recovered:<pay_…>`, audited
+  `subscription.payment_recovered`), so its tax invoice is issued. It refuses a payment not
+  captured (`RAZORPAY_PAYMENT_NOT_CAPTURED`), one not MenuMesh's (not in rupees, no MenuMesh link
+  notes or subscription invoice, or no MenuMesh restaurant: `RAZORPAY_PAYMENT_NOT_OURS`), autopay's
+  set-up charge (₹10 or less) and one recorded already (`PAYMENT_ALREADY_RECORDED`); one that fails
+  keeps nothing. It asks for no billing details. It then syncs a current autopay and lists the
+  payment's refunds still to record, each with its button; a late charge of an autopay the
+  restaurant has left keeps its own plan, without the current deal
+  (`private.razorpay_charged_plan`). **Record refund from Razorpay**
+  (`platform_record_razorpay_refund`) takes a processed refund whose payment is recorded
+  (`REFUND_PAYMENT_NOT_RECORDED` otherwise: the payment first). **Dismiss** (money.record, a
+  reason, final, audited for the team only) closes a finding of any of the four kinds: Payments not
+  recorded, Refunds not recorded, Refunds matching no payment, Autopay charges not recorded. Not
+  checked offline: the shapes of Razorpay's `GET /refunds` and `GET /payments/:id/refunds`, for
+  Test mode before payments open (VPS-164).
+- **SA-112 · Files for the CA:** Money → **GST register** (`/super/money/register`, money.view)
+  lists the documents of a month or of every month (by kind, by a search of the number,
+  restaurant, legal name or GSTIN, or only those whose email failed) with totals, the status
+  (Signed, Being signed, Unsigned (signing off), PDF not drawn yet) and flags. These pages sit in
+  the Money group under `/super/money`, beside Payments and Dues, not in a Finance group at
+  `/super/finance` as docs/SUPER_ADMIN_PLAN.md planned. **The month's export**
+  (`GET /super/money/register/export?month=YYYY-MM`, money.view; `menumesh-gst-2026-12.zip`)
+  holds `README.txt`, `register.csv` (every document, with its GSTR-1 table and invoice type),
+  `hsn_summary.csv` (Table 12, B2B and B2C tabs), `b2c_by_state.csv` (Table 7), `credit_notes.csv`
+  (Table 9B, CDNR and CDNUR) and `documents_issued.csv` (Table 13, with an `MMH` line to fill in by
+  hand): India dates as YYYY-MM-DD, rupees with two decimals, every CSV with a byte-order mark. An
+  invoice is 4A B2B with a GSTIN, 6B SEZ with payment for an SEZ unit or developer, 5 B2CL when
+  unregistered, inter-State and over ₹1,00,000, else 7 B2CS. Flags: `needs_review`,
+  `paid_other_month`, `issued_late` (more than 30 days after the money, Rule 47) and `odd_amount`
+  (a taxable value not in whole rupees). **The archive**
+  (`GET /super/money/register/archive?fy=YYYY-YY`, or with `&month=YYYY-MM` for a month of it)
+  adds each PDF, the signed copy where one is stored (else `…-unsigned.pdf`), and
+  `pdfs_missing.txt`; it draws nothing, checks every PDF's SHA-256 and holds at most 100 MiB of
+  PDFs (about 1,500 signed documents), past which it answers 413 and names the month's archives.
+  The CA's columns (question 8) may change these files.
+- **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
+  Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
+  are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
+  the Razorpay Dashboard (Live Mode → Accounts & Settings → Website and app settings → Webhooks):
+  `https://menumesh.in/api/webhooks/razorpay`; the ten `subscription.*` events the app reads
+  (authenticated, activated, charged, completed, updated, pending, halted, cancelled, paused and
+  resumed), `payment_link.paid`, `refund.processed` and `refund.failed`, and no other; the alert
+  email support@menumesh.in; and a new secret from the password manager, never used before, typed
+  there and into `web.env` as `RAZORPAY_WEBHOOK_SECRET`, then `up -d web`. Staging's Test-mode
+  webhook gets the two refund events too. `customer_notify` stays on, so Razorpay still emails its
+  own receipt, which the invoice says is no tax invoice (CA question 9). Production is checked only
+  by an unsigned probe, which must answer 400 (`Invalid signature`; 503 means no secret), never by
+  a signed event, which would record money; a wrong secret shows only at the first real event, as
+  400s Razorpay retries for 24 hours, which is the time to set one secret in both places. The
+  order (docs/RUNBOOK.md, Razorpay live switch), each step with what it does to the way back:
+  nothing taken in Live (checked before and again before the plans); staging in Test mode (the
+  signing rehearsal with the director's own tool and token; a charge, a refund, a discounted
+  setup-fee link and a payment by hand, each signed, emailed and downloaded; Razorpay's two refund
+  calls and `paid_count` checked; the CA's approval of the samples); the release; the invoice
+  settings; the webhook; the probe; on Thu 17 Dec 2026 or later (the owner's choice) the Live
+  plans, which open checkout; and the first real payment, the point of no return, as going back
+  would lose it and its invoice. Until then the way back stays whole, and it now starts by
+  disabling the Live webhook, as the build and database it goes back to issue no invoices. The old
+  last step, a real restaurant subscribing and cancelling, is dropped: it would issue
+  `MM/2026-27/00001` for a sale that isn't one, then need a refund and a credit note; staging and
+  the probe take its place.
+
 ### 14b · Offers, custom prices, overrides
 
 - **SA-77 · A deal is one restaurant's price:** an offer code or a price the team agreed, for a
@@ -4387,6 +4736,8 @@ stay at 13g, since nobody else gets `/super` before then.
   web, a year at 100 a day, whose ZIP would be about 15 MiB, inside the bucket's 50 MiB). The log
   names the counts, and past that the export needs streaming (VPS-6). On the VPS nothing enforces
   the 5 minutes, and a restart cuts a build, which the queue then builds again (VPS-22, VPS-26).
+  _Superseded in part on 2026-12-05 by SA-101: MenuMesh issues its own GST tax invoices and credit
+  notes, and the export adds them (SA-103)._
 - **SA-94 · Closing:** team only, restaurants.close (Admin), on the restaurant's Account tab; the
   owner asks through Get help (owner's choice, 2026-11-01). A reason and the typed restaurant code
   confirm it. Whatever could still charge is cancelled first (`mandateCanCharge`: autopay that is
