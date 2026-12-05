@@ -82,6 +82,21 @@ export function readRegisterFilters(params: SearchParams, today: string): Regist
   };
 }
 
+/**
+ * What an empty register says: a month (its title, e.g. "December 2026") or every month (null),
+ * with filters on or not.
+ */
+export function registerEmptyText(month: string | null, filtered: boolean): string {
+  if (month) {
+    return filtered
+      ? `Nothing in ${month} matches these filters. Clear them, or choose every month.`
+      : `None were issued in ${month}. Choose another month, or every month.`;
+  }
+  return filtered
+    ? 'Nothing matches these filters. Clear them.'
+    : 'No tax invoice or credit note has been issued yet.';
+}
+
 /** The filters as public.platform_list_tax_documents takes them. */
 export function registerQuery(filters: RegisterFilters) {
   return {

@@ -44,7 +44,7 @@ export function SendAgainButton({ document }: { document: { id: string; number: 
       size="sm"
       className="h-11 w-fit md:h-7"
       disabled={sendAgain.pending}
-      aria-label={`Send the email of ${document.number} again`}
+      aria-label={`Send again: ${document.number}`}
       onClick={() => sendAgain.send(document)}
     >
       <Mail aria-hidden />

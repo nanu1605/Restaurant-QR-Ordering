@@ -216,7 +216,7 @@ describe('Record refund', () => {
     fireEvent.change(amount, { target: { value: '300' } });
     // The same split as the database's: pgTAP 697's case.
     const split = within(dialog).getByLabelText('The refund’s credit note');
-    expect(split).toHaveTextContent('ReasonRefund');
+    expect(split).toHaveTextContent('ReasonRefund of the payment');
     expect(split).toHaveTextContent(`Taxable value${formatINR(25424)}`);
     expect(split).toHaveTextContent(`CGST${formatINR(2288)}`);
     expect(split).toHaveTextContent(`SGST${formatINR(2288)}`);
@@ -401,7 +401,7 @@ describe('Correct and reissue', () => {
       `Credit note total${formatINR(58882)}`,
     );
     expect(within(dialog).getByLabelText('The correction’s credit note')).toHaveTextContent(
-      'ReasonCorrected and reissued',
+      'ReasonInvoice corrected and issued again',
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Correct and reissue' }));
     expect(await within(dialog).findByText('Say why, for the audit log.')).toBeInTheDocument();
@@ -450,7 +450,7 @@ describe('Credit in error', () => {
     });
     const dialog = await choose('Credit in error…');
     const split = within(dialog).getByLabelText('The credit note');
-    expect(split).toHaveTextContent('ReasonIssued in error');
+    expect(split).toHaveTextContent('ReasonInvoice issued in error');
     expect(split).toHaveTextContent(`Taxable value${formatINR(24476)}`);
     expect(split).toHaveTextContent(`CGST${formatINR(2203)}`);
     expect(split).toHaveTextContent(`Credit note total${formatINR(28882)}`);

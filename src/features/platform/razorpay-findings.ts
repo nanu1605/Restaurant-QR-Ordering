@@ -27,7 +27,15 @@ export const FINDING_LIST_LABELS: Record<RazorpayFindingKind, string> = {
   unrecorded_payment: 'Payments not recorded',
   unrecorded_refund: 'Refunds not recorded',
   unmatched_refund: 'Refunds matching no payment',
-  paid_count_gap: 'Charges Razorpay counts',
+  paid_count_gap: 'Autopay charges not recorded',
+};
+
+/** What an empty list says. */
+export const FINDING_LIST_EMPTY: Record<RazorpayFindingKind, string> = {
+  unrecorded_payment: 'No payments to record',
+  unrecorded_refund: 'No refunds to record',
+  unmatched_refund: 'Every refund matches a payment',
+  paid_count_gap: 'No autopay charges to record',
 };
 
 /** What each list holds, and what to do with it. */

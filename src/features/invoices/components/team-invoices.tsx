@@ -28,6 +28,15 @@ export function billingDetailsHref(restaurantId: string): string {
   return `/super/restaurants/${restaurantId}/billing#section-billing-details`;
 }
 
+/**
+ * The India day money came in ('YYYY-MM-DD') when it isn't the day it was recorded (a payment
+ * recorded by hand later, with its Received on), else null: the team sees the day it typed.
+ */
+export function receivedOnAnotherDay(paidAt: string, recordedAt: string): string | null {
+  const received = todayInIndia(new Date(paidAt));
+  return received === todayInIndia(new Date(recordedAt)) ? null : received;
+}
+
 /** "Sample Kitchen Private Limited, GSTIN 27…, Maharashtra (27)": who a reissue is made out to. */
 export function billingDetailsSummary(details: BillingDetails | null): string | null {
   if (!details) return null;

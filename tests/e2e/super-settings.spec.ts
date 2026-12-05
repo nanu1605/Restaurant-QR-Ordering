@@ -102,6 +102,7 @@ test('the Invoices section keeps the supplier, SACs and signing of GST invoices'
     ).toBeDisabled();
     const save = section.getByRole('button', { name: 'Save invoice settings' });
     await expect(save).toBeDisabled();
+    await expect(section.getByText('No changes to save.')).toBeVisible();
 
     const sac = section.getByLabel('SAC for the setup fee');
     await sac.fill('12345');

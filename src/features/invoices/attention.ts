@@ -8,6 +8,7 @@ import { SERIES_MAX, TAX_DOCUMENT_PREFIXES, type TaxDocumentKind } from './numbe
 import { PENDING_PATH, type PendingList } from './pending-documents';
 import { ALL_MONTHS, flagLabel, REGISTER_PATH } from './register-list';
 import { SIGNING_OVERDUE_DAYS, signingWait } from './signing';
+import { REMOTE_SIGNER_CONFIGURED } from './supplier';
 
 /**
  * GST invoice work on Home, System health and the daily digest (docs/DECISIONS.md SA-101, SA-105,
@@ -61,9 +62,14 @@ function seriesName(kind: string | null | undefined, year: string | null | undef
 
 /**
  * What one summary of Needs attention says (`now` decides whether signing is late). A kind this
- * app doesn't know yet reads as its name and count.
+ * app doesn't know yet reads as its name and count. `remoteSigner`: whether a signing service is
+ * set up (supplier.ts REMOTE_SIGNER_CONFIGURED; none is in this release).
  */
-export function summaryLine(item: AttentionSummary, now: Date): SummaryLine {
+export function summaryLine(
+  item: AttentionSummary,
+  now: Date,
+  remoteSigner: boolean = REMOTE_SIGNER_CONFIGURED,
+): SummaryLine {
   const n = item.count;
   const oldest = item.oldest_at ?? null;
   const line = (
@@ -118,7 +124,12 @@ export function summaryLine(item: AttentionSummary, now: Date): SummaryLine {
     case 'remote_to_sign':
       return line(
         'Waiting for a signing service',
-        [plural(n, 'document', 'documents'), 'No signing service is set up: ask the developer.'],
+        [
+          plural(n, 'document', 'documents'),
+          remoteSigner
+            ? 'The signing service hasn’t signed them yet: if they stay, ask the developer.'
+            : 'No signing service is set up, so nothing signs them: ask the developer.',
+        ],
         PAGES.signing,
       );
     case 'series': {

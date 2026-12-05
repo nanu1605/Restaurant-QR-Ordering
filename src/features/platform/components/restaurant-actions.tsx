@@ -115,9 +115,9 @@ const ITEM_CLASS = 'min-h-11 px-2 md:min-h-9';
 
 const TRIAL_HELP = "Days are added to the trial's end, or to today if it has already ended.";
 const PAYMENT_HELP =
-  'A payment received outside Razorpay. A subscription payment starts on the first day not yet covered and keeps the restaurant active until the last day (a period already covered is only recorded). A setup fee is only recorded.';
+  'A payment received outside Razorpay. A subscription payment starts on the first day not yet covered and keeps the restaurant active until the last day (a period already covered is only recorded). A setup fee is only recorded. Its GST tax invoice is issued as it is recorded; a wrong one can only be credited.';
 const LINK_HELP =
-  "Razorpay emails or texts the link to the restaurant's email and phone, when it has them. A paid subscription link extends access from the first day not yet paid for; a setup fee is only recorded.";
+  "Razorpay emails or texts the link to the restaurant's email and phone, when it has them. A paid subscription link extends access from the first day not yet paid for; a setup fee is only recorded. Its tax invoice is issued when it is paid.";
 
 /** What a payment link form starts with (paise). */
 export type LinkDefaults = {

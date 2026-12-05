@@ -128,18 +128,26 @@ export default async function SigningPage() {
                   Download the next batch: the oldest {SIGNING_BATCH_MAX} waiting, as a ZIP of their
                   unsigned PDFs with a list of them (manifest.csv).
                 </span>
-                <a
-                  href="/super/money/signing/batch"
-                  download
-                  className={buttonVariants({
-                    variant: 'outline',
-                    size: 'touch',
-                    className: 'w-fit',
-                  })}
-                >
-                  <Download aria-hidden />
-                  Download batch
-                </a>
+                {/* Only while something waits: with nothing to batch, the route can only answer
+                    an error, which a download link shows as a failed download, not in words. */}
+                {waiting.waiting > 0 ? (
+                  <a
+                    href="/super/money/signing/batch"
+                    download
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'touch',
+                      className: 'w-fit',
+                    })}
+                  >
+                    <Download aria-hidden />
+                    Download batch
+                  </a>
+                ) : (
+                  <span className="text-ink-muted">
+                    Nothing to download: every document is signed.
+                  </span>
+                )}
               </li>
               <li>
                 Unzip it into a folder directly under your user profile, not in Desktop or Documents

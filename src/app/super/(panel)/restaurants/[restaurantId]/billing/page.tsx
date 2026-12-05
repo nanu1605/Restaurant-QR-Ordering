@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/table';
 import {
   billingDetailsSummary,
+  receivedOnAnotherDay,
   TeamBillingDetails,
   TeamCreditNotes,
   TeamInvoiceCell,
@@ -459,46 +460,56 @@ function PaymentsSection({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {payments.map((payment) => (
-              <TableRow key={payment.payment_id}>
-                <TableCell>{formatDateTime(payment.created_at)}</TableCell>
-                <TableCell>
-                  {payment.purpose === 'subscription' && payment.plan_name
-                    ? `${payment.plan_name}${payment.billing_cycle ? `, ${payment.billing_cycle}` : ''}`
-                    : PAYMENT_PURPOSE_LABELS[payment.purpose]}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Money paise={payment.base_paise} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Money paise={payment.gst_paise} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Money paise={payment.amount_paise} />
-                </TableCell>
-                {invoices && (
-                  <TableCell className="align-top">
-                    <TeamInvoiceCell
-                      {...invoices}
-                      documents={invoices.documents.payments[payment.payment_id]}
-                    />
+            {payments.map((payment) => {
+              const documents = invoices?.documents.payments[payment.payment_id];
+              // The day typed as Received on, when it isn't the day it was recorded (SA-101).
+              const received =
+                documents && receivedOnAnotherDay(documents.paidAt, payment.created_at);
+              return (
+                <TableRow key={payment.payment_id}>
+                  <TableCell>
+                    {formatDateTime(payment.created_at)}
+                    {received && (
+                      <span className="block text-xs text-ink-muted">
+                        Received {formatDate(received)}
+                      </span>
+                    )}
                   </TableCell>
-                )}
-                <TableCell>
-                  {payment.manual_mode
-                    ? MANUAL_MODE_LABELS[payment.manual_mode]
-                    : (PAYMENT_SOURCE_LABELS[payment.source] ?? payment.source)}
-                  {payment.razorpay_payment_id && (
-                    <span className="block text-xs text-ink-muted">
-                      {payment.razorpay_payment_id}
-                    </span>
+                  <TableCell>
+                    {payment.purpose === 'subscription' && payment.plan_name
+                      ? `${payment.plan_name}${payment.billing_cycle ? `, ${payment.billing_cycle}` : ''}`
+                      : PAYMENT_PURPOSE_LABELS[payment.purpose]}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money paise={payment.base_paise} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money paise={payment.gst_paise} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money paise={payment.amount_paise} />
+                  </TableCell>
+                  {invoices && (
+                    <TableCell className="align-top">
+                      <TeamInvoiceCell {...invoices} documents={documents} />
+                    </TableCell>
                   )}
-                </TableCell>
-                <TableCell>{formatPeriod(payment.period_start, payment.period_end)}</TableCell>
-                <TableCell>{payment.recorded_by ?? '—'}</TableCell>
-                <TableCell className="whitespace-normal">{payment.notes ?? '—'}</TableCell>
-              </TableRow>
-            ))}
+                  <TableCell>
+                    {payment.manual_mode
+                      ? MANUAL_MODE_LABELS[payment.manual_mode]
+                      : (PAYMENT_SOURCE_LABELS[payment.source] ?? payment.source)}
+                    {payment.razorpay_payment_id && (
+                      <span className="block text-xs text-ink-muted">
+                        {payment.razorpay_payment_id}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>{formatPeriod(payment.period_start, payment.period_end)}</TableCell>
+                  <TableCell>{payment.recorded_by ?? '—'}</TableCell>
+                  <TableCell className="whitespace-normal">{payment.notes ?? '—'}</TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

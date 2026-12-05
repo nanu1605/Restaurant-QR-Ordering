@@ -126,7 +126,12 @@ describe('a summary in words', () => {
     );
     expect(lines.remote_to_sign!.details).toEqual([
       '3 documents',
-      'No signing service is set up: ask the developer.',
+      'No signing service is set up, so nothing signs them: ask the developer.',
+    ]);
+    // Once a service is set up, the same count means it hasn't signed them yet.
+    expect(summaryLine(summary('remote_to_sign', 3), NOW, true).details).toEqual([
+      '3 documents',
+      'The signing service hasn’t signed them yet: if they stay, ask the developer.',
     ]);
     expect(lines.invoices!.details).toEqual([
       '2 payments',
@@ -398,7 +403,7 @@ describe('Needs attention', () => {
     expect(review).toHaveTextContent('Needs review (no billing details)');
     expect(review).toHaveTextContent('Add or check its billing details, then Correct and reissue');
     expect(
-      within(review).getByRole('link', { name: 'Open the billing of Sample Kitchen' }),
+      within(review).getByRole('link', { name: 'Open billing: Sample Kitchen' }),
     ).toHaveAttribute('href', invoiceReviewHref(RESTAURANT));
     expect(
       within(review).getByRole('button', { name: 'Snooze Sample Kitchen, MM/2026-27/00012' }),
@@ -430,6 +435,52 @@ describe('Needs attention', () => {
     );
     expect(screen.getByText('Invoices and credit notes to sign')).toBeInTheDocument();
     expect(screen.queryByText('Overdue')).toBeNull();
+  });
+});
+
+describe('Needs attention’s GST groups, more than fit', () => {
+  it('say how many the rows leave out, oldest first for the invoices to review', () => {
+    const review = (n: number) => ({
+      key: `invoice_review:${n}`,
+      data: {
+        invoice_id: `00000000-0000-4000-8000-00000000000${n}`,
+        number: `MM/2026-27/0001${n}`,
+        restaurant_id: RESTAURANT,
+        name: `Sample Kitchen ${n}`,
+        issued_at: ago(DAY * (10 - n)),
+        review_reasons: ['no_billing_details'],
+      },
+    });
+    render(
+      <NeedsAttention
+        attention={parseAttention({
+          total: 9,
+          inactive_days: 7,
+          groups: [
+            { group: 'invoice_review', count: 8, items: [1, 2, 3, 4, 5].map(review) },
+            {
+              group: 'razorpay',
+              count: 1,
+              items: [{ key: 'razorpay:unmatched_refund:2', data: summary('unmatched_refund', 2) }],
+            },
+          ],
+        })}
+        linkDefaults={() => null}
+        now={NOW}
+      />,
+    );
+    const group = screen.getByRole('region', {
+      name: 'Invoices made out without billing details (8)',
+    });
+    expect(within(group).getAllByRole('listitem')).toHaveLength(5);
+    expect(group).toHaveTextContent('Showing the oldest 5 of 8.');
+    // All of a group shown: nothing more to say.
+    const razorpay = screen.getByRole('region', { name: 'Razorpay money not recorded (1)' });
+    expect(razorpay).not.toHaveTextContent('Showing');
+    // Its ₹ is drawn in the system font (W-14), as the Razorpay check page draws it.
+    const rupee = within(razorpay).getByText('₹');
+    expect(rupee).toHaveClass('[font-family:system-ui,sans-serif]');
+    expect(razorpay).toHaveTextContent('2 refunds over ₹10, a day old or more');
   });
 });
 
@@ -536,7 +587,7 @@ const DIGEST: Digest = {
       { group: 'invoice_review', count: 2 },
     ],
   },
-  recipients: ['a@menumesh.in'],
+  recipients: ['support@menumesh.in'],
 };
 
 describe('the daily digest', () => {

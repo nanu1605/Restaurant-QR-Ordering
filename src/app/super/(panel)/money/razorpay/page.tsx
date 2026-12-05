@@ -33,6 +33,7 @@ import {
 } from '@/features/platform/platform';
 import { listRazorpayFindings } from '@/features/platform/queries';
 import {
+  FINDING_LIST_EMPTY,
   FINDING_LIST_HELP,
   FINDING_LIST_LABELS,
   FINDINGS_PATH,
@@ -126,7 +127,7 @@ export default async function RazorpayCheckPage({
         {findings.rows.length === 0 ? (
           <EmptyState
             icon={SearchCheck}
-            title={`No ${FINDING_LIST_LABELS[kind].toLowerCase()}`}
+            title={FINDING_LIST_EMPTY[kind]}
             description="Nothing found here is waiting to be recorded."
           />
         ) : (

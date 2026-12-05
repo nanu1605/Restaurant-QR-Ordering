@@ -356,10 +356,11 @@ export function FindingActions({
           size="sm"
           className="h-11 md:h-7"
           disabled={!razorpayReady}
+          // The visible words first, then which (WCAG 2.5.3: a spoken label finds it).
           aria-label={
             finding.kind === 'unmatched_refund'
-              ? `Record payment ${id} from Razorpay`
-              : `Record ${finding.razorpayId} from Razorpay`
+              ? `Record its payment: ${id}`
+              : `Record from Razorpay: ${finding.razorpayId}`
           }
           onClick={() => open(finding, 'record')}
         >

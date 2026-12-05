@@ -21,6 +21,7 @@ import {
   registerArchiveHref,
   registerExportHref,
   registerFinancialYear,
+  registerEmptyText,
   registerMonths,
   registerParams,
 } from '@/features/invoices/register-list';
@@ -82,11 +83,7 @@ export default async function RegisterPage({ searchParams }: PageProps<'/super/m
         <EmptyState
           icon={FileSpreadsheet}
           title="No tax invoices or credit notes here"
-          description={
-            narrowed
-              ? 'Nothing matches these filters. Clear them, or choose every month.'
-              : 'None were issued in this month. Choose another, or every month.'
-          }
+          description={registerEmptyText(month?.title ?? null, narrowed)}
         />
       ) : (
         <RegisterTable rows={list.rows} canRecord={canRecord} />

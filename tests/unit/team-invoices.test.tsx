@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   billingDetailsHref,
   billingDetailsSummary,
+  receivedOnAnotherDay,
   TeamCreditNotes,
   TeamInvoiceCell,
 } from '@/features/invoices/components/team-invoices';
@@ -225,5 +226,22 @@ describe('billing details on the team’s page', () => {
       }),
     ).toBe('Sample Foods LLP, GSTIN 27AAPFU0939F1ZV, Maharashtra (27)');
     expect(billingDetailsHref('r1')).toBe('/super/restaurants/r1/billing#section-billing-details');
+  });
+});
+
+describe('the day money came in, on the team’s Payments', () => {
+  it('is named when it isn’t the India day the payment was recorded', () => {
+    // Received on 20 Nov, recorded on 4 Dec: the day typed shows.
+    expect(receivedOnAnotherDay('2026-11-19T18:30:00+00:00', '2026-12-04T06:00:00+00:00')).toBe(
+      '2026-11-20',
+    );
+    // The same India day (paid online at 23:00 India, recorded a minute on): nothing more to say.
+    expect(
+      receivedOnAnotherDay('2026-12-04T17:30:00+00:00', '2026-12-04T17:31:00+00:00'),
+    ).toBeNull();
+    // Across India's midnight it is another day, though UTC's date is the same.
+    expect(receivedOnAnotherDay('2026-12-04T18:00:00+00:00', '2026-12-04T19:00:00+00:00')).toBe(
+      '2026-12-04',
+    );
   });
 });

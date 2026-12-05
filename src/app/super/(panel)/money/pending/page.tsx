@@ -60,7 +60,7 @@ export default async function PendingPage({ searchParams }: PageProps<'/super/mo
     <>
       <PageHeader
         title="Pending and held"
-        description="Tax invoices and credit notes not issued yet, and those held for the CA. Nothing here needs a button: the tax documents job tries again by itself."
+        description="Tax invoices and credit notes not issued yet, and those held for the CA. Read-only: invoices and credit notes waiting are tried again by the tax documents job; held credit notes are for the CA; anything nothing tries again is for the developer."
       />
 
       <nav aria-label="Pending and held" className="flex flex-wrap gap-2">

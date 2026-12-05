@@ -204,7 +204,7 @@ test('GST invoice work shows on Home for money, and an invoice to review leaves 
   const row = review.getByRole('listitem').filter({ hasText: restaurant.name });
   await expect(row).toContainText(`Tax invoice ${invoice!.number}`);
   await expect(row).toContainText('Needs review (no billing details)');
-  await row.getByRole('link', { name: `Open the billing of ${restaurant.name}` }).click();
+  await row.getByRole('link', { name: `Open billing: ${restaurant.name}` }).click();
   await expect(page).toHaveURL(/\/billing#section-billing-details$/);
 
   // Its billing details, then Correct and reissue.

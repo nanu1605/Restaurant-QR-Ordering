@@ -309,10 +309,21 @@ export function InvoiceSettingsSection({
             {errors.root.message}
           </p>
         )}
-        <div>
-          <Button type="submit" size="touch" disabled={isSubmitting || !isDirty}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="submit"
+            size="touch"
+            disabled={isSubmitting || !isDirty}
+            aria-describedby={isDirty ? undefined : `${ids}-unchanged`}
+          >
             {isSubmitting ? 'Saving…' : 'Save invoice settings'}
           </Button>
+          {/* Why the button waits: nothing has changed yet. */}
+          {!isDirty && (
+            <span id={`${ids}-unchanged`} className="text-sm text-ink-muted">
+              No changes to save.
+            </span>
+          )}
         </div>
       </form>
     </section>

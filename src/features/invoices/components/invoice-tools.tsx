@@ -33,7 +33,6 @@ import { GENERIC_ERROR, refusalMessage } from '@/lib/db-errors';
 import { creditTaxInvoiceInError, recordRefund, reissueTaxInvoice } from '../actions';
 import {
   CREDIT_NOTE_HOLD_LABELS,
-  CREDIT_NOTE_REASON_LABELS,
   creditNoteLastDay,
   invoiceCorrectionSchema,
   refundCreditNotePreview,
@@ -44,6 +43,7 @@ import {
   type RefundInput,
 } from '../credit-notes';
 import { financialYear } from '../numbers';
+import { CREDIT_REASON_TEXT } from '../pdf/layout';
 import {
   deliverableVariant,
   teamDocumentHref,
@@ -387,7 +387,7 @@ export function CreditSplit({
       className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-lg border border-line p-3 text-sm"
     >
       <dt className="text-ink-muted">Reason</dt>
-      <dd className="text-right text-ink">{CREDIT_NOTE_REASON_LABELS[reason]}</dd>
+      <dd className="text-right text-ink">{CREDIT_REASON_TEXT[reason]}</dd>
       {rows.map(([term, paise], index) => (
         <div key={term} className="contents">
           <dt className={index === rows.length - 1 ? 'font-medium text-ink' : 'text-ink-muted'}>

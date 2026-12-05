@@ -154,7 +154,7 @@ export const RAZORPAY_FINDING_LABELS: Record<RazorpayFindingKind, string> = {
   unrecorded_payment: 'Payment not recorded',
   unrecorded_refund: 'Refund not recorded',
   unmatched_refund: 'Refund matching no payment',
-  paid_count_gap: 'Charges Razorpay counts but MenuMesh doesn’t',
+  paid_count_gap: 'Autopay charges not recorded',
 };
 export const RAZORPAY_FINDING_IDS: Record<RazorpayFindingKind, RegExp> = {
   unrecorded_payment: /^pay_[A-Za-z0-9]{1,40}$/,

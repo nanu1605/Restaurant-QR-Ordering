@@ -278,7 +278,7 @@ describe('a finding’s actions', () => {
         <FindingActions finding={finding()} canRecord razorpayReady />
       </FindingActionsProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Record pay_Sample01 from Razorpay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record from Razorpay: pay_Sample01' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a payment from Razorpay' });
     expect(dialog).toHaveTextContent('Its tax invoice is issued as it is recorded');
     expect(dialog).toHaveTextContent('Sample Kitchen');
@@ -312,7 +312,7 @@ describe('a finding’s actions', () => {
       </FindingActionsProvider>
     );
     const { rerender } = render(list([finding()]));
-    fireEvent.click(screen.getByRole('button', { name: 'Record pay_Sample01 from Razorpay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record from Razorpay: pay_Sample01' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }));
     await within(dialog).findByRole('status');
@@ -340,7 +340,7 @@ describe('a finding’s actions', () => {
         <FindingActions finding={finding()} canRecord razorpayReady />
       </FindingActionsProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Record pay_Sample01 from Razorpay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record from Razorpay: pay_Sample01' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -364,7 +364,7 @@ describe('a finding’s actions', () => {
         />
       </FindingActionsProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Record rfnd_Sample04 from Razorpay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record from Razorpay: rfnd_Sample04' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a refund from Razorpay' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record refund' }));
     expect(await within(dialog).findByRole('status')).toHaveTextContent(
@@ -391,9 +391,7 @@ describe('a finding’s actions', () => {
         />
       </FindingActionsProvider>,
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Record payment pay_Sample07 from Razorpay' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Record its payment: pay_Sample07' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a payment from Razorpay' });
     expect(dialog).toHaveTextContent('rfnd_Sample06');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }));
@@ -410,7 +408,7 @@ describe('a finding’s actions', () => {
       </FindingActionsProvider>,
     );
     expect(
-      screen.getByRole('button', { name: 'Record pay_Sample01 from Razorpay' }),
+      screen.getByRole('button', { name: 'Record from Razorpay: pay_Sample01' }),
     ).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Dismiss pay_Sample01' })).toBeEnabled();
   });
@@ -488,7 +486,7 @@ describe('a finding’s actions', () => {
     expect(screen.queryByRole('button', { name: /^Record/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss sub_Sample08' }));
     const dialog = await screen.findByRole('dialog', {
-      name: 'Dismiss: Charges Razorpay counts but MenuMesh doesn’t',
+      name: 'Dismiss: Autopay charges not recorded',
     });
     expect(dialog).toHaveTextContent(
       'Accept the gap of sub_Sample08: the 2 charges Razorpay counts beyond those recorded are taken as recorded another way.',

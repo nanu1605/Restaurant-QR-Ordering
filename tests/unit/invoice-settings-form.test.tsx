@@ -86,8 +86,14 @@ describe('the Invoices section', () => {
       'From the GSTIN: its first two digits are the state code.',
     );
 
-    // Nothing to save until something changes.
+    // Nothing to save until something changes, and it says so.
     expect(screen.getByRole('button', { name: 'Save invoice settings' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Save invoice settings' }),
+    ).toHaveAccessibleDescription('No changes to save.');
+    fireEvent.change(field('Website'), { target: { value: 'menumesh.co' } });
+    expect(screen.getByRole('button', { name: 'Save invoice settings' })).toBeEnabled();
+    expect(screen.queryByText('No changes to save.')).toBeNull();
   });
 
   it('offers PC batches, lists a signing service it can’t choose yet, and unsigned only where allowed', () => {

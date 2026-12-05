@@ -326,7 +326,7 @@ test('the Razorpay check records a payment and its refund the webhook missed, an
   await expect(row).toContainText('Payment link');
 
   // Recorded from Razorpay, asked first: its tax invoice is issued with it.
-  await row.getByRole('button', { name: `Record ${payment.id} from Razorpay` }).click();
+  await row.getByRole('button', { name: `Record from Razorpay: ${payment.id}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Record a payment from Razorpay' });
   await expect(dialog).toContainText('Its tax invoice is issued as it is recorded');
   await dialog.getByRole('button', { name: 'Record payment' }).click();

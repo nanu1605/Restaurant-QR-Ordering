@@ -243,7 +243,7 @@ describe('the documents', () => {
     ).not.toBeInTheDocument();
     fireEvent.click(
       within(rowOf('MM/2026-27/00012')).getByRole('button', {
-        name: 'Send the email of MM/2026-27/00012 again',
+        name: 'Send again: MM/2026-27/00012',
       }),
     );
     await waitFor(() =>
@@ -259,7 +259,7 @@ describe('the documents', () => {
     render(<RegisterTable rows={rows()} canRecord />);
     fireEvent.click(
       within(rowOf('MM/2026-27/00012')).getByRole('button', {
-        name: 'Send the email of MM/2026-27/00012 again',
+        name: 'Send again: MM/2026-27/00012',
       }),
     );
     await waitFor(() =>
@@ -267,9 +267,14 @@ describe('the documents', () => {
     );
   });
 
-  it('offer nothing to send for those who only see money', () => {
+  it('offer nothing to send for those who only see money, and say why', () => {
     render(<RegisterTable rows={rows()} canRecord={false} />);
     expect(screen.queryByRole('button', { name: /again/ })).not.toBeInTheDocument();
+    expect(rowOf('MM/2026-27/00012')).toHaveTextContent(
+      'Sending again needs permission to record money.',
+    );
+    // Only where an email failed.
+    expect(rowOf('MM/2026-27/00011')).not.toHaveTextContent('Sending again needs permission');
   });
 
   it('come as a card each on a phone', () => {

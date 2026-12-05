@@ -114,11 +114,17 @@ function Status({ doc }: { doc: RegisterDocument }) {
 }
 
 function Email({ row, canRecord }: { row: RegisterRow; canRecord: boolean }) {
+  const failed = emailFailed(row.email);
   return (
     <span className="flex flex-col items-start gap-1 whitespace-normal">
       <EmailState email={row.email} formatTime={formatDateTime} />
-      {canRecord && emailFailed(row.email) && (
+      {failed && canRecord && (
         <SendAgainButton document={{ id: row.document.id, number: row.document.number }} />
+      )}
+      {failed && !canRecord && (
+        <span className="text-xs text-ink-muted">
+          Sending again needs permission to record money.
+        </span>
       )}
     </span>
   );

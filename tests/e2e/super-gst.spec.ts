@@ -133,7 +133,12 @@ test('the team signs an invoice on the PC, uploads it, and it is emailed with it
   await search.getByLabel('Month').selectOption({ label: 'Every month' });
   await search.getByLabel('Search').fill(restaurant.slug);
   await search.getByRole('button', { name: 'Apply' }).click();
-  await expect(page).toHaveURL(new RegExp(`month=all&q=${restaurant.slug}`));
+  // A GET form sends every field, the empty Kind too: each filter is checked on its own.
+  await expect(page).toHaveURL(/month=all/);
+  await expect(page).toHaveURL(new RegExp(`q=${restaurant.slug}`));
+  const params = new URL(page.url()).searchParams;
+  expect(params.get('month')).toBe('all');
+  expect(params.get('q')).toBe(restaurant.slug);
   const register = main.getByRole('table', { name: 'Tax invoices and credit notes' });
   const listed = register.getByRole('row').filter({ hasText: invoice.number });
   await expect(listed).toContainText('Signed');
@@ -210,7 +215,7 @@ test('an email that found no one to send to is sent again from the GST register'
     .getByRole('row')
     .filter({ hasText: invoice.number });
   await expect(row).toContainText('No recipient');
-  const again = row.getByRole('button', { name: `Send the email of ${invoice.number} again` });
+  const again = row.getByRole('button', { name: `Send again: ${invoice.number}` });
 
   // Still no one: said in words.
   await again.click();

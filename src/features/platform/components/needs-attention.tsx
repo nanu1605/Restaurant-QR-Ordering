@@ -2,7 +2,7 @@ import { CheckCircle2, Phone } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import { Money } from '@/components/shared/money';
+import { Money, withRupee } from '@/components/shared/money';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 
@@ -46,6 +46,16 @@ const SEE_ALL: Partial<Record<AttentionGroupList['group'], string>> = {
 const SEE_ALL_LABELS: Partial<Record<AttentionGroupList['group'], string>> = {
   support_open: 'Open the inbox',
   stuck_onboarding: 'Every stuck restaurant',
+};
+
+// GST groups no page lists in full (SA-105, SA-108 to SA-111): how many the rows leave out.
+const SHOWN_OF: Partial<
+  Record<AttentionGroupList['group'], (shown: number, count: number) => string>
+> = {
+  invoice_review: (shown, count) => `Showing the oldest ${shown} of ${count}.`,
+  razorpay: (shown, count) => `Showing ${shown} of ${count}.`,
+  tax_documents: (shown, count) => `Showing ${shown} of ${count}.`,
+  tax_documents_pending: (shown, count) => `Showing ${shown} of ${count}.`,
 };
 
 const linkClass = 'font-medium text-brand underline-offset-4 hover:underline';
@@ -217,7 +227,8 @@ function items(group: AttentionGroupList, context: ItemContext) {
                 {line.overdue && <Badge variant="destructive">Overdue</Badge>}
               </span>
             }
-            details={line.details}
+            // Each ₹ in the system font (W-14).
+            details={line.details.map(withRupee)}
             action={
               line.page && (
                 <Link
@@ -248,7 +259,7 @@ function items(group: AttentionGroupList, context: ItemContext) {
           action={
             <Link
               href={invoiceReviewHref(data.restaurant_id)}
-              aria-label={`Open the billing of ${data.name}`}
+              aria-label={`Open billing: ${data.name}`}
               className={actionClass}
             >
               Open billing
@@ -491,6 +502,7 @@ export function NeedsAttention({
             const id = `attention-${group.group}`;
             const more = group.count - group.items.length;
             const seeAll = SEE_ALL[group.group];
+            const shownOf = SHOWN_OF[group.group];
             return (
               <section key={group.group} aria-labelledby={id} className="flex flex-col py-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 pt-2">
@@ -509,6 +521,11 @@ export function NeedsAttention({
                   )}
                 </div>
                 <ul className="flex flex-col">{items(group, { linkDefaults, invoicing, now })}</ul>
+                {!seeAll && shownOf && more > 0 && (
+                  <p className="px-3 pb-2 text-xs text-ink-muted">
+                    {shownOf(group.items.length, group.count)}
+                  </p>
+                )}
               </section>
             );
           })}

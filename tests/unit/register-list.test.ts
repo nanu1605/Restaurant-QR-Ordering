@@ -7,6 +7,7 @@ import {
   readRegisterFilters,
   registerArchiveHref,
   registerCopy,
+  registerEmptyText,
   registerExportHref,
   registerFinancialYear,
   registerMonths,
@@ -63,6 +64,19 @@ describe('the filters', () => {
     expect(readRegisterFilters({ q: 'x'.repeat(100) }, TODAY).q).toHaveLength(80);
     expect(readRegisterFilters({ page: '10001' }, TODAY).page).toBe(1);
     expect(readRegisterFilters({ kind: ['invoice', 'credit_note'] }, TODAY).kind).toBe('invoice');
+  });
+
+  it('say why a register is empty, for a month or every month, filtered or not', () => {
+    expect(registerEmptyText('December 2026', true)).toBe(
+      'Nothing in December 2026 matches these filters. Clear them, or choose every month.',
+    );
+    expect(registerEmptyText('December 2026', false)).toBe(
+      'None were issued in December 2026. Choose another month, or every month.',
+    );
+    expect(registerEmptyText(null, true)).toBe('Nothing matches these filters. Clear them.');
+    expect(registerEmptyText(null, false)).toBe(
+      'No tax invoice or credit note has been issued yet.',
+    );
   });
 
   it('keep a search the database can take: no control characters, no half of an emoji', () => {
