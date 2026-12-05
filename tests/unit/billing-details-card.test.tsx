@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { platformSaveBillingDetails, saveBillingDetails } from '@/features/invoices/actions';
 import type { BillingDetails, BillingDetailsInput } from '@/features/invoices/billing-details';
-import { BillingDetailsCard } from '@/features/invoices/components/billing-details-card';
+import {
+  BILLING_DETAILS_NOT_SAVED,
+  BillingDetailsCard,
+} from '@/features/invoices/components/billing-details-card';
 import {
   CLOSED_BILLING_DETAILS,
   TeamBillingDetails,
@@ -79,6 +82,20 @@ describe('the owner’s billing details', () => {
     expect(within(form()).getByLabelText('State')).toHaveValue('23');
     // The first details can't be skipped: checkout waits for them.
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    // Drafted, not saved: said so, without IGST or the PAN's jargon.
+    expect(screen.getByText(BILLING_DETAILS_NOT_SAVED.owner)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'As on your GST registration, or on your PAN card if you aren’t registered.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Tick only if your business is registered as a unit or developer in a Special Economic Zone (SEZ). It needs its GSTIN.',
+      ),
+    ).toBeInTheDocument();
+    // There from the start: it leaves the page's focus alone.
+    expect(within(form()).getByLabelText('Legal name')).not.toHaveFocus();
   });
 
   it('ask for what is missing, and save nothing until it is there', async () => {
@@ -215,7 +232,21 @@ describe('the owner’s billing details', () => {
     expect(facts).toHaveTextContent('Madhya Pradesh (23)');
     // The owner's view leaves out the team's audit detail.
     expect(facts).not.toHaveTextContent('Last changed');
-    expect(screen.getByRole('button', { name: 'Edit billing details' })).toBeInTheDocument();
+    // The Save button went with the form: the button that opens it again takes the focus.
+    expect(screen.getByRole('button', { name: 'Edit billing details' })).toHaveFocus();
+  });
+
+  it('say plainly that an SEZ unit or developer was ticked', () => {
+    render(
+      <BillingDetailsCard
+        audience="owner"
+        restaurantId={RESTAURANT}
+        details={{ ...SAVED, isSez: true }}
+        prefill={null}
+      />,
+    );
+    expect(screen.getByLabelText('Billing details')).toHaveTextContent('SEZSEZ unit or developer');
+    expect(screen.getByLabelText('Billing details')).not.toHaveTextContent('IGST');
   });
 
   it('show the database’s refusal on the field it names, or above the button', async () => {
@@ -286,9 +317,14 @@ describe('the team’s billing details', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit billing details' }));
     expect(within(form()).getByLabelText('Legal name')).toHaveValue('Sample Foods LLP');
+    // The form replaced the button pressed: its first field takes the focus.
+    await waitFor(() => expect(within(form()).getByLabelText('Legal name')).toHaveFocus());
     expect(within(form()).getByLabelText('State')).toBeDisabled();
+    // Saved details are no draft.
+    expect(screen.queryByText(BILLING_DETAILS_NOT_SAVED.team)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('form', { name: 'Billing details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit billing details' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit billing details' }));
     type('Address line 2 (optional)', 'Bandra West');
@@ -299,6 +335,9 @@ describe('the team’s billing details', () => {
       expect.objectContaining({ addressLine2: 'Bandra West', gstin: '27AAPFU0939F1ZV' }),
     );
     expect(saveBillingDetails).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit billing details' })).toHaveFocus(),
+    );
   });
 
   it('start from the profile only when asked to add them', () => {
@@ -313,6 +352,12 @@ describe('the team’s billing details', () => {
     expect(screen.getByText(/No billing details yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add billing details' }));
     expect(within(form()).getByLabelText('City')).toHaveValue('Indore');
+    expect(screen.getByText(BILLING_DETAILS_NOT_SAVED.team)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Tick only if the restaurant is registered as a unit or developer in a Special Economic Zone (SEZ): its invoices then charge IGST. It needs its GSTIN.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('say why they can’t be changed, with nothing to press', () => {

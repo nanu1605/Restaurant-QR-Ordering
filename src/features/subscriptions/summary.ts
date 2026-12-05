@@ -41,13 +41,28 @@ export type OwnerSubscription = {
 
 export type SubscriptionPayment = {
   id: string;
+  /** When the money came (paid_at), else when it was recorded. */
   paidAt: string;
+  /** When it was recorded. */
+  recordedAt: string;
   amountPaise: number;
   source: Enums['subscription_payment_source'];
   manualMode: Enums['manual_payment_mode'] | null;
   periodStart: string | null;
   periodEnd: string | null;
 };
+
+/**
+ * Payments as Paid on lists them, newest first: by when the money came, then by when each was
+ * recorded. One recorded today for money received two weeks ago sits with that day.
+ */
+export function byPaidOn<T extends { paidAt: string; recordedAt: string }>(payments: T[]): T[] {
+  return [...payments].sort(
+    (a, b) =>
+      Date.parse(b.paidAt) - Date.parse(a.paidAt) ||
+      Date.parse(b.recordedAt) - Date.parse(a.recordedAt),
+  );
+}
 
 export type SubscriptionSummary = {
   /** Short status for the badge. */

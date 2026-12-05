@@ -386,12 +386,17 @@ test('an owner adds billing details before setting up autopay', async ({ page })
   await expect(details).toContainText('Maharashtra (27)');
   await expect(subscribe).toBeEnabled();
   expect(await sideways()).toBe(0);
+  // The Save button went with the form: the focus stays in the card.
+  const edit = details.getByRole('button', { name: 'Edit billing details' });
+  await expect(edit).toBeFocused();
 
-  // An edit can be left unsaved.
-  await details.getByRole('button', { name: 'Edit billing details' }).click();
+  // An edit can be left unsaved; the form takes the focus as it opens, and gives it back.
+  await edit.click();
+  await expect(billing.getByLabel('Legal name')).toBeFocused();
   await billing.getByLabel('Legal name').fill('Another Name');
   await billing.getByRole('button', { name: 'Cancel' }).click();
   await expect(details).toContainText('Sample Kitchen Private Limited');
+  await expect(edit).toBeFocused();
 
   const { data } = await adminClient()
     .from('restaurant_billing_details')
@@ -409,6 +414,38 @@ test('an owner adds billing details before setting up autopay', async ({ page })
 
   await subscribe.click();
   await expect(page.getByText('Autopay is set up', { exact: true })).toBeVisible();
+
+  // Money received by hand: its tax invoice, still being signed, is the table's second column, so
+  // on a phone it is in view without scrolling the table sideways. Numbers are never asserted.
+  await adminClient()
+    .from('subscription_payments')
+    .insert({
+      restaurant_id: restaurant.restaurantId,
+      source: 'manual',
+      manual_mode: 'upi',
+      amount_paise: 106082,
+      paid_at: new Date().toISOString(),
+    })
+    .throwOnError();
+  await page.reload();
+  const payments = page.getByRole('table', { name: 'Payments' });
+  await expect(payments.getByRole('columnheader')).toHaveText([
+    'Paid on',
+    'Invoice',
+    'Amount',
+    'Method',
+    'Covers',
+  ]);
+  const invoice = payments
+    .getByRole('row')
+    .filter({ hasText: /MM\/\d{4}-\d{2}\/\d{5}/ })
+    .getByRole('cell')
+    .nth(1);
+  await expect(invoice).toContainText('Being signed');
+  await page.getByRole('region', { name: 'Payments table' }).scrollIntoViewIfNeeded();
+  await expect(invoice.getByText(/^MM\/\d{4}-\d{2}\/\d{5}$/)).toBeInViewport();
+  await expect(page.getByText(/marked Being signed is signed by MenuMesh/)).toBeVisible();
+  expect(await sideways()).toBe(0);
 });
 
 test('a visitor signs up from the pricing page and sets up autopay for the plan they chose', async ({

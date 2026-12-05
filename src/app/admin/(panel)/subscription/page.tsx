@@ -22,6 +22,7 @@ import {
   getRestaurantTaxDocuments,
 } from '@/features/invoices/queries';
 import { ownerDocumentHref } from '@/features/invoices/restaurant-documents';
+import { SIGNING_OVERDUE_DAYS } from '@/features/invoices/signing';
 import { FEATURE_KEYS, FEATURE_LABELS } from '@/features/plans/plan-features';
 import { getPlanFeatures } from '@/features/plans/queries';
 import { autopayStartAt, autopayState, cancelsAtCycleEnd } from '@/features/subscriptions/autopay';
@@ -141,11 +142,17 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
       />
     </Section>
   );
-  // Straight after signup with none saved, they come first, above the plans that need them.
-  const billingFirst = offerAutopay && !billingDetails;
+  // Straight after signup they come first, above the plans that need them, and stay there once
+  // saved, so the plans don't jump away from under the owner (SA-105).
+  const billingFirst = offerAutopay;
   const noInvoice = payments.some(
     (payment) => documents.payments[payment.id]?.missing === 'before_tax_invoices',
   );
+  // A document listed here whose PDF is still being signed (SA-108).
+  const waitingForSignature = [
+    ...Object.values(documents.payments).flatMap((listed) => listed.invoices),
+    ...documents.creditNotes,
+  ].some((document) => !document.ready && document.signingMode !== 'none');
 
   return (
     <>
@@ -253,20 +260,29 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
           <p className="text-sm text-ink-muted">No payments yet.</p>
         ) : (
           <>
+            {/* The invoice second: on a phone the table scrolls sideways, and its download, what
+                an owner comes here for, stays in view. */}
             <Table label="Payments">
               <TableHeader>
                 <TableRow>
                   <TableHead>Paid on</TableHead>
+                  <TableHead>Invoice</TableHead>
                   <TableHead>Amount</TableHead>
                   <TableHead>Method</TableHead>
                   <TableHead>Covers</TableHead>
-                  <TableHead>Invoice</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {payments.map((payment) => (
                   <TableRow key={payment.id}>
                     <TableCell>{day(payment.paidAt)}</TableCell>
+                    <TableCell>
+                      <PaymentInvoices
+                        documents={documents.payments[payment.id]}
+                        href={(invoice) => ownerDocumentHref(invoice.id)}
+                        pending="Being prepared"
+                      />
+                    </TableCell>
                     <TableCell>
                       <Money paise={payment.amountPaise} />
                     </TableCell>
@@ -277,21 +293,16 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
                     <TableCell>
                       {formatPaidPeriod(payment.periodStart, payment.periodEnd, timezone)}
                     </TableCell>
-                    <TableCell>
-                      <PaymentInvoices
-                        documents={documents.payments[payment.id]}
-                        href={(invoice) => ownerDocumentHref(invoice.id)}
-                        pending="Being prepared"
-                      />
-                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
             <p className="text-xs text-ink-muted">
               Download a tax invoice by its number. Razorpay’s payment receipt is not a tax invoice.
+              {waitingForSignature &&
+                ` A tax invoice or credit note marked Being signed is signed by MenuMesh, usually within ${SIGNING_OVERDUE_DAYS} days, then emailed to you and downloadable here.`}
               {noInvoice &&
-                ' A payment with — was made before GST invoices began here: its invoice was sent separately.'}
+                ' A payment with no invoice number was made before GST invoices began here: its invoice was sent to you separately.'}
             </p>
           </>
         )}

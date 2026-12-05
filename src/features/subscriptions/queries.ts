@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/server';
 
 import type { BillingCycle, CheckoutPlan } from './autopay';
 import { ownerPricesSchema, type OwnerPrices } from './offers';
-import type { OwnerSubscription, SubscriptionPayment } from './summary';
+import { byPaidOn, type OwnerSubscription, type SubscriptionPayment } from './summary';
 
 /**
  * The owner's view of the subscription (RLS: owners of the restaurant only,
@@ -63,9 +63,9 @@ export async function getOwnerPrices(restaurantId: string): Promise<OwnerPrices>
 }
 
 /**
- * Subscription payments, newest first. Paid on is when the money came, as its tax invoice prints it
- * (paid_at, docs/DECISIONS.md SA-101): the day received for one recorded by hand, Razorpay's time
- * for one paid online; else when it was recorded.
+ * Subscription payments, the last 100 recorded, newest first by Paid on (byPaidOn): when the money
+ * came, as its tax invoice prints it (paid_at, docs/DECISIONS.md SA-101): the day received for one
+ * recorded by hand, Razorpay's time for one paid online; else when it was recorded.
  */
 export async function getSubscriptionPayments(
   restaurantId: string,
@@ -79,15 +79,18 @@ export async function getSubscriptionPayments(
     .limit(100);
   if (error) throw new Error(`Could not load subscription payments: ${error.message}`);
 
-  return data.map((row) => ({
-    id: row.id,
-    paidAt: row.paid_at ?? row.created_at,
-    amountPaise: row.amount_paise,
-    source: row.source,
-    manualMode: row.manual_mode,
-    periodStart: row.period_start,
-    periodEnd: row.period_end,
-  }));
+  return byPaidOn(
+    data.map((row) => ({
+      id: row.id,
+      paidAt: row.paid_at ?? row.created_at,
+      recordedAt: row.created_at,
+      amountPaise: row.amount_paise,
+      source: row.source,
+      manualMode: row.manual_mode,
+      periodStart: row.period_start,
+      periodEnd: row.period_end,
+    })),
+  );
 }
 
 /** Active tables and staff logins (besides owners), the two counts plans limit. */

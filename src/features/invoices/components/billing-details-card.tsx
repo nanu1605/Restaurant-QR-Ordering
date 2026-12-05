@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Pencil } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
 import { toast } from 'sonner';
 
@@ -42,6 +42,29 @@ export const BILLING_DETAILS_FUTURE_ONLY = {
   team: 'Changes apply to invoices issued after saving; issued ones keep theirs. To correct an issued invoice, use Correct and reissue on its payment.',
 } as const;
 
+/** Above a form drafted from the profile: nothing is saved until it is. */
+export const BILLING_DETAILS_NOT_SAVED = {
+  owner:
+    'Not saved yet: check these details, taken from your restaurant’s profile, and save them. They are for MenuMesh’s invoices to you.',
+  team: 'Not saved yet: these come from the restaurant’s profile. Check them with the owner, then save.',
+} as const;
+
+const LEGAL_NAME_HINT = {
+  owner: 'As on your GST registration, or on your PAN card if you aren’t registered.',
+  team: 'As on its GST registration, or on its PAN card if it isn’t registered.',
+} as const;
+
+const SEZ_HINT = {
+  owner:
+    'Tick only if your business is registered as a unit or developer in a Special Economic Zone (SEZ). It needs its GSTIN.',
+  team: 'Tick only if the restaurant is registered as a unit or developer in a Special Economic Zone (SEZ): its invoices then charge IGST. It needs its GSTIN.',
+} as const;
+
+const SEZ_FACT = {
+  owner: 'SEZ unit or developer',
+  team: 'SEZ unit or developer: invoices charge IGST',
+} as const;
+
 const SELECT_CLASS =
   'h-11 w-full rounded-lg border border-input bg-surface px-2.5 text-base text-ink outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-destructive md:h-9 md:text-sm';
 const INPUT_CLASS = 'h-11 md:h-9';
@@ -66,18 +89,37 @@ export function BillingDetailsCard({
 }: BillingDetailsCardProps) {
   // The owner adds them straight away: checkout waits for them. The team opens the form.
   const [editing, setEditing] = useState(audience === 'owner' && details === null && !locked);
+  // Opened with its button: the form's first field takes the focus (not the owner's first form,
+  // there from the start, which leaves the page's focus alone).
+  const [opened, setOpened] = useState(false);
   const initial = details ? billingDetailsFormValues(details) : prefill;
+
+  // Save and Cancel leave with the form: the button that opens it takes the focus back.
+  const editButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    editButton.current?.focus();
+  }, [editing]);
 
   if (editing && initial) {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-ink-muted">{BILLING_DETAILS_HELP[audience]}</p>
+        {details === null && (
+          <p className="text-sm text-ink">{BILLING_DETAILS_NOT_SAVED[audience]}</p>
+        )}
         <BillingDetailsForm
           audience={audience}
           restaurantId={restaurantId}
           initial={initial}
           canCancel={audience === 'team' || details !== null}
-          onDone={() => setEditing(false)}
+          focusFirst={opened}
+          onDone={() => {
+            returnFocus.current = true;
+            setEditing(false);
+          }}
         />
       </div>
     );
@@ -100,7 +142,15 @@ export function BillingDetailsCard({
       ) : (
         initial && (
           <div>
-            <Button variant="outline" size="touch" onClick={() => setEditing(true)}>
+            <Button
+              ref={editButton}
+              variant="outline"
+              size="touch"
+              onClick={() => {
+                setOpened(true);
+                setEditing(true);
+              }}
+            >
               <Pencil aria-hidden />
               {details ? 'Edit billing details' : 'Add billing details'}
             </Button>
@@ -121,7 +171,7 @@ function BillingDetailsFacts({
   const facts: [string, string][] = [['Legal name', details.legalName]];
   if (details.tradeName) facts.push(['Trade name', details.tradeName]);
   facts.push(['GSTIN', details.gstin ?? 'None (not registered for GST)']);
-  if (details.isSez) facts.push(['SEZ', 'An SEZ unit or developer: invoices charge IGST']);
+  if (details.isSez) facts.push(['SEZ', SEZ_FACT[audience]]);
   facts.push([
     'Address',
     [details.addressLine1, details.addressLine2, `${details.city} ${details.pincode}`]
@@ -150,6 +200,7 @@ export function BillingDetailsForm({
   restaurantId,
   initial,
   canCancel,
+  focusFirst = false,
   onDone,
 }: {
   audience: 'owner' | 'team';
@@ -157,6 +208,8 @@ export function BillingDetailsForm({
   initial: BillingDetailsInput;
   /** Whether the form can be left without saving (the owner's first details can't be skipped). */
   canCancel: boolean;
+  /** The legal name takes the focus as the form opens: it replaced the button pressed. */
+  focusFirst?: boolean;
   onDone: () => void;
 }) {
   const ids = useId();
@@ -165,6 +218,7 @@ export function BillingDetailsForm({
     control,
     handleSubmit,
     setError,
+    setFocus,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<BillingDetailsInput>({
@@ -172,6 +226,10 @@ export function BillingDetailsForm({
     defaultValues: initial,
     mode: 'onTouched',
   });
+
+  useEffect(() => {
+    if (focusFirst) setFocus('legalName');
+  }, [focusFirst, setFocus]);
 
   // A valid GSTIN names the state: it is set from it and can't be chosen apart from it.
   const gstinState = gstinStateCode(useWatch({ control, name: 'gstin' }) ?? '');
@@ -247,7 +305,7 @@ export function BillingDetailsForm({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         {text('legalName', 'Legal name', {
-          hint: 'As on the GST registration, or the PAN of an unregistered business.',
+          hint: LEGAL_NAME_HINT[audience],
           autoComplete: 'organization',
         })}
         {text('tradeName', 'Trade name (optional)', {
@@ -294,9 +352,7 @@ export function BillingDetailsForm({
                 <FieldLabel htmlFor={sezId} className="font-normal">
                   An SEZ unit or developer
                 </FieldLabel>
-                <FieldDescription id={`${sezId}-hint`}>
-                  Supplies to a Special Economic Zone are charged IGST. Needs its GSTIN.
-                </FieldDescription>
+                <FieldDescription id={`${sezId}-hint`}>{SEZ_HINT[audience]}</FieldDescription>
               </div>
             </Field>
           )}
