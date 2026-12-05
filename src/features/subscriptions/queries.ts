@@ -62,14 +62,18 @@ export async function getOwnerPrices(restaurantId: string): Promise<OwnerPrices>
   return ownerPricesSchema.parse(data);
 }
 
-/** Subscription payments, newest first. */
+/**
+ * Subscription payments, newest first. Paid on is when the money came, as its tax invoice prints it
+ * (paid_at, docs/DECISIONS.md SA-101): the day received for one recorded by hand, Razorpay's time
+ * for one paid online; else when it was recorded.
+ */
 export async function getSubscriptionPayments(
   restaurantId: string,
 ): Promise<SubscriptionPayment[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('subscription_payments')
-    .select('id, created_at, amount_paise, source, manual_mode, period_start, period_end')
+    .select('id, created_at, paid_at, amount_paise, source, manual_mode, period_start, period_end')
     .eq('restaurant_id', restaurantId)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -77,7 +81,7 @@ export async function getSubscriptionPayments(
 
   return data.map((row) => ({
     id: row.id,
-    paidAt: row.created_at,
+    paidAt: row.paid_at ?? row.created_at,
     amountPaise: row.amount_paise,
     source: row.source,
     manualMode: row.manual_mode,

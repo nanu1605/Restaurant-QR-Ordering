@@ -188,7 +188,7 @@ describe('recordManualPayment', () => {
     expect(result).toMatchObject({
       ok: false,
       error:
-        'Money received before 2026-12-10 was invoiced by hand (the MMH series). Record it as invoiced by hand.',
+        'Money received before 10 Dec 2026 was invoiced by hand (the MMH series). Record it as invoiced by hand.',
       code: 'RECEIVED_BEFORE_TAX_INVOICES',
     });
     expect(next.tasks).toHaveLength(0);

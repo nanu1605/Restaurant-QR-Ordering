@@ -334,10 +334,15 @@ describe('the errors', () => {
     expect(left('')).toBe('That’s more than is left of this payment to refund.');
   });
 
-  it('name the last day for credit notes', () => {
+  it('name the last day for credit notes, as the screens print a day', () => {
     expect(
       dbErrorMessage({ code: 'P0001', message: 'CREDIT_NOTE_TIME_LIMIT', details: '2027-11-30' }),
-    ).toContain('until 2027-11-30');
+    ).toBe(
+      'Credit notes against this invoice could be issued until 30 Nov 2027. Ask the CA how to adjust it.',
+    );
+    expect(
+      dbErrorMessage({ code: 'P0001', message: 'CREDIT_NOTE_TIME_LIMIT', details: '' }),
+    ).toContain('until 30 November after its financial year');
   });
 
   it('name the year an invoice that can’t be reissued is from', () => {

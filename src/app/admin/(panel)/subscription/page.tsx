@@ -14,6 +14,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { BillingDetailsCard } from '@/features/invoices/components/billing-details-card';
+import { CreditNotesTable, PaymentInvoices } from '@/features/invoices/components/invoice-list';
+import {
+  getBillingDetails,
+  getBillingDetailsPrefill,
+  getRestaurantTaxDocuments,
+} from '@/features/invoices/queries';
+import { ownerDocumentHref } from '@/features/invoices/restaurant-documents';
 import { FEATURE_KEYS, FEATURE_LABELS } from '@/features/plans/plan-features';
 import { getPlanFeatures } from '@/features/plans/queries';
 import { autopayStartAt, autopayState, cancelsAtCycleEnd } from '@/features/subscriptions/autopay';
@@ -47,6 +55,9 @@ export const metadata: Metadata = {
   title: 'Subscription',
 };
 
+// The Billing details section's heading (Section's id), where checkout's notice leads.
+const BILLING_DETAILS_ID = 'section-billing-details';
+
 const TONE_CLASSES: Record<SubscriptionSummary['tone'], string> = {
   ok: 'bg-status-served-fill text-status-served-foreground',
   warning: 'bg-status-preparing-fill text-status-preparing-foreground',
@@ -67,15 +78,21 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
   const timezone = membership.restaurant.timezone;
   // Paying online needs Razorpay keys (docs/DECISIONS.md P8-1).
   const online = razorpayConfig() !== null;
-  const [listed, payments, plan, usage, access, checkoutPlans, prices] = await Promise.all([
-    getOwnerSubscription(restaurantId),
-    getSubscriptionPayments(restaurantId),
-    getPlanFeatures(restaurantId),
-    getPlanUsage(restaurantId),
-    getRestaurantAccess(restaurantId),
-    online ? getCheckoutPlans() : Promise.resolve([]),
-    getOwnerPrices(restaurantId),
-  ]);
+  const [listed, payments, plan, usage, access, checkoutPlans, prices, billingDetails, documents] =
+    await Promise.all([
+      getOwnerSubscription(restaurantId),
+      getSubscriptionPayments(restaurantId),
+      getPlanFeatures(restaurantId),
+      getPlanUsage(restaurantId),
+      getRestaurantAccess(restaurantId),
+      online ? getCheckoutPlans() : Promise.resolve([]),
+      getOwnerPrices(restaurantId),
+      getBillingDetails(restaurantId),
+      getRestaurantTaxDocuments(restaurantId),
+    ]);
+  // Until they are saved, the form starts from the restaurant's profile (SA-105).
+  const prefill = billingDetails ? null : await getBillingDetailsPrefill(restaurantId);
+  const day = (value: string) => formatDay(value, timezone);
   // A deal's price instead of the list price (docs/DECISIONS.md SA-77+).
   const subscription = listed && {
     ...listed,
@@ -102,6 +119,8 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
           firstPayment={subscription ? firstPayment(subscription, timezone) : ''}
           chosen={chosen}
           deal={prices.deal}
+          // Checkout needs them first: the invoice is made out to them (SA-105).
+          billingDetailsHref={billingDetails ? null : `#${BILLING_DETAILS_ID}`}
         />
       </Section>
     ) : (
@@ -112,6 +131,21 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
       </p>
     );
   const offerAutopay = welcome && canSubscribe && checkoutPlans.length > 0;
+  const billing = (
+    <Section title="Billing details">
+      <BillingDetailsCard
+        audience="owner"
+        restaurantId={restaurantId}
+        details={billingDetails}
+        prefill={prefill}
+      />
+    </Section>
+  );
+  // Straight after signup with none saved, they come first, above the plans that need them.
+  const billingFirst = offerAutopay && !billingDetails;
+  const noInvoice = payments.some(
+    (payment) => documents.payments[payment.id]?.missing === 'before_tax_invoices',
+  );
 
   return (
     <>
@@ -139,6 +173,7 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
           </Link>
         </section>
       )}
+      {billingFirst && billing}
       {offerAutopay && choose}
 
       <Section title="Your plan">
@@ -211,38 +246,66 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
         </Section>
       </div>
 
+      {!billingFirst && billing}
+
       <Section title="Payments">
         {payments.length === 0 ? (
           <p className="text-sm text-ink-muted">No payments yet.</p>
         ) : (
-          <Table label="Payments">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Paid on</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Method</TableHead>
-                <TableHead>Covers</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {payments.map((payment) => (
-                <TableRow key={payment.id}>
-                  <TableCell>{formatDay(payment.paidAt, timezone)}</TableCell>
-                  <TableCell>
-                    <Money paise={payment.amountPaise} />
-                  </TableCell>
-                  <TableCell>
-                    {PAYMENT_METHOD_LABELS[payment.manualMode ?? payment.source] ?? payment.source}
-                  </TableCell>
-                  <TableCell>
-                    {formatPaidPeriod(payment.periodStart, payment.periodEnd, timezone)}
-                  </TableCell>
+          <>
+            <Table label="Payments">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Paid on</TableHead>
+                  <TableHead>Amount</TableHead>
+                  <TableHead>Method</TableHead>
+                  <TableHead>Covers</TableHead>
+                  <TableHead>Invoice</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {payments.map((payment) => (
+                  <TableRow key={payment.id}>
+                    <TableCell>{day(payment.paidAt)}</TableCell>
+                    <TableCell>
+                      <Money paise={payment.amountPaise} />
+                    </TableCell>
+                    <TableCell>
+                      {PAYMENT_METHOD_LABELS[payment.manualMode ?? payment.source] ??
+                        payment.source}
+                    </TableCell>
+                    <TableCell>
+                      {formatPaidPeriod(payment.periodStart, payment.periodEnd, timezone)}
+                    </TableCell>
+                    <TableCell>
+                      <PaymentInvoices
+                        documents={documents.payments[payment.id]}
+                        href={(invoice) => ownerDocumentHref(invoice.id)}
+                        pending="Being prepared"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="text-xs text-ink-muted">
+              Download a tax invoice by its number. Razorpay’s payment receipt is not a tax invoice.
+              {noInvoice &&
+                ' A payment with — was made before GST invoices began here: its invoice was sent separately.'}
+            </p>
+          </>
         )}
       </Section>
+
+      {documents.creditNotes.length > 0 && (
+        <Section title="Credit notes">
+          <CreditNotesTable
+            creditNotes={documents.creditNotes}
+            href={(note) => ownerDocumentHref(note.id)}
+            formatDay={day}
+          />
+        </Section>
+      )}
 
       {!offerAutopay && choose}
     </>

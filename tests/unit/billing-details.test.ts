@@ -204,7 +204,7 @@ describe('billingDetailsSchema', () => {
 
   it('says what is wrong with a GSTIN', () => {
     expect(issues({ gstin: '27AAPFU0939F1ZW' })).toEqual([
-      ['gstin', 'The last character doesn’t match the rest. Check the GSTIN.'],
+      ['gstin', 'The last character doesn’t match. Check the GSTIN.'],
     ]);
     expect(issues({ gstin: withCode('99'), stateCode: '23' })).toEqual([
       ['gstin', 'The first two digits aren’t a GST state code. Check the GSTIN.'],

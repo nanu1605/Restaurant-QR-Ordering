@@ -23,7 +23,7 @@ export const BILLING_DETAILS_FIRST = {
 export const GSTIN_PROBLEMS: Record<GstinProblem, string> = {
   format: 'A GSTIN has 15 characters, e.g. 23AAHCJ6800H1ZS.',
   state: 'The first two digits aren’t a GST state code. Check the GSTIN.',
-  check: 'The last character doesn’t match the rest. Check the GSTIN.',
+  check: 'The last character doesn’t match. Check the GSTIN.',
 };
 
 export const billingDetailsSchema = z

@@ -23,6 +23,15 @@ function tableList(labels: string): string {
   return names.length === 1 ? `Table ${names[0]}` : `Tables ${names.join(', ')}`;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A day a DETAIL gives as YYYY-MM-DD, as the screens print one: 17 Dec 2026. Else as given. */
+function dayText(day: string): string {
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(day);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  return match && month ? `${Number(match[3])} ${month} ${match[1]}` : day;
+}
+
 /**
  * Why a signed PDF was refused (SIGNED_PDF_INVALID's DETAIL: src/features/invoices/signing.ts
  * SIGNED_PDF_PROBLEMS, the database's private.signed_pdf_problem).
@@ -146,7 +155,7 @@ const MESSAGES: Record<string, Message> = {
       : 'No signing service is set up yet. Keep the daily PC batches.',
   PAYMENT_ALREADY_RECORDED: 'This payment is recorded already. Refresh the page to see it.',
   RECEIVED_BEFORE_TAX_INVOICES: (day) =>
-    `Money received before ${day || 'GST invoices began'} was invoiced by hand (the MMH series). Record it as invoiced by hand.`,
+    `Money received before ${day ? dayText(day) : 'GST invoices began'} was invoiced by hand (the MMH series). Record it as invoiced by hand.`,
   SERIES_FULL: (series) =>
     `The ${series || 'year’s'} series has used all 99,999 numbers. Contact the developer to add a series.`,
   // Refunds and credit notes (docs/DECISIONS.md SA-110)
@@ -162,7 +171,7 @@ const MESSAGES: Record<string, Message> = {
   INVOICE_ALREADY_CREDITED: 'This invoice already has a credit note, so it can’t be reissued.',
   INVOICE_FULLY_CREDITED: 'This invoice has been credited in full already.',
   CREDIT_NOTE_TIME_LIMIT: (day) =>
-    `Credit notes against this invoice could be issued until ${day || '30 November after its financial year'}. Ask the CA how to adjust it.`,
+    `Credit notes against this invoice could be issued until ${day ? dayText(day) : '30 November after its financial year'}. Ask the CA how to adjust it.`,
   REISSUE_YEAR_CLOSED: (year) =>
     `This invoice is from ${year ? `financial year ${year}` : 'a financial year'}, which has ended, so it can’t be reissued here. Ask the CA how to correct it.`,
   BILLING_DETAILS_REQUIRED:
@@ -308,4 +317,12 @@ export function dbErrorMessage(error: DbErrorLike): string | null {
   const message = MESSAGES[code];
   if (message === undefined) return null;
   return typeof message === 'function' ? message(error.details?.trim() ?? '') : message;
+}
+
+/**
+ * The words for a refusal a screen can see coming (a button it disables, a form it doesn't open),
+ * the same as the database's when it refuses: one wording for both.
+ */
+export function refusalMessage(code: string, detail = ''): string {
+  return dbErrorMessage({ code: 'P0001', message: code, details: detail }) ?? GENERIC_ERROR;
 }

@@ -6,6 +6,7 @@ import { APP_NAME, DEFAULT_TIMEZONE } from '@/lib/config';
 
 import { CREDIT_REASON_TEXT, paymentLabel } from './pdf/layout';
 import { taxDocumentFilename, type SigningMode, type TaxDocumentKind } from './pdf/snapshot';
+import { deliverableVariant } from './restaurant-documents';
 
 /**
  * The registers of MenuMesh's tax invoices and credit notes (docs/DECISIONS.md SA-112): the CA's
@@ -293,13 +294,9 @@ export function financialYearOfDay(date: string): string {
 
 // ─── What each document is ───────────────────────────────────────────────────
 
-/**
- * The copy of a document its restaurant receives (public.tax_document_pdf): the signed one, or the
- * unsigned one for a document that isn't signed (signing none).
- */
-export function deliverableVariant(signingMode: SigningMode): 'signed' | 'unsigned' {
-  return signingMode === 'none' ? 'unsigned' : 'signed';
-}
+// The copy of a document its restaurant receives (public.tax_document_pdf): the signed one, or
+// the unsigned one for a document that isn't signed. Shared with the screens that list them.
+export { deliverableVariant };
 
 /** The size of that copy when it is stored; null while it is being signed or drawn. */
 export function deliverableSize(doc: RegisterDocument): number | null {

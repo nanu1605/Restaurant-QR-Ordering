@@ -4,6 +4,8 @@ import { parsePriceInput } from '@/features/menu/schemas';
 import { MANUAL_MODES, todayInIndia } from '@/features/platform/platform';
 import { receivedOnMessage } from '@/features/platform/schemas';
 
+import { taxSplit, type TaxSplit } from './tax';
+
 /**
  * Refunds and credit notes (docs/DECISIONS.md SA-110). Every refund of a payment to MenuMesh gets
  * a credit note against the payment's tax invoice: those Razorpay reports (refund.processed) at
@@ -51,6 +53,70 @@ export function creditNoteLastDay(financialYear: string): string {
 /** Whether that day has passed at an instant, in India: no credit note against the invoice then. */
 export function creditNoteTimeLimitPassed(financialYear: string, at: Date = new Date()): boolean {
   return todayInIndia(at) > creditNoteLastDay(financialYear);
+}
+
+// ─── What a credit note will credit, before it is issued (the forms' previews) ──
+
+/** An invoice as the previews need it: its own parts and what its credit notes credit so far. */
+export type CreditableInvoice = {
+  financialYear: string;
+  totalPaise: number;
+  supplyType: 'intra' | 'inter';
+  parts: TaxSplit;
+  creditedPaise: number;
+  creditedParts: TaxSplit;
+};
+
+function minus(a: TaxSplit, b: TaxSplit): TaxSplit {
+  return {
+    taxablePaise: a.taxablePaise - b.taxablePaise,
+    cgstPaise: a.cgstPaise - b.cgstPaise,
+    sgstPaise: a.sgstPaise - b.sgstPaise,
+    igstPaise: a.igstPaise - b.igstPaise,
+  };
+}
+
+export type RefundCreditNotePreview =
+  | { kind: 'issued'; split: TaxSplit }
+  /** Held back on purpose, for the team and the CA. */
+  | { kind: 'held'; hold: CreditNoteHold }
+  /** The payment's invoice isn't issued yet: the credit note follows it. */
+  | { kind: 'waits' };
+
+/**
+ * The credit note a refund of a payment gets, as private.issue_credit_note decides it on `today`
+ * (India): none for money from before GST invoices began, none yet while the invoice waits, none
+ * past 30 November after the invoice's year or beyond what the invoice has left to credit; else
+ * the split of everything credited with this refund less the parts credited before it.
+ */
+export function refundCreditNotePreview({
+  invoice,
+  beforeTaxInvoices,
+  refundPaise,
+  today,
+}: {
+  invoice: CreditableInvoice | null;
+  beforeTaxInvoices: boolean;
+  refundPaise: number;
+  today: string;
+}): RefundCreditNotePreview {
+  if (beforeTaxInvoices) return { kind: 'held', hold: 'no_tax_invoice' };
+  if (!invoice) return { kind: 'waits' };
+  if (today > creditNoteLastDay(invoice.financialYear)) return { kind: 'held', hold: 'time_limit' };
+  if (invoice.creditedPaise + refundPaise > invoice.totalPaise) {
+    return { kind: 'held', hold: 'fully_credited' };
+  }
+  const after = taxSplit(invoice.creditedPaise + refundPaise, invoice.supplyType === 'intra');
+  return { kind: 'issued', split: minus(after, invoice.creditedParts) };
+}
+
+/**
+ * What crediting an invoice as issued in error credits: every part its credit notes haven't
+ * (public.platform_credit_tax_invoice_in_error). Correcting and reissuing one credits all its parts,
+ * as it may only be reissued while nothing is credited.
+ */
+export function remainingParts(invoice: CreditableInvoice): TaxSplit {
+  return minus(invoice.parts, invoice.creditedParts);
 }
 
 const reasonText = z
