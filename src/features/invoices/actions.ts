@@ -42,8 +42,9 @@ import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput 
  * Saving a restaurant's billing details (docs/DECISIONS.md SA-105), by its owner on the
  * Subscription page or by the team for it (money.record), and the invoice section of Platform
  * settings (SA-106, SA-108; settings.manage). The database checks the role again, applies the same
- * rules, refuses a closed account's details, and audits what changed. Refunds recorded by hand,
- * and invoices corrected and reissued or credited as issued in error (SA-110; money.record).
+ * rules, refuses the owner's save for a closed account (the team's goes on: money can still
+ * arrive, SA-94), and audits what changed. Refunds recorded by hand, and invoices corrected and
+ * reissued or credited as issued in error (SA-110; money.record).
  * Signed PDFs uploaded from the PC (SA-108; money.record). A document's email sent again (SA-109;
  * money.record). Each action that issues a document or queues an email starts the tax documents
  * job once it has answered, to draw and send what it can at once (SA-109).

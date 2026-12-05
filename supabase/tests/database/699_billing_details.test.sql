@@ -1,7 +1,8 @@
 -- Billing details for GST invoices (docs/DECISIONS.md SA-105): the GST state codes, the GSTIN
 -- check with its check character, the checks on every field, who saves and who reads a
--- restaurant's details, the audit rows, closed accounts, and that the details stay after a closed
--- account's personal data goes. Restaurants here are named sa699-*.
+-- restaurant's details, the audit rows, closed accounts (the owner's save refused, the team's
+-- allowed: money can still arrive), and that the details stay after a closed account's personal
+-- data goes. Restaurants here are named sa699-*.
 begin;
 select no_plan();
 
@@ -400,9 +401,21 @@ where id = :'other';
 select tests.authenticate_as(:'other_owner');
 select throws_ok(format('select public.admin_save_billing_details(%L)', :'details'),
   'P0001', 'RESTAURANT_CLOSED', 'a closed account''s owner cannot save');
+-- The team still can: money can arrive after closing, and its payment needs them (SA-94).
 select tests.authenticate_as_platform_admin(:'finance');
-select throws_ok(format('select public.platform_save_billing_details(%L, %L)', :'other', :'details'),
-  'P0001', 'RESTAURANT_CLOSED', 'nor the team');
+select is(
+  public.platform_save_billing_details(:'other',
+    :'details'::jsonb || '{"legal_name": "Other Foods LLP"}') ->> 'legal_name',
+  'Other Foods LLP', 'the team corrects a closed account''s details'
+);
+select is(
+  (select row(actor_type, actor_user_id, before, after)::text from public.audit_logs
+   where action = 'billing_details.updated' and restaurant_id = :'other'
+     and actor_user_id = :'finance'),
+  row('platform_admin', :'finance'::uuid, '{"legal_name": "Other Foods"}'::jsonb,
+    '{"legal_name": "Other Foods LLP"}'::jsonb)::text,
+  'audited as any other change'
+);
 select tests.clear_auth();
 update public.restaurants set status = 'active', suspended_reason = null where id = :'other';
 
@@ -429,6 +442,21 @@ select is(
    where action = 'billing_details.updated' and restaurant_id = :'cafe' and before is null),
   '27AAPFU0939F1ZV', 'and so does their first audit row''s GSTIN'
 );
+-- Once the personal data is gone, money can still come: the team still corrects them.
+select tests.authenticate_as_platform_admin(:'finance');
+select is(
+  public.platform_save_billing_details(:'cafe', :'details'::jsonb || '{"city": "Pune Camp"}')
+    ->> 'city',
+  'Pune Camp', 'the team corrects them after the removal too'
+);
+select is(
+  (select row(actor_user_id, before, after)::text from public.audit_logs
+   where action = 'billing_details.updated' and restaurant_id = :'cafe'
+     and after ->> 'city' = 'Pune Camp'),
+  row(:'finance'::uuid, '{"city": "Pune"}'::jsonb, '{"city": "Pune Camp"}'::jsonb)::text,
+  'audited, with what changed'
+);
+select tests.clear_auth();
 
 select * from finish();
 rollback;

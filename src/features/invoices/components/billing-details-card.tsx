@@ -53,7 +53,7 @@ type BillingDetailsCardProps = {
   details: BillingDetails | null;
   /** A first draft from the restaurant's profile, for a form with nothing saved yet. */
   prefill: BillingDetailsInput | null;
-  /** Why they can't be changed here (no permission, a closed account); null when they can. */
+  /** Why they can't be changed here (no permission to record money); null when they can. */
   locked?: string | null;
 };
 

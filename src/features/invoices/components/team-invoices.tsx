@@ -38,6 +38,10 @@ export function billingDetailsSummary(details: BillingDetails | null): string | 
   ].join(', ');
 }
 
+/** What a closed account's card says: the team still keeps them, for money that arrives. */
+export const CLOSED_BILLING_DETAILS =
+  'The account is closed. Its billing details can still be added or corrected, for a payment that arrives after closing or an invoice to correct.';
+
 export function TeamBillingDetails({
   restaurantId,
   details,
@@ -51,20 +55,16 @@ export function TeamBillingDetails({
   canRecord: boolean;
   closed: boolean;
 }) {
+  // A closed account still takes payments (SA-94), each of which needs them first (SA-105).
   return (
     <Section title="Billing details">
+      {closed && canRecord && <p className="text-sm text-ink">{CLOSED_BILLING_DETAILS}</p>}
       <BillingDetailsCard
         audience="team"
         restaurantId={restaurantId}
         details={details}
         prefill={prefill}
-        locked={
-          !canRecord
-            ? 'Changing them needs permission to record money.'
-            : closed
-              ? 'The account is closed: its billing details stay as they were when it closed.'
-              : null
-        }
+        locked={canRecord ? null : 'Changing them needs permission to record money.'}
       />
     </Section>
   );

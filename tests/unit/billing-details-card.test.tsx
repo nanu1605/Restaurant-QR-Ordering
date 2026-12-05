@@ -6,6 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { platformSaveBillingDetails, saveBillingDetails } from '@/features/invoices/actions';
 import type { BillingDetails, BillingDetailsInput } from '@/features/invoices/billing-details';
 import { BillingDetailsCard } from '@/features/invoices/components/billing-details-card';
+import {
+  CLOSED_BILLING_DETAILS,
+  TeamBillingDetails,
+} from '@/features/invoices/components/team-invoices';
 import { actionError, actionOk } from '@/lib/action-result';
 
 // The billing details card (docs/DECISIONS.md SA-105): what a restaurant's GST invoices are made
@@ -313,15 +317,52 @@ describe('the team’s billing details', () => {
 
   it('say why they can’t be changed, with nothing to press', () => {
     render(
-      <BillingDetailsCard
-        audience="team"
+      <TeamBillingDetails
         restaurantId={RESTAURANT}
         details={SAVED}
         prefill={null}
-        locked="The account is closed: its billing details stay as they were when it closed."
+        canRecord={false}
+        closed={false}
       />,
     );
-    expect(screen.getByText(/The account is closed/)).toBeInTheDocument();
+    expect(screen.getByText('Changing them needs permission to record money.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit billing details' })).toBeNull();
+  });
+
+  it('can still be added to a closed account, whose payments need them first', async () => {
+    const { unmount } = render(
+      <TeamBillingDetails
+        restaurantId={RESTAURANT}
+        details={null}
+        prefill={PREFILL}
+        canRecord
+        closed
+      />,
+    );
+    expect(screen.getByText(CLOSED_BILLING_DETAILS)).toBeInTheDocument();
+    expect(screen.getByText(/No billing details yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add billing details' }));
+    type('Legal name', 'Sample Kitchen Private Limited');
+    save();
+    await waitFor(() => expect(platformSaveBillingDetails).toHaveBeenCalledTimes(1));
+    expect(platformSaveBillingDetails).toHaveBeenCalledWith(
+      RESTAURANT,
+      expect.objectContaining({ legalName: 'Sample Kitchen Private Limited', city: 'Indore' }),
+    );
+    unmount();
+
+    // Without permission to record money, the closed note gives way to why nothing can be changed.
+    render(
+      <TeamBillingDetails
+        restaurantId={RESTAURANT}
+        details={null}
+        prefill={PREFILL}
+        canRecord={false}
+        closed
+      />,
+    );
+    expect(screen.queryByText(CLOSED_BILLING_DETAILS)).toBeNull();
+    expect(screen.getByText('Changing them needs permission to record money.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add billing details' })).toBeNull();
   });
 });

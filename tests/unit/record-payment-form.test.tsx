@@ -55,12 +55,12 @@ const LINK_DEFAULTS: LinkDefaults = {
   setupFeeDiscountPaise: 50000,
 };
 
-function actions(invoicing: PaymentInvoicing) {
+function actions(invoicing: PaymentInvoicing, status: 'active' | 'closed' = 'active') {
   return render(
     <RestaurantActions
       restaurantId={RESTAURANT}
       restaurantName="Sample Kitchen"
-      status="active"
+      status={status}
       subscription={{ status: 'trialing', planCode: 'growth' }}
       plans={[{ code: 'growth', name: 'Growth' }]}
       paymentStart="2026-12-20"
@@ -102,6 +102,22 @@ describe('Record payment', () => {
       `/super/restaurants/${RESTAURANT}/billing#section-billing-details`,
     );
     expect(within(dialog).queryByLabelText('Amount received, with GST (₹)')).toBeNull();
+  });
+
+  it('keeps that way open for a closed account, whose billing details the team can still add', async () => {
+    vi.setSystemTime(new Date('2026-12-20T06:00:00Z'));
+    actions({ billingDetails: false, taxInvoicesFrom: FIRST_DAY }, 'closed');
+    fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+    // Money can still arrive (SA-94): only what money needs is left.
+    expect(await screen.findByRole('menuitem', { name: 'Record payment' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Send payment link' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Record payment' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record payment' });
+    expect(dialog).toHaveTextContent(BILLING_DETAILS_FIRST.team);
+    expect(within(dialog).getByRole('link', { name: 'Add billing details' })).toHaveAttribute(
+      'href',
+      `/super/restaurants/${RESTAURANT}/billing#section-billing-details`,
+    );
   });
 
   it('takes the day received, today unless changed, and sends it with one request id', async () => {
