@@ -54,30 +54,33 @@ Principles:
 
 Grouped sidebar (fixed from `lg`, the existing sheet below that). Top bar: search (Ctrl+K), date range on analytics pages, alerts bell, theme, account menu.
 
-| Group       | Page                          | Route                                                      | Stop |
-| ----------- | ----------------------------- | ---------------------------------------------------------- | ---- |
-|             | Home                          | `/super`                                                   | 12e  |
-| Money       | Payments                      | `/super/money/payments`                                    | 12c  |
-|             | Dues                          | `/super/money/dues`                                        | 12c  |
-|             | Subscriptions (existing list) | `/super/money/subscriptions` (from `/super/subscriptions`) | 12c  |
-|             | Revenue                       | `/super/money/revenue`                                     | 13f  |
-| Restaurants | Restaurants                   | `/super/restaurants`                                       | 12d  |
-|             | Support inbox                 | `/super/support`                                           | 13b  |
-|             | Standees                      | `/super/standees`                                          | 14c  |
-| Growth      | Leads                         | `/super/leads`                                             | 13d  |
-|             | Funnel                        | `/super/funnel`                                            | 13d  |
-| Insights    | Usage                         | `/super/usage`                                             | 13e  |
-| Finance     | Invoices and GST              | `/super/finance`                                           | 14a  |
-|             | Reconciliation                | `/super/finance/reconciliation`                            | 14a  |
-|             | Costs                         | `/super/finance/costs`                                     | 14a  |
-| System      | Health                        | `/super/system`                                            | 14d  |
-|             | Webhooks (existing)           | `/super/webhooks`                                          | —    |
-| Settings    | Platform settings             | `/super/settings`                                          | 12a  |
-|             | Team                          | `/super/settings/team`                                     | 13g  |
-|             | Plans (existing)              | `/super/plans`                                             | —    |
-|             | Offers                        | `/super/settings/offers`                                   | 14b  |
-|             | Announcements                 | `/super/settings/announcements`                            | 14c  |
-|             | Audit log (existing)          | `/super/audit`                                             | —    |
+| Group       | Page                          | Route                                                      | Stop  |
+| ----------- | ----------------------------- | ---------------------------------------------------------- | ----- |
+|             | Home                          | `/super`                                                   | 12e   |
+| Money       | Payments                      | `/super/money/payments`                                    | 12c   |
+|             | Dues                          | `/super/money/dues`                                        | 12c   |
+|             | Subscriptions (existing list) | `/super/money/subscriptions` (from `/super/subscriptions`) | 12c   |
+|             | Revenue                       | `/super/money/revenue`                                     | 13f   |
+|             | GST register                  | `/super/money/register`                                    | 14a   |
+|             | To sign                       | `/super/money/signing`                                     | 14a   |
+|             | Pending and held              | `/super/money/pending`                                     | 14a   |
+|             | Razorpay check                | `/super/money/razorpay`                                    | 14a   |
+| Restaurants | Restaurants                   | `/super/restaurants`                                       | 12d   |
+|             | Support inbox                 | `/super/support`                                           | 13b   |
+|             | Standees                      | `/super/standees`                                          | 14c   |
+| Growth      | Leads                         | `/super/leads`                                             | 13d   |
+|             | Funnel                        | `/super/funnel`                                            | 13d   |
+| Insights    | Usage                         | `/super/usage`                                             | 13e   |
+| Finance     | Reconciliation                | `/super/finance/reconciliation`                            | 14a-2 |
+|             | Costs                         | `/super/finance/costs`                                     | 14a-2 |
+| System      | Health                        | `/super/system`                                            | 14d   |
+|             | Webhooks (existing)           | `/super/webhooks`                                          | —     |
+| Settings    | Platform settings             | `/super/settings`                                          | 12a   |
+|             | Team                          | `/super/settings/team`                                     | 13g   |
+|             | Plans (existing)              | `/super/plans`                                             | —     |
+|             | Offers                        | `/super/settings/offers`                                   | 14b   |
+|             | Announcements                 | `/super/settings/announcements`                            | 14c   |
+|             | Audit log (existing)          | `/super/audit`                                             | —     |
 
 A group appears in the sidebar once its first page exists. From 13g, pages a team member's role cannot open are hidden.
 
@@ -229,7 +232,7 @@ Net new MRR = new + reactivation + expansion − contraction − churn, which mu
 
 ### 5.4 Cash collected
 
-Payments by IST date: base, GST and total, split by purpose (subscription, setup fee) and by method (autopay, payment link, bank transfer, cash, UPI, cheque). Cash differs from MRR because yearly plans pay twelve months at once. From 14a, refunds are subtracted and shown separately.
+Payments by IST date: base, GST and total, split by purpose (subscription, setup fee) and by method (autopay, payment link, bank transfer, cash, UPI, cheque). Cash differs from MRR because yearly plans pay twelve months at once. From 14a-2, refunds are subtracted and shown separately.
 
 ### 5.5 Paid till and lifetime paid
 
@@ -311,27 +314,28 @@ Attribution by `acquisition_channel`, and for website arrivals by `utm_source` a
 
 ## 6. Phases at a glance
 
-| Phase                      | Stop | Ships                                                                                             |
-| -------------------------- | ---- | ------------------------------------------------------------------------------------------------- |
-| 12. Launch essentials      | 12a  | New shell and navigation, shared components, permission layer, Platform settings screen           |
-|                            | 12b  | Daily snapshots, payment GST split and purpose, new tracking, cron log, backfill, local load data |
-|                            | 12c  | Money: Payments ledger, Dues, Subscriptions moved                                                 |
-|                            | 12d  | Restaurants list rebuilt (paid till, health, last active, GMV, saved views), global search        |
-|                            | 12e  | Home: key numbers, Needs attention, charts, activity feed, live alerts, daily digest email        |
-| 13. Growth and success     | 13a  | Restaurant page with tabs, activity timeline, notes, tags, account manager                        |
-|                            | 13b  | Onboarding checklist, Support inbox, Get help in the admin panel                                  |
-|                            | 13c  | Assisted setup: support sessions with the restaurant owner's consent                              |
-|                            | 13d  | Leads pipeline, Funnel, attribution, abandoned signups, upgrade opportunities                     |
-|                            | 13e  | Usage analytics                                                                                   |
-|                            | 13f  | Revenue analytics                                                                                 |
-|                            | 13g  | Team and roles                                                                                    |
-| 14. Finance and operations | 14a  | Invoices and GST, refunds and credits, Razorpay reconciliation, costs                             |
-|                            | 14b  | Offers, custom prices, per-restaurant overrides, beta flags                                       |
-|                            | 14c  | Announcements, standee tracker                                                                    |
-|                            | 14d  | System health                                                                                     |
-|                            | 14e  | Close account: data export and deletion                                                           |
+| Phase                      | Stop  | Ships                                                                                             |
+| -------------------------- | ----- | ------------------------------------------------------------------------------------------------- |
+| 12. Launch essentials      | 12a   | New shell and navigation, shared components, permission layer, Platform settings screen           |
+|                            | 12b   | Daily snapshots, payment GST split and purpose, new tracking, cron log, backfill, local load data |
+|                            | 12c   | Money: Payments ledger, Dues, Subscriptions moved                                                 |
+|                            | 12d   | Restaurants list rebuilt (paid till, health, last active, GMV, saved views), global search        |
+|                            | 12e   | Home: key numbers, Needs attention, charts, activity feed, live alerts, daily digest email        |
+| 13. Growth and success     | 13a   | Restaurant page with tabs, activity timeline, notes, tags, account manager                        |
+|                            | 13b   | Onboarding checklist, Support inbox, Get help in the admin panel                                  |
+|                            | 13c   | Assisted setup: support sessions with the restaurant owner's consent                              |
+|                            | 13d   | Leads pipeline, Funnel, attribution, abandoned signups, upgrade opportunities                     |
+|                            | 13e   | Usage analytics                                                                                   |
+|                            | 13f   | Revenue analytics                                                                                 |
+|                            | 13g   | Team and roles                                                                                    |
+| 14. Finance and operations | 14a   | GST invoices and credit notes, refunds recorded, the Razorpay check, files for the CA             |
+|                            | 14a-2 | Refunds through Razorpay's API, settlement reconciliation, costs, free days                       |
+|                            | 14b   | Offers, custom prices, per-restaurant overrides, beta flags                                       |
+|                            | 14c   | Announcements, standee tracker                                                                    |
+|                            | 14d   | System health                                                                                     |
+|                            | 14e   | Close account: data export and deletion                                                           |
 
-Phase 12 is what the team needs at launch. Phase 13 matters as restaurants grow; move 13g earlier if team members join before then. Phase 14a needs the CA's answers first.
+Phase 12 is what the team needs at launch. Phase 13 matters as restaurants grow; move 13g earlier if team members join before then. 14a was built on the owner's decisions while the CA's answers are still open (§14a); 14a-2 follows it.
 
 ---
 
@@ -603,20 +607,48 @@ Acceptance:
 
 ### 14a. Finance and GST
 
-Prerequisite (human): the CA's answers on GST registration and MenuMesh's GSTIN, whether MenuMesh issues its own tax invoices and their numbering, the SAC code, place of supply, how to treat restaurants without a GSTIN, and how long records must be kept. Do not start until these are recorded in DECISIONS.
+Built 2026-12-05 on `feat/gst-invoices` (docs/DECISIONS.md SA-101 to SA-112, VPS-164). The prerequisite is answered by the owner's decisions of 2026-12-04, which the CA is asked to confirm (below): MenuMesh issues its own GST tax invoice for every payment (W-21.7); its GSTIN, CIN and registered office are on the legal pages and in Platform settings; SAC 998313 for subscriptions and the setup fee; the `MM` and `CN` series per financial year, and `MMH` for invoices made by hand before the release; no IRN (turnover under ₹5 crore); the place of supply is the state of the restaurant's GSTIN, else of its billing address; restaurants without a GSTIN are invoiced as unregistered (B2C); billing details are required before any payment; prices are whole rupees before GST plus 18%; documents are kept at least 8 years after their financial year, or after the account closes if later; signed in daily batches on the owner's PC with the director's USB-token DSC; payments open on Thu 17 Dec 2026 or later. The pages sit in the Money group under `/super/money`, not a Finance group (SA-112).
 
-Ships:
+Ships (14a, this PR):
 
-- **Invoices** for every payment: a series per financial year (for example `MM/2026-27/00001`); supplier details (MenuMesh legal name, address, GSTIN, from settings); recipient (restaurant legal name, address, state, GSTIN when present); place of supply; SAC; base; CGST and SGST for the same state, or IGST for another state; total; amount in words. Print and PDF view, emailed to the restaurant owner and downloadable from their Subscription page. Earlier payments get invoices only if the CA says so.
-- **Credit notes** for refunds.
-- **GST summary** by month: invoices to restaurants with a GSTIN (listing the GSTIN), totals by state for the rest, tax totals. CSV export in the columns the CA asks for.
-- **Refunds and credits**: record a refund (Razorpay refund API for autopay and payment-link payments, manual otherwise) as a negative entry with a credit note. "Give free days" to a Paid restaurant: extends its period, reason required, audited, MRR unchanged.
-- **Razorpay reconciliation**: a daily fetch of settlements and payment fees from the Razorpay API. Shows captured against settled, fees and net, and flags anything unmatched.
-- **Costs**: menu-import AI cost (already tracked), Razorpay fees, and monthly costs entered by hand (category, month, amount). Shows gross margin by month and cost per Paid restaurant.
+- **Tax invoices** for every payment (autopay charges, payment links, payments recorded by hand, and payments recorded from Razorpay): Rule 46's particulars on a one-page PDF with the signature box; issued as the payment is recorded, tried again by the tax documents job when issuing fails; never for money from before GST invoices began, which is marked invoiced by hand. Earlier payments get invoices only if the CA says so.
+- **Billing details** for each restaurant, from the owner's Subscription page or the restaurant's Billing tab, required before Subscribe, a payment link or a payment by hand.
+- **Credit notes** for refunds: Razorpay's `refund.processed`, or a refund recorded by hand for a payment recorded by hand; Correct and reissue, and Credit in error; none issued automatically after 30 November following the invoice's financial year.
+- **Signing**: To sign's daily batch, signed on the PC and uploaded, with the upload's checks; overdue after 2 days.
+- **Email**: each document emailed with its signed PDF once signed, retried, with Send again.
+- **The Razorpay check**: the nightly look for payments and refunds no webhook reported, Home's charge-count check, Record from Razorpay, Record by ID and Dismiss.
+- **GST register** and **Files for the CA**: the month's export of CSVs for GSTR-1 (the invoice register, Table 12's HSN/SAC summary in B2B and B2C, Table 7's B2C by state, Table 9B's credit notes and Table 13's documents issued) and the financial year's archive with every PDF.
+- **Pending and held**, the Platform settings **Invoices** section, and GST items on Home, System health and the digest.
+- **The Live webhook**: registered with `refund.processed` and `refund.failed` too, after the release, in the order the RUNBOOK's Razorpay live switch gives.
+
+Later (14a-2):
+
+- **Refunds started from `/super`** through Razorpay's refund API, for autopay and payment-link payments (today they are made in the Razorpay Dashboard and recorded by their webhook).
+- **Settlement reconciliation**: a daily fetch of settlements and payment fees from the Razorpay API, captured against settled, fees and net, flagging anything unmatched.
+- **Costs**: menu-import AI cost (already tracked), Razorpay fees, and monthly costs entered by hand (category, month, amount); gross margin by month and cost per Paid restaurant.
+- **"Give free days"** to a Paid restaurant: extends its period, reason required, audited, MRR unchanged.
+- **Revenue net of refunds** (Payments and Revenue), and **payment voids**.
+- **A remote signing vendor**, built into the framework that waits for it, if the owner chooses one.
+- **Checking the signature itself**: the uploaded signature's CMS data and the certificate, beyond the shape the upload checks today.
+
+Open questions for the CA (asked 2026-12-05, with a sample invoice, credit note and emails to approve before the first live invoice):
+
+1. Is signing in a daily batch, up to 2 days after the payment, fine under section 31(5) and Rule 47? Does Rule 46's proviso for electronic invoices (Notification 74/2018-Central Tax) let emailed invoices go out unsigned, so that the daily signing could stop, and would it cover credit notes too?
+2. A failed autopay paid later is invoiced when the money arrives, not on the due date: right for a continuous supply under section 31(5)(a)?
+3. An amount typed by hand that isn't a whole number of rupees can split into CGST and SGST a paisa apart: acceptable, or equal halves with a round-off line?
+4. The setup fee covers onboarding and printed QR codes: is SAC 998313 right for it?
+5. A restaurant that gave a wrong GSTIN: a credit note and a new invoice, or an amendment in GSTR-1 Table 9A? And for an invoice of an earlier financial year, or one already partly refunded?
+6. No credit notes issued automatically after 30 November following the invoice's financial year: right? And refunds to registered restaurants under section 34(2)'s proviso in force from 1 October 2025, where the restaurant reverses its input tax credit first?
+7. The layout: "ORIGINAL FOR RECIPIENT" and the Companies Act line; whether to keep accepting the old state codes 25 and 28 in GSTINs; and for an SEZ unit or developer, IGST with rule 46's endorsement on the invoice, and anything on its credit notes.
+8. The monthly export's columns for GSTR-1, Table 12's B2B and B2C split, and Table 13 with the MM, CN and MMH series.
+9. Razorpay also emails its own receipt for each autopay charge, and the invoice says that receipt isn't a tax invoice: acceptable?
+10. A bank transfer net of TDS: invoice the gross amount and note the TDS?
+11. Rules 46, 47, 53, 56 and 57 were read from secondary sources: has anything changed?
+12. Is the stored "ORIGINAL FOR RECIPIENT" copy enough for Rule 48(2)'s duplicate for the supplier? And should the Terms' 15 days to dispute an invoice run from its delivery, since signing in batches can deliver it a day or two after its date?
 
 Acceptance:
 
-- Invoice maths tests (same state, other state, rounding). CSV equals the screen. A reconciliation fixture with an unmatched payment.
+- Invoice maths tests (same state, other state, rounding, credit notes adding up to the invoice). CSV equals the screen. A Razorpay check fixture with a payment and a refund no webhook reported.
 
 ### 14b. Offers, custom prices, overrides
 
@@ -718,7 +750,7 @@ Subscriptions ₹57,750.00     Setup fees ₹3,490.00
 - Decide who joins the team and their roles (13g). Move 13g earlier if needed.
 - Privacy policy and terms: cover the MenuMesh team viewing restaurants' usage and sales data, support sessions with consent, following up on unfinished signups (if wanted), and what happens to data after an account closes.
 - ~~Approve the support-session consent wording (13c).~~ Approved 2026-10-15 (SA-52).
-- The CA's answers before 14a.
+- The CA's answers to 14a's open questions, and the CA's approval of the sample invoice, credit note and emails before payments open.
 - Razorpay: confirm whether offers on subscriptions are available on the account (14b).
 - Choose the digest time and recipients (default below).
 
