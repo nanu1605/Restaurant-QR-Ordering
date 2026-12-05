@@ -425,6 +425,8 @@ test('an owner adds billing details before setting up autopay', async ({ page })
       manual_mode: 'upi',
       amount_paise: 106082,
       paid_at: new Date().toISOString(),
+      // The column's default reads a private function only the database's own functions may call.
+      gst_bps: 1800,
     })
     .throwOnError();
   await page.reload();

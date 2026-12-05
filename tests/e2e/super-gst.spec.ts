@@ -48,6 +48,8 @@ async function paidByHand(restaurantId: string, amountPaise = 106082) {
       manual_mode: 'upi',
       amount_paise: amountPaise,
       paid_at: new Date().toISOString(),
+      // The column's default reads a private function only the database's own functions may call.
+      gst_bps: 1800,
     })
     .select('id')
     .single()
