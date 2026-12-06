@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  agreedPriceError,
   dealPayload,
   dealSchema,
   discountLabel,
@@ -124,6 +125,15 @@ describe('a restaurant’s price', () => {
       reason: 'Chain',
     });
     expect(dealSchema.safeParse({ ...base, mode: 'custom', price: '699' }).success).toBe(false);
+  });
+
+  it('agreed is below the list price, as the database takes it', () => {
+    expect(agreedPriceError('898', 89900)).toBeNull();
+    expect(agreedPriceError('899', 89900)).toBe('Enter less than the list price, ₹899.');
+    expect(agreedPriceError('₹1,200', 89900)).toBe('Enter less than the list price, ₹899.');
+    expect(agreedPriceError('9000', 899000)).toBe('Enter less than the list price, ₹8,990.');
+    // Not a price at all: the form's own check says so.
+    expect(agreedPriceError('abc', 89900)).toBeNull();
   });
 
   it('shows on the owner’s cards: the team’s first, then a code’s', () => {

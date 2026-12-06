@@ -32,6 +32,8 @@ import { FEATURE_KEYS, FEATURE_LABELS } from '@/features/plans/plan-features';
 
 import { endDeal, removeOverride, setDeal, setOverride } from '../offer-actions';
 import {
+  AGREED_PRICE_REFUSED,
+  agreedPriceError,
   dealSchema,
   OVERRIDE_KIND_LABELS,
   OVERRIDE_KINDS,
@@ -196,8 +198,18 @@ function DealForm({
   const list = plan ? (cycle === 'yearly' ? plan.yearlyPaise : plan.monthlyPaise) : null;
 
   const onSubmit = handleSubmit(async (values) => {
+    const tooHigh =
+      values.mode === 'custom' && list !== null ? agreedPriceError(values.price, list) : null;
+    if (tooHigh) {
+      setError('price', { message: tooHigh });
+      return;
+    }
     const result = await setDeal(restaurantId, values);
     if (!result.ok) {
+      if (result.code === 'INVALID_INPUT' && result.detail === 'price_paise') {
+        setError('price', { message: AGREED_PRICE_REFUSED });
+        return;
+      }
       for (const [field, message] of Object.entries(result.fieldErrors ?? {})) {
         setError(field as keyof DealInput, { message });
       }

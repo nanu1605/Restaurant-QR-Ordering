@@ -202,6 +202,20 @@ export const dealSchema = z
   });
 export type DealInput = z.input<typeof dealSchema>;
 
+/** The database's words when it refuses an agreed price; the list price can change meanwhile. */
+export const AGREED_PRICE_REFUSED = 'Enter less than the list price. Reload to see it now.';
+
+/**
+ * A price we agreed is a discount: platform_set_deal takes it only below the
+ * plan's list price for that billing. The words for one at or above it, or null.
+ */
+export function agreedPriceError(price: string, listPaise: number): string | null {
+  const paise = parsePriceInput(price);
+  return paise !== null && paise >= listPaise
+    ? `Enter less than the list price, ${formatINR(listPaise, { fraction: 'auto' })}.`
+    : null;
+}
+
 /** The form as platform_set_deal takes it. */
 export function dealPayload(value: z.output<typeof dealSchema>) {
   return {
