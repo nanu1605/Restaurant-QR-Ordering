@@ -11,7 +11,12 @@ import { drainSignal, isDraining } from '@/lib/shutdown';
  * run of a kind at a time, and a budget for how long a run keeps starting work.
  */
 
-export const JOB_KINDS = ['data_exports', 'hindi_names', 'announcement_emails'] as const;
+export const JOB_KINDS = [
+  'data_exports',
+  'hindi_names',
+  'announcement_emails',
+  'tax_documents',
+] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 /** What public.jobs_waiting() returns: which kinds have work waiting. */
@@ -19,6 +24,7 @@ export const jobsWaitingSchema = z.object({
   data_exports: z.boolean(),
   hindi_names: z.boolean(),
   announcement_emails: z.boolean(),
+  tax_documents: z.boolean(),
 });
 
 /**

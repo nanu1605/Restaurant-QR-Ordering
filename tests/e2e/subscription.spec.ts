@@ -139,6 +139,22 @@ test('an owner sets up autopay, and webhooks move the subscription through its s
   await expect(payments.getByRole('row')).toHaveCount(2); // header + one payment
   await expect(payments).toContainText('Online (Razorpay)');
   await expect(payments).toContainText('₹899.00');
+  // Its GST tax invoice was issued with it (SA-101), in the second column; the copy the
+  // restaurant receives waits for the signing batch, so there is nothing to download yet, here or
+  // at its address.
+  const invoiceCell = payments.getByRole('row').nth(1).getByRole('cell').nth(1);
+  await expect(invoiceCell).toContainText(/MM\/\d{4}-\d{2}\/\d{5}/);
+  await expect(invoiceCell).toContainText('Being signed');
+  await expect(invoiceCell.getByRole('link')).toHaveCount(0);
+  const { data: issued } = await adminClient()
+    .from('tax_invoices')
+    .select('id')
+    .eq('restaurant_id', restaurant.restaurantId)
+    .single()
+    .throwOnError();
+  expect((await page.request.get(`/admin/subscription/documents/${issued!.id}`)).status()).toBe(
+    404,
+  );
 
   // The renewal fails: full access during grace, with a warning.
   await sendWebhook(
@@ -325,6 +341,116 @@ test('autopay set up during a trial can be cancelled straight away', async ({ pa
   expect(why).toEqual({ cancel_reason: 'other', cancel_reason_detail: 'Trying it first' });
 });
 
+// Billing details before checkout (docs/DECISIONS.md SA-105): the owner's own form on the
+// Subscription page, a GSTIN checked in words and the state taken from it, on a phone too.
+test('an owner adds billing details before setting up autopay', async ({ page }) => {
+  const restaurant = await createTestRestaurant({ prefix: 'e2e-bill', billingDetails: false });
+  await stubCheckout(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await logInAsOwner(page, restaurant);
+  await page.goto('/admin/subscription');
+  const sideways = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+
+  const growth = page
+    .getByRole('list', { name: 'Plans' })
+    .getByRole('listitem', { name: 'Growth' });
+  const subscribe = growth.getByRole('button', { name: 'Subscribe to Growth' });
+  await expect(subscribe).toBeDisabled();
+  await page.getByRole('link', { name: 'Add billing details first' }).click();
+  const billing = page.getByRole('form', { name: 'Billing details' });
+  await expect(billing).toBeInViewport();
+  expect(await sideways()).toBe(0);
+  await billing.getByLabel('Legal name').fill('Sample Kitchen Private Limited');
+  await billing.getByLabel('Address line 1').fill('12 MG Road');
+  await billing.getByLabel('City').fill('Mumbai');
+  await billing.getByLabel('PIN code').fill('400001');
+  // A GSTIN whose last character is wrong is refused, in words.
+  const gstin = billing.getByLabel('GSTIN (optional)');
+  await gstin.fill('27aapfu0939f1zw');
+  await gstin.blur();
+  await expect(
+    billing.getByText('The last character doesn’t match. Check the GSTIN.'),
+  ).toBeVisible();
+  // A valid one sets the state, and the state can't be chosen apart from it.
+  await gstin.fill('27aapfu0939f1zv');
+  await expect(gstin).toHaveValue('27AAPFU0939F1ZV');
+  const state = billing.getByLabel('State', { exact: true });
+  await expect(state).toHaveValue('27');
+  await expect(state).toBeDisabled();
+  await billing.getByRole('button', { name: 'Save billing details' }).click();
+  await expect(page.getByText('Billing details saved', { exact: true })).toBeVisible();
+  const details = page.getByRole('region', { name: 'Billing details' });
+  await expect(details).toContainText('27AAPFU0939F1ZV');
+  await expect(details).toContainText('Maharashtra (27)');
+  await expect(subscribe).toBeEnabled();
+  expect(await sideways()).toBe(0);
+  // The Save button went with the form: the focus stays in the card.
+  const edit = details.getByRole('button', { name: 'Edit billing details' });
+  await expect(edit).toBeFocused();
+
+  // An edit can be left unsaved; the form takes the focus as it opens, and gives it back.
+  await edit.click();
+  await expect(billing.getByLabel('Legal name')).toBeFocused();
+  await billing.getByLabel('Legal name').fill('Another Name');
+  await billing.getByRole('button', { name: 'Cancel' }).click();
+  await expect(details).toContainText('Sample Kitchen Private Limited');
+  await expect(edit).toBeFocused();
+
+  const { data } = await adminClient()
+    .from('restaurant_billing_details')
+    .select('legal_name, gstin, state_code, city, pincode')
+    .eq('restaurant_id', restaurant.restaurantId)
+    .single()
+    .throwOnError();
+  expect(data).toEqual({
+    legal_name: 'Sample Kitchen Private Limited',
+    gstin: '27AAPFU0939F1ZV',
+    state_code: '27',
+    city: 'Mumbai',
+    pincode: '400001',
+  });
+
+  await subscribe.click();
+  await expect(page.getByText('Autopay is set up', { exact: true })).toBeVisible();
+
+  // Money received by hand: its tax invoice, still being signed, is the table's second column, so
+  // on a phone it is in view without scrolling the table sideways. Numbers are never asserted.
+  await adminClient()
+    .from('subscription_payments')
+    .insert({
+      restaurant_id: restaurant.restaurantId,
+      source: 'manual',
+      manual_mode: 'upi',
+      amount_paise: 106082,
+      paid_at: new Date().toISOString(),
+      // The column's default reads a private function only the database's own functions may call.
+      gst_bps: 1800,
+    })
+    .throwOnError();
+  await page.reload();
+  const payments = page.getByRole('table', { name: 'Payments' });
+  await expect(payments.getByRole('columnheader')).toHaveText([
+    'Paid on',
+    'Invoice',
+    'Amount',
+    'Method',
+    'Covers',
+  ]);
+  const invoice = payments
+    .getByRole('row')
+    .filter({ hasText: /MM\/\d{4}-\d{2}\/\d{5}/ })
+    .getByRole('cell')
+    .nth(1);
+  await expect(invoice).toContainText('Being signed');
+  await page.getByRole('region', { name: 'Payments table' }).scrollIntoViewIfNeeded();
+  await expect(invoice.getByText(/^MM\/\d{4}-\d{2}\/\d{5}$/)).toBeInViewport();
+  await expect(page.getByText(/marked Being signed is signed by MenuMesh/)).toBeVisible();
+  expect(await sideways()).toBe(0);
+});
+
 test('a visitor signs up from the pricing page and sets up autopay for the plan they chose', async ({
   page,
   request,
@@ -405,6 +531,22 @@ test('a visitor signs up from the pricing page and sets up autopay for the plan 
     .getByRole('listitem', { name: 'Growth' });
   await expect(growth.getByText('Your choice')).toBeVisible();
   await expect(page.getByTestId('subscription-status')).toHaveText('Free trial');
+  // Checkout needs billing details first (SA-105): their form comes first, drafted from the
+  // signup (the city; not the name, whose é an invoice can't print).
+  await expect(growth.getByRole('button', { name: 'Subscribe to Growth' })).toBeDisabled();
+  await page.getByRole('link', { name: 'Add billing details first' }).click();
+  const billing = page.getByRole('form', { name: 'Billing details' });
+  await expect(billing.getByLabel('City')).toHaveValue('Pune');
+  await expect(billing.getByLabel('Trade name (optional)')).toHaveValue('');
+  await billing.getByLabel('Legal name').fill(`Signup Cafe ${unique} LLP`);
+  await billing.getByLabel('Address line 1').fill('7 FC Road');
+  await billing.getByLabel('State', { exact: true }).selectOption({ label: 'Maharashtra (27)' });
+  await billing.getByLabel('PIN code').fill('411004');
+  await billing.getByRole('button', { name: 'Save billing details' }).click();
+  await expect(page.getByText('Billing details saved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Billing details' })).toContainText(
+    'Maharashtra (27)',
+  );
   await growth.getByRole('button', { name: 'Subscribe to Growth' }).click();
   await expect(page.getByText('Autopay is set up', { exact: true })).toBeVisible();
 

@@ -18,6 +18,34 @@ insert into public.subscription_payments (
   restaurant_id, source, manual_mode, amount_paise, razorpay_payment_id, period_start,
   period_end, created_at
 ) values (:'rest', 'manual', 'upi', 105082, 'pay_SA640search', now(), now() + interval '30 days', now());
+insert into public.restaurant_billing_details (restaurant_id, legal_name, address_line1, city, state_code, pincode)
+values (:'rest', 'Sa640 Foods', '1 Mall Road', 'Indore', '23', '452001');
+-- The payment's tax invoice was issued as it was recorded; a row as if one were waiting too.
+insert into public.tax_document_pending (kind, restaurant_id, payment_id, error)
+select 'invoice', :'rest', p.id, 'Sa640 waiting' from public.subscription_payments p
+where p.restaurant_id = :'rest';
+-- A refund of it, with its credit note.
+insert into public.subscription_refunds (source, payment_id, amount_paise, refunded_at, manual_mode,
+  reason, client_request_id)
+select 'manual', p.id, 100, now(), 'upi', 'Sa640 refund', gen_random_uuid()
+from public.subscription_payments p where p.restaurant_id = :'rest';
+-- A Razorpay payment the daily check found and nobody has recorded.
+insert into public.razorpay_unrecorded_payments (razorpay_payment_id, restaurant_id, kind,
+  razorpay_payment_link_id, amount_paise)
+values ('pay_SA640flag', :'rest', 'payment_link', 'plink_SA640flag', 105082);
+-- A refund of one of its payments the daily check found and nobody has recorded, and a refund
+-- matching no payment that the team dismissed.
+insert into public.razorpay_unrecorded_refunds (razorpay_refund_id, razorpay_payment_id,
+  restaurant_id, amount_paise)
+values ('rfnd_SA640flag', 'pay_SA640flag', :'rest', 1000);
+insert into public.razorpay_dismissals (kind, razorpay_id, reason, dismissed_by)
+values ('unmatched_refund', 'rfnd_SA640stray', 'Sa640 dismissed', gen_random_uuid());
+-- The invoice's PDF as drawn, and an email waiting for it.
+select id as invoice640 from public.tax_invoices where restaurant_id = :'rest' \gset
+insert into public.tax_document_files (invoice_id, variant, bytes)
+values (:'invoice640', 'unsigned', convert_to('%PDF-1.7 Sa640', 'UTF8'));
+insert into public.tax_document_emails (restaurant_id, invoice_id, next_attempt_at)
+values (:'rest', :'invoice640', now());
 insert into public.site_leads (name, restaurant_name, city, phone, channel, stage)
 values ('Sa640 lead', 'Sa640 Cafe', 'Indore', '9640640640', 'phone', 'new');
 insert into public.metrics_platform_daily (day, signups_started) values ('2001-01-01', 1)
@@ -101,6 +129,40 @@ insert into sa640_calls values
 grant select on sa640_calls to authenticated;
 
 select ok((select count(*) from sa640_calls) >= 60, 'the matrix covers every checked function');
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name in ('platform_tax_documents_to_sign', 'platform_tax_document_signing',
+     'store_signed_tax_document')),
+  array['platform_tax_document_signing: money.record', 'platform_tax_documents_to_sign: money.view',
+    'store_signed_tax_document: money.record'],
+  'it has the signing functions: listing what waits with money.view, an upload with money.record'
+);
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name = 'platform_send_tax_document_again'),
+  array['platform_send_tax_document_again: money.record'],
+  'and sending an invoice''s or credit note''s email again, with money.record'
+);
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name in ('platform_tax_register', 'platform_tax_document_pdfs')),
+  array['platform_tax_document_pdfs: money.view', 'platform_tax_register: money.view'],
+  'and the register of tax invoices and credit notes, and their PDFs, with money.view'
+);
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name in ('platform_list_tax_documents', 'platform_list_pending_tax_documents',
+     'platform_list_razorpay_findings')),
+  array['platform_list_pending_tax_documents: money.view',
+    'platform_list_razorpay_findings: money.view', 'platform_list_tax_documents: money.view'],
+  'and the GST register, Pending and held, and Razorpay check pages, with money.view'
+);
+select is(
+  (select array_agg(name || ': ' || permission order by name) from sa640_calls
+   where name = 'platform_tax_document_health'),
+  array['platform_tax_document_health: money.view'],
+  'and System health''s counts of GST invoice work, with money.view'
+);
 
 -- Who should be refused what, worked out before acting as each role.
 create temp table sa640_matrix on commit drop as
@@ -147,11 +209,28 @@ select is(
     jsonb_array_length(public.platform_search('pay_SA640search') -> 'payments'),
     jsonb_array_length(public.platform_search('Sa640 lead') -> 'leads'),
     (select count(*)::int from public.subscription_payments where restaurant_id = :'rest'),
-    (select count(*)::int from public.site_leads where name = 'Sa640 lead')
+    (select count(*)::int from public.site_leads where name = 'Sa640 lead'),
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
+    (select count(*)::int from public.gst_states),
+    (select count(*)::int from public.tax_document_emails where restaurant_id = :'rest'),
+    (public.tax_document_pdf(null, :'invoice640') is not null)::int
   ],
-  array[0, 1, 0, 1],
-  'Sales finds and reads leads, never payments'
+  array[0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 39, 0, 0],
+  'Sales finds and reads leads and the GST states, never payments, billing details, tax invoices, '
+    || 'refunds, credit notes, unrecorded Razorpay payments and refunds, dismissals, invoice emails '
+    || 'or PDFs'
 );
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'nor the tax invoice counters');
+select throws_ok('select count(*) from public.tax_document_files', '42501', null,
+  'nor the PDF files');
 select is(public.platform_home() -> 'mrr_paise', 'null'::jsonb, 'Sales sees no MRR on Home');
 select is(
   (select count(*)::int from public.metrics_platform_daily where day = '2001-01-01'), 1,
@@ -172,22 +251,97 @@ select is(
     jsonb_array_length(public.platform_search('pay_SA640search') -> 'payments'),
     jsonb_array_length(public.platform_search('Sa640 lead') -> 'leads'),
     (select count(*)::int from public.subscription_payments where restaurant_id = :'rest'),
-    (select count(*)::int from public.site_leads where name = 'Sa640 lead')
+    (select count(*)::int from public.site_leads where name = 'Sa640 lead'),
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
+    (select count(*)::int from public.gst_states),
+    (select count(*)::int from public.tax_document_emails where restaurant_id = :'rest'),
+    (public.tax_document_pdf(null, :'invoice640') is not null)::int
   ],
-  array[1, 0, 1, 0],
-  'Finance finds and reads payments, never leads'
+  array[1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 39, 1, 1],
+  'Finance finds and reads payments, billing details, tax invoices, refunds, credit notes, '
+    || 'unrecorded Razorpay payments and refunds, dismissals, the GST states, invoice emails and '
+    || 'PDFs, never leads'
 );
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'but not the tax invoice counters, which only the database reads');
+select throws_ok('select count(*) from public.tax_document_files', '42501', null,
+  'nor the PDF files, only through public.tax_document_pdf');
 select tests.authenticate_as_platform_admin(:'support');
 select is(
   array[
     (select count(*)::int from public.subscription_payments where restaurant_id = :'rest'),
     (select count(*)::int from public.metrics_subscription_daily where restaurant_id = :'rest'),
     (select count(*)::int from public.metrics_platform_daily where day = '2001-01-01'),
-    (select count(*)::int from public.restaurants where id = :'rest')
+    (select count(*)::int from public.restaurants where id = :'rest'),
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
+    (select count(*)::int from public.gst_states),
+    (select count(*)::int from public.tax_document_emails where restaurant_id = :'rest'),
+    (public.tax_document_pdf(null, :'invoice640') is not null)::int
   ],
-  array[0, 0, 0, 1],
-  'Support reads restaurants but no money and no funnel'
+  array[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 39, 0, 0],
+  'Support reads restaurants and the GST states but no money, no billing details, no tax invoices, '
+    || 'refunds, credit notes, unrecorded Razorpay payments and refunds, dismissals, invoice emails '
+    || 'or PDFs, and no funnel'
 );
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'nor the tax invoice counters');
+select throws_ok('select count(*) from public.tax_document_files', '42501', null,
+  'nor the PDF files');
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  array[
+    (select count(*)::int from public.restaurant_billing_details where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_invoices where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_document_pending where restaurant_id = :'rest'),
+    (select count(*)::int from public.subscription_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.tax_credit_notes where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_payments where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_unrecorded_refunds where restaurant_id = :'rest'),
+    (select count(*)::int from public.razorpay_dismissals where reason = 'Sa640 dismissed'),
+    (select count(*)::int from public.gst_states),
+    (select count(*)::int from public.tax_document_emails where restaurant_id = :'rest'),
+    (public.tax_document_pdf(null, :'invoice640') is not null)::int
+  ],
+  array[1, 1, 1, 1, 1, 1, 1, 1, 39, 1, 1],
+  'an Admin reads billing details, tax invoices, refunds, credit notes, unrecorded Razorpay '
+    || 'payments and refunds, dismissals, the GST states, invoice emails and PDFs'
+);
+select throws_ok('select count(*) from public.tax_document_counters', '42501', null,
+  'and no one reads the tax invoice counters, an Admin neither');
+select throws_ok('select count(*) from public.tax_document_files', '42501', null,
+  'nor the PDF files directly');
+select throws_ok(
+  format($$select public.store_unsigned_tax_document('invoice', %L, 'JVBERi0=')$$, :'invoice640'),
+  '42501', null, 'and only the server stores a PDF');
+select throws_ok('select public.tax_document_email_claim()', '42501', null,
+  'and runs the tax documents job: takes an email,');
+select throws_ok(
+  format($$select public.tax_document_email_outcome(%L, 1, 1, 'sent')$$, gen_random_uuid()),
+  '42501', null, 'records how it went,');
+select throws_ok('select public.tax_document_pending_retry()', '42501', null,
+  'tries a document again,');
+select throws_ok('select public.tax_documents_to_draw()', '42501', null,
+  'or lists the documents to draw');
+select throws_ok(format('select public.restaurant_export_tax_documents(%L)', :'rest'), '42501', null,
+  'and only the server reads a restaurant''s tax documents for its data export,');
+select throws_ok(
+  format('select public.restaurant_export_tax_document_pdfs(%L, array[%L]::uuid[])', :'rest',
+    :'invoice640'),
+  '42501', null, 'and their PDFs');
 select tests.clear_auth();
 
 -- ─── Inviting and joining ───────────────────────────────────────────────────

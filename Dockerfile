@@ -126,10 +126,19 @@ RUN --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
     node_modules/.bin/next build
 
 # The standalone server must exist (NEXT_OUTPUT was honoured). No source map ships: Sentry deletes
-# the ones it uploaded, and this covers builds without a token.
+# the ones it uploaded, and this covers builds without a token. The GST invoice fonts and their
+# licence are read from disk when a PDF is drawn, so next.config.ts adds them to the file trace
+# (outputFileTracingIncludes): an image without them, or with other bytes, would fail every
+# invoice, so the build fails instead (docs/DECISIONS.md SA-107).
 RUN <<'EOF'
 set -eu
 test -f .next/standalone/server.js
+for file in NotoSans-Regular.ttf NotoSans-Bold.ttf OFL.txt; do
+  if ! cmp -s "src/features/invoices/fonts/$file" ".next/standalone/src/features/invoices/fonts/$file"; then
+    echo "error: the invoice font file $file is missing from the standalone output (next.config.ts outputFileTracingIncludes)" >&2
+    exit 1
+  fi
+done
 find .next -name '*.map' -delete
 if [ -n "$(find .next/standalone -maxdepth 1 -name '.env*')" ]; then
   echo 'error: an env file reached the standalone output' >&2

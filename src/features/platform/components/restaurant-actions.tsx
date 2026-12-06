@@ -15,17 +15,13 @@ import {
   RotateCcw,
   Tags,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useState, useTransition, type ReactNode } from 'react';
-import {
-  useForm,
-  useWatch,
-  type FieldValues,
-  type Path,
-  type UseFormSetError,
-} from 'react-hook-form';
+import { useId, useState, useTransition } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import { FormDialog } from '@/components/shared/form-dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,16 +32,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DialogClose, DialogFooter } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,11 +45,17 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  BILLING_DETAILS_FIRST,
+  BILLING_DETAILS_REQUIRED,
+} from '@/features/invoices/billing-details';
 import { parsePriceInput } from '@/features/menu/schemas';
 import { splitGst, withGst } from '@/features/subscriptions/gst';
 import { StartSupportSessionForm } from '@/features/support/components/start-support-session';
-import type { ActionResult } from '@/lib/action-result';
+import { applyActionResult } from '@/lib/action-result';
 import { APP_NAME } from '@/lib/config';
+import { addDays, isDate } from '@/lib/date-range';
+import { refusalMessage } from '@/lib/db-errors';
 import { formatINR } from '@/lib/money';
 
 import {
@@ -75,7 +70,13 @@ import {
   unsuspendRestaurant,
 } from '../actions';
 import { linkPlanPaise } from '../payment-links';
-import { MANUAL_MODE_LABELS, MANUAL_MODES, type SubscriptionStatus } from '../platform';
+import {
+  formatDate,
+  MANUAL_MODE_LABELS,
+  MANUAL_MODES,
+  todayInIndia,
+  type SubscriptionStatus,
+} from '../platform';
 import {
   changePlanSchema,
   extendTrialSchema,
@@ -114,9 +115,9 @@ const ITEM_CLASS = 'min-h-11 px-2 md:min-h-9';
 
 const TRIAL_HELP = "Days are added to the trial's end, or to today if it has already ended.";
 const PAYMENT_HELP =
-  'A payment received outside Razorpay. A subscription payment starts on the first day not yet covered and keeps the restaurant active until the last day (a period already covered is only recorded). A setup fee is only recorded.';
+  'A payment received outside Razorpay. A subscription payment starts on the first day not yet covered and keeps the restaurant active until the last day (a period already covered is only recorded). A setup fee is only recorded. Its GST tax invoice is issued as it is recorded; a wrong one can only be credited.';
 const LINK_HELP =
-  "Razorpay emails or texts the link to the restaurant's email and phone, when it has them. A paid subscription link extends access from the first day not yet paid for; a setup fee is only recorded.";
+  "Razorpay emails or texts the link to the restaurant's email and phone, when it has them. A paid subscription link extends access from the first day not yet paid for; a setup fee is only recorded. Its tax invoice is issued when it is paid.";
 
 /** What a payment link form starts with (paise). */
 export type LinkDefaults = {
@@ -133,6 +134,18 @@ export type LinkDefaults = {
   /** What the restaurant pays for setup, after the discount. */
   setupFeePaise: number;
   setupFeeDiscountPaise: number;
+};
+
+/**
+ * What recording a payment or sending a link needs to know first: its tax invoice is made out to
+ * the restaurant's billing details (docs/DECISIONS.md SA-105), and money received before GST
+ * invoices began was invoiced by hand (SA-101). Unknown here, the server's refusal says it.
+ */
+export type PaymentInvoicing = {
+  /** Whether the restaurant has billing details. */
+  billingDetails?: boolean;
+  /** The India day GST invoices began ('YYYY-MM-DD'). */
+  taxInvoicesFrom?: string;
 };
 
 type RestaurantActionsProps = {
@@ -156,6 +169,7 @@ type RestaurantActionsProps = {
   support: { state: 'none' | 'open' | 'mine' | 'in_use'; lastName: string };
   /** What the member's role allows (docs/SUPER_ADMIN_PLAN.md §3). */
   can: { manage: boolean; record: boolean; support: boolean };
+  invoicing: PaymentInvoicing;
 };
 
 /**
@@ -172,6 +186,7 @@ export function RestaurantActions({
   razorpay,
   support,
   can: allowed,
+  invoicing,
 }: RestaurantActionsProps) {
   const router = useRouter();
   // Closed: money can still arrive, and its Account tab reopens it (SA-94).
@@ -304,7 +319,12 @@ export function RestaurantActions({
         title="Record payment"
         description={PAYMENT_HELP}
       >
-        <ManualPaymentForm restaurantId={restaurantId} start={paymentStart} onDone={close} />
+        <ManualPaymentForm
+          restaurantId={restaurantId}
+          start={paymentStart}
+          invoicing={invoicing}
+          onDone={close}
+        />
       </FormDialog>
       {razorpay && (
         <FormDialog
@@ -316,6 +336,7 @@ export function RestaurantActions({
           <PaymentLinkForm
             restaurantId={restaurantId}
             defaults={razorpay.linkDefaults}
+            invoicing={invoicing}
             onDone={close}
           />
         </FormDialog>
@@ -371,6 +392,7 @@ export function DuesActions({
   paymentStart,
   linkDefaults,
   single = false,
+  invoicing = {},
 }: {
   restaurantId: string;
   restaurantName: string;
@@ -381,6 +403,7 @@ export function DuesActions({
   linkDefaults: LinkDefaults | null;
   /** One action, for Home: a payment link, or recording a payment without Razorpay. */
   single?: boolean;
+  invoicing?: PaymentInvoicing;
 }) {
   const [open, setOpen] = useState<'trial' | 'payment' | 'link' | null>(null);
   const close = () => setOpen(null);
@@ -420,7 +443,12 @@ export function DuesActions({
         title={`Record payment for ${restaurantName}`}
         description={PAYMENT_HELP}
       >
-        <ManualPaymentForm restaurantId={restaurantId} start={paymentStart} onDone={close} />
+        <ManualPaymentForm
+          restaurantId={restaurantId}
+          start={paymentStart}
+          invoicing={invoicing}
+          onDone={close}
+        />
       </FormDialog>
       {linkDefaults && (
         <FormDialog
@@ -429,49 +457,16 @@ export function DuesActions({
           title={`Send payment link to ${restaurantName}`}
           description={LINK_HELP}
         >
-          <PaymentLinkForm restaurantId={restaurantId} defaults={linkDefaults} onDone={close} />
+          <PaymentLinkForm
+            restaurantId={restaurantId}
+            defaults={linkDefaults}
+            invoicing={invoicing}
+            onDone={close}
+          />
         </FormDialog>
       )}
     </>
   );
-}
-
-function FormDialog({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {open && children}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function applyResult<T extends FieldValues, R>(
-  result: ActionResult<R>,
-  setError: UseFormSetError<T>,
-): boolean {
-  if (result.ok) return true;
-  for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
-    setError(key as Path<T>, { message });
-  }
-  if (!result.fieldErrors) setError('root' as Path<T>, { message: result.error });
-  return false;
 }
 
 function FormFooter({
@@ -502,6 +497,36 @@ function FormFooter({
   );
 }
 
+/**
+ * In place of a payment's form while the restaurant has no billing details (docs/DECISIONS.md
+ * SA-105): its tax invoice is made out to them, so they come first, on its Billing tab.
+ */
+function BillingDetailsGate({
+  restaurantId,
+  onDone,
+}: {
+  restaurantId: string;
+  onDone: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-ink">{BILLING_DETAILS_FIRST.team}</p>
+      <DialogFooter>
+        <DialogClose render={<Button type="button" variant="outline" size="lg" />}>
+          Close
+        </DialogClose>
+        <Link
+          href={`/super/restaurants/${restaurantId}/billing#section-billing-details`}
+          onClick={onDone}
+          className={buttonVariants({ size: 'lg' })}
+        >
+          Add billing details
+        </Link>
+      </DialogFooter>
+    </div>
+  );
+}
+
 function ExtendTrialForm({ restaurantId, onDone }: { restaurantId: string; onDone: () => void }) {
   const ids = useId();
   const {
@@ -515,7 +540,7 @@ function ExtendTrialForm({ restaurantId, onDone }: { restaurantId: string; onDon
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await extendTrial(restaurantId, values), setError)) return;
+    if (!applyActionResult(await extendTrial(restaurantId, values), setError)) return;
     toast.success('Trial extended');
     onDone();
   });
@@ -563,7 +588,7 @@ function ChangePlanForm({
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await changePlan(restaurantId, values), setError)) return;
+    if (!applyActionResult(await changePlan(restaurantId, values), setError)) return;
     toast.success('Plan changed');
     onDone();
   });
@@ -589,13 +614,23 @@ function ChangePlanForm({
 function ManualPaymentForm({
   restaurantId,
   start,
+  invoicing,
   onDone,
 }: {
   restaurantId: string;
   start: string;
+  invoicing: PaymentInvoicing;
   onDone: () => void;
 }) {
   const ids = useId();
+  // The form opens with the dialog: today in India then, and one request id per opening, so a
+  // payment sent twice is recorded once (docs/DECISIONS.md SA-101).
+  const [today] = useState(() => todayInIndia());
+  const [clientRequestId] = useState(() => crypto.randomUUID());
+  // Without billing details the form gives way to where they are added (SA-105).
+  const [gated, setGated] = useState(invoicing.billingDetails === false);
+  // The day GST invoices began; learned from the server's refusal when the page didn't know it.
+  const [firstDay, setFirstDay] = useState(invoicing.taxInvoicesFrom ?? null);
   const {
     register,
     handleSubmit,
@@ -614,8 +649,16 @@ function ManualPaymentForm({
       periodStart: start,
       periodEnd: periodEnd(start, 'monthly'),
       notes: '',
+      receivedOn: today,
+      clientRequestId,
+      invoicedByHand: false,
     },
   });
+  const receivedOn = useWatch({ control, name: 'receivedOn' }) ?? '';
+  // Money received before GST invoices began was invoiced by hand (the MMH series): it must say so.
+  // On the first day either is possible.
+  const beforeInvoices = firstDay !== null && isDate(receivedOn) && receivedOn < firstDay;
+  const askByHand = firstDay !== null && isDate(receivedOn) && receivedOn <= firstDay;
 
   // The last day follows the first day and the cycle until someone edits it.
   const [endEdited, setEndEdited] = useState(false);
@@ -632,8 +675,31 @@ function ManualPaymentForm({
   const split = amountPaise > 0 ? splitGst(amountPaise) : null;
 
   const onSubmit = handleSubmit(async (values) => {
-    const result = await recordManualPayment(restaurantId, values);
-    if (!applyResult(result, setError)) return;
+    if (beforeInvoices && !values.invoicedByHand) {
+      setError('invoicedByHand', {
+        message: refusalMessage('RECEIVED_BEFORE_TAX_INVOICES', firstDay ?? ''),
+      });
+      return;
+    }
+    const result = await recordManualPayment(restaurantId, {
+      ...values,
+      invoicedByHand: askByHand && values.invoicedByHand === true,
+    });
+    if (!result.ok && result.code === BILLING_DETAILS_REQUIRED) {
+      setGated(true);
+      return;
+    }
+    if (!result.ok && result.code === 'RECEIVED_BEFORE_TAX_INVOICES') {
+      const day = result.detail && isDate(result.detail) ? result.detail : firstDay;
+      if (day) setFirstDay(day);
+      // Under the invoiced-by-hand box, which shows for a day received on or before the first;
+      // otherwise above the button, so the refusal is never out of sight.
+      const received = values.receivedOn ?? '';
+      const boxShown = day !== null && isDate(received) && received <= day;
+      setError(boxShown ? 'invoicedByHand' : 'root', { message: result.error });
+      return;
+    }
+    if (!applyActionResult(result, setError)) return;
     if (values.purpose === 'setup_fee') {
       toast.success('Setup fee recorded');
     } else if (result.ok && !result.data.extended) {
@@ -643,6 +709,8 @@ function ManualPaymentForm({
     }
     onDone();
   });
+
+  if (gated) return <BillingDetailsGate restaurantId={restaurantId} onDone={onDone} />;
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
@@ -684,6 +752,56 @@ function ManualPaymentForm({
           <FieldError errors={[errors.mode]} />
         </Field>
       </div>
+      <Field data-invalid={errors.receivedOn ? true : undefined}>
+        <FieldLabel htmlFor={`${ids}-received`}>Received on</FieldLabel>
+        <Input
+          id={`${ids}-received`}
+          type="date"
+          className="h-9"
+          min={addDays(today, -365)}
+          max={today}
+          aria-describedby={`${ids}-received-hint`}
+          {...register('receivedOn')}
+        />
+        <FieldDescription id={`${ids}-received-hint`}>
+          The day the money came in: its tax invoice’s payment date.
+        </FieldDescription>
+        <FieldError errors={[errors.receivedOn]} />
+      </Field>
+      {askByHand && firstDay && (
+        <Controller
+          control={control}
+          name="invoicedByHand"
+          render={({ field }) => (
+            <Field
+              data-invalid={errors.invoicedByHand ? true : undefined}
+              orientation="horizontal"
+              className="items-start"
+            >
+              <Checkbox
+                id={`${ids}-by-hand`}
+                checked={field.value === true}
+                onCheckedChange={(checked) => field.onChange(checked === true)}
+                onBlur={field.onBlur}
+                aria-describedby={`${ids}-by-hand-hint`}
+                aria-invalid={errors.invoicedByHand ? true : undefined}
+                className="mt-0.5"
+              />
+              <div className="flex flex-col gap-0.5">
+                <FieldLabel htmlFor={`${ids}-by-hand`} className="font-normal">
+                  Invoiced by hand (MMH series)
+                </FieldLabel>
+                <FieldDescription id={`${ids}-by-hand-hint`}>
+                  {beforeInvoices
+                    ? `GST invoices began here on ${formatDate(firstDay)}: money received before that was invoiced by hand, so it gets no MM invoice.`
+                    : `GST invoices began here that day. Tick only if this money was invoiced by hand; otherwise it gets an MM invoice.`}
+                </FieldDescription>
+                <FieldError errors={[errors.invoicedByHand]} />
+              </div>
+            </Field>
+          )}
+        />
+      )}
       {purpose !== 'setup_fee' && (
         <>
           <Field data-invalid={errors.billingCycle ? true : undefined}>
@@ -750,7 +868,7 @@ function SuspendForm({ restaurantId, onDone }: { restaurantId: string; onDone: (
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await suspendRestaurant(restaurantId, values), setError)) return;
+    if (!applyActionResult(await suspendRestaurant(restaurantId, values), setError)) return;
     toast.success('Restaurant suspended');
     onDone();
   });
@@ -793,14 +911,18 @@ function linkDescription(defaults: LinkDefaults, purpose: string, months: number
 function PaymentLinkForm({
   restaurantId,
   defaults,
+  invoicing,
   onDone,
 }: {
   restaurantId: string;
   defaults: LinkDefaults;
+  invoicing: PaymentInvoicing;
   onDone: () => void;
 }) {
   const ids = useId();
   const [sent, setSent] = useState<{ shortUrl: string; sentTo: string[] } | null>(null);
+  // Its payment is invoiced as it arrives: billing details first (docs/DECISIONS.md SA-105).
+  const [gated, setGated] = useState(invoicing.billingDetails === false);
   const {
     register,
     handleSubmit,
@@ -831,12 +953,17 @@ function PaymentLinkForm({
 
   const onSubmit = handleSubmit(async (values) => {
     const result = await sendPaymentLink(restaurantId, values);
-    if (!applyResult(result, setError) || !result.ok) return;
+    if (!result.ok && result.code === BILLING_DETAILS_REQUIRED) {
+      setGated(true);
+      return;
+    }
+    if (!applyActionResult(result, setError)) return;
     toast.success('Payment link created');
     setSent(result.data);
   });
 
   if (sent) return <SentLink url={sent.shortUrl} sentTo={sent.sentTo} onDone={onDone} />;
+  if (gated) return <BillingDetailsGate restaurantId={restaurantId} onDone={onDone} />;
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
@@ -1053,7 +1180,7 @@ function OwnerPasswordForm({ memberId, onDone }: { memberId: string; onDone: () 
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!applyResult(await resetOwnerPassword(memberId, values), setError)) return;
+    if (!applyActionResult(await resetOwnerPassword(memberId, values), setError)) return;
     toast.success('New password set');
     onDone();
   });

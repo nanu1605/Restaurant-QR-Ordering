@@ -387,7 +387,7 @@ select is_empty(
         'member_set_ui_lang',
         -- Owner only
         'admin_allow_support_access', 'admin_end_support_access', 'admin_record_cancel_reason',
-        'admin_request_data_export'
+        'admin_request_data_export', 'admin_save_billing_details'
       )
   $$,
   'every write a member can call refuses sessions or is allowed on purpose'

@@ -4267,20 +4267,31 @@ const ON_VERCEL = 'While Vercel serves production';
 /** What holds only while it does: Vercel's project and Release, and hosted Supabase's plan. */
 const VERCEL_ONLY = /\bVercel\b|Actions → Release\b|\bSupabase Pro\b/;
 /**
- * Razorpay live switch on the server (VPS-158): production there from the production night, its
- * keys in web.env; its database the server's own, with no plan to move to; the keys and the
- * webhook's secret in web.env, installed again as Rotation has it, then up -d web, which recreates
- * it; the webhook and its events as before; and Vercel's way while Vercel serves production.
+ * Razorpay live switch on the server (VPS-158), opened with the GST invoices release (VPS-164):
+ * production there from the production night, its keys in web.env; no payment before GST invoices
+ * are live, so payments open in the order the section gives; the live keys already in web.env; the
+ * release; the Live webhook in a deploy window, at its address, with a new secret put in web.env,
+ * installed again as Rotation has it, then up -d web, which recreates it; the alert email and the
+ * events, the refund events among them; the unsigned probe and its 400; the Live plans; the first
+ * real payment as the point of no return; and payments closed while Vercel serves production.
  */
 const RAZORPAY_WORDS = [
   'On the shared server, where production runs from the production night (The shared server (VPS), The server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14; Secrets (VPS))',
-  "On the server, its database is the server's own, backed up every night (Backups and restore (VPS))",
-  'put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `web.env`',
-  'Add the webhook `https://menumesh.in/api/webhooks/razorpay` with the `subscription.*` and `payment_link.paid` events and a new secret',
-  'put it in `web.env` as `RAZORPAY_WEBHOOK_SECRET`',
+  'No payment of any kind comes before GST invoices are live (docs/DECISIONS.md W-21.7, SA-101), so payments open with the GST invoices release, in the order below (VPS-164)',
+  'the live keys, `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, in `web.env`',
+  "**The release**, on the owner's go: the GST invoices PR merged, then a **VPS release**",
+  '**The Live webhook**, by the owner, in a deploy window',
+  '**Webhook URL** `https://menumesh.in/api/webhooks/razorpay`',
+  'put in `web.env` as `RAZORPAY_WEBHOOK_SECRET`',
   'The edited `web.env` installed again and its copy in `~/incoming` shredded (First install, step 14), then `sudo app-compose menumesh up -d web` (Secrets (VPS), Rotation)',
   '`up -d` recreates `web` with the new values, where a `restart` keeps the old ones',
-  'While Vercel serves production, the three go in the production Vercel project instead, then a Release of production, as a changed variable reaches only new deployments',
+  '**Alert email** support@menumesh.in',
+  '**Active events**: `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.completed`, `subscription.updated`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.paused`, `subscription.resumed`, `payment_link.paid`, `refund.processed` and `refund.failed`',
+  '**The unsigned probe**',
+  'It prints `{"error":"Invalid signature"} 400`',
+  '`/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle',
+  '**The first real payment** is the point of no return',
+  'While Vercel serves production (the way back), payments stay closed',
 ];
 /**
  * Launching the website on the server (VPS-158), in its order: production's settings in web.env,
@@ -6376,13 +6387,21 @@ const REWRAPPED = [
   'it watches the address, which step 1 moves to the server',
   "The site's words (below) and any other change meant for the release",
   'On the shared server, where production runs from the production night',
-  "On the server, its database is the server's own, backed up",
-  'put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `web.env`',
-  'Add the webhook `https://menumesh.in/api/webhooks/razorpay` with the `subscription.*` and',
-  'put it in `web.env` as `RAZORPAY_WEBHOOK_SECRET`',
+  'No payment of any kind comes before GST invoices are live',
+  '`RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, in `web.env`',
+  "**The release**, on the owner's go",
+  '**The Live webhook**, by the owner, in a deploy window',
+  '**Webhook URL** `https://menumesh.in/api/webhooks/razorpay`',
+  'It is typed here and put in `web.env` as',
   'The edited `web.env` installed again and',
   'recreates `web` with the new values, where a `restart` keeps the old ones',
-  'the three go in the production Vercel project instead, then a Release of',
+  '**Alert email** support@menumesh.in',
+  '`payment_link.paid`, `refund.processed` and',
+  '**The unsigned probe**, from this machine',
+  'It prints `{"error":"Invalid signature"} 400`',
+  '**Create … plan in Razorpay** for each plan and cycle',
+  '**The first real payment** is the point of no return',
+  'While Vercel serves production (the way back), payments stay closed',
   'Then, in this order, on the shared server, where production runs from the',
   "**Production's settings** in `web.env` (First install, step 14), changed as Secrets (VPS),",
   "`NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step 5's Release",
@@ -8885,7 +8904,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     );
     refuses(
       windowKept,
-      swap(RUNBOOK, '4. `BACKUP_PRODUCTION` `true`.\n', ''),
+      swap(RUNBOOK, '5. `BACKUP_PRODUCTION` `true`.\n', ''),
       'the way back doesn’t restore the hosted project and turn BACKUP_PRODUCTION on',
     );
     refuses(
@@ -11071,8 +11090,16 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     // A step of Vercel's without its mark, every word of the server's there: hosted's plan,
     // Vercel's project, its Release, Vercel named in a step of the server's.
     for (const [from, to, problem] of [
-      ['1. While Vercel serves production: move hosted', '1. Move hosted', razorpay],
-      ['in `web.env`.\n4.', 'in `web.env`, or in the production Vercel project.\n4.', razorpay],
+      [
+        'While Vercel serves production (the way back), payments',
+        'On Vercel (the way back), payments',
+        razorpay,
+      ],
+      [
+        '`RAZORPAY_KEY_SECRET`, in `web.env`. Until',
+        '`RAZORPAY_KEY_SECRET`, in `web.env`, or in the production Vercel project. Until',
+        razorpay,
+      ],
       ['While Vercel serves production, it is\n   Actions', 'On Vercel it is\n   Actions', launch],
       [
         '**Support email** (production `/super` → Platform settings)',
@@ -11082,53 +11109,74 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     ]) {
       expect(serverLaunch(swap(RUNBOOK, from, to))).toEqual([problem]);
     }
-    // Each of the new words taken out alone, and the webhook and its events, which stay: in
-    // Razorpay live switch, the server from the production night, its own database, the keys and
-    // the webhook's secret in web.env, its install again, Rotation, up -d's recreate and Vercel's
-    // way; in Launching the website, the server, production's settings in web.env and how they
-    // change, PostHog's GitHub variables, Vercel's way, the list's lead-in that it hangs from,
-    // Cloudflare's DNS, the VPS release and its smoke tests, Vercel's Release and the release after
-    // it; and in part 6, the Vercel lines of each section.
+    // Each of the new words taken out alone: in Razorpay live switch, the server from the
+    // production night, no payment before GST invoices, the live keys in web.env, the release, the
+    // webhook in a deploy window, its address, its secret in web.env, its install again, Rotation,
+    // up -d's recreate, the alert email, the refund events, the probe and its 400, the Live plans,
+    // the point of no return and payments closed while Vercel serves production; in Launching the
+    // website, the server, production's settings in web.env and how they change, PostHog's GitHub
+    // variables, Vercel's way, the list's lead-in that it hangs from, Cloudflare's DNS, the VPS
+    // release and its smoke tests, Vercel's Release and the release after it; and in part 6, the
+    // Vercel lines of each section.
     for (const [from, to, problem] of [
       [
-        'On the shared server, where production runs from the production night (The shared server (VPS),\nThe server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14;\nSecrets (VPS)):\n\n',
+        'On the shared server, where production runs from the production night (The shared server (VPS),\nThe server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14;\nSecrets (VPS)). ',
         '',
         razorpay,
       ],
       [
-        " On the server, its database is the server's own, backed up\n   every night (Backups and restore (VPS)).",
+        'No payment of any kind comes before GST invoices are live (docs/DECISIONS.md W-21.7,\nSA-101), so payments open with the GST invoices release, in the order below (VPS-164). ',
         '',
         razorpay,
       ],
       [
-        'put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `web.env`',
-        'set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`',
+        'and the live keys,\n`RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, in `web.env`.',
+        'and the live keys.',
+        razorpay,
+      ],
+      ["**The release**, on the owner's go", '**The release**', razorpay],
+      [
+        '**The Live webhook**, by the owner, in a deploy window',
+        '**The Live webhook**, by the owner',
         razorpay,
       ],
       [
-        '`https://menumesh.in/api/webhooks/razorpay`',
-        '`https://menumesh.in/api/razorpay`',
-        razorpay,
-      ],
-      [' and\n   `payment_link.paid` events', ' events', razorpay],
-      [
-        '; put it in `web.env` as `RAZORPAY_WEBHOOK_SECRET`',
-        '; set `RAZORPAY_WEBHOOK_SECRET`',
+        '**Webhook URL** `https://menumesh.in/api/webhooks/razorpay`',
+        '**Webhook URL** `https://menumesh.in/api/razorpay`',
         razorpay,
       ],
       [
-        'The edited `web.env` installed again and its copy in `~/incoming` shredded (First install,\n   step 14), then ',
+        'It is typed here and put in `web.env` as\n     `RAZORPAY_WEBHOOK_SECRET`. ',
+        'It is typed here. ',
+        razorpay,
+      ],
+      [
+        'The edited `web.env` installed again and its copy in `~/incoming`\n     shredded (First install, step 14), then ',
         '',
         razorpay,
       ],
-      [' (Secrets (VPS), Rotation): `up -d`', ': `up -d`', razorpay],
+      [' (Secrets (VPS),\n     Rotation): `up -d`', ': `up -d`', razorpay],
       [
-        ': `up -d`\n   recreates `web` with the new values, where a `restart` keeps the old ones',
-        '',
+        '`up -d` recreates `web` with the new values, where a `restart` keeps the old ones.\n     The owner',
+        'The owner',
+        razorpay,
+      ],
+      ['**Alert email** support@menumesh.in', '**Alert email**', razorpay],
+      [', `refund.processed` and\n     `refund.failed`. No other', '. No other', razorpay],
+      ['6. **The unsigned probe**', '6. **A probe**', razorpay],
+      ['It prints `{"error":"Invalid signature"} 400`', 'It prints `400`', razorpay],
+      [
+        '**Create … plan in Razorpay** for each plan and cycle (live plans are',
+        '**Create … plan in Razorpay** (live plans are',
         razorpay,
       ],
       [
-        ' While Vercel serves\n   production, the three go in the production Vercel project instead, then a Release of\n   production, as a changed variable reaches only new deployments.',
+        '**The first real payment** is the point of no return',
+        '**The first real payment**',
+        razorpay,
+      ],
+      [
+        '\n\nWhile Vercel serves production (the way back), payments stay closed: its build and the hosted\nproject issue no GST invoices.',
         '',
         razorpay,
       ],

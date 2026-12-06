@@ -10,6 +10,19 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  billingDetailsSummary,
+  receivedOnAnotherDay,
+  TeamBillingDetails,
+  TeamCreditNotes,
+  TeamInvoiceCell,
+} from '@/features/invoices/components/team-invoices';
+import {
+  getBillingDetails,
+  getBillingDetailsPrefill,
+  getRestaurantTaxDocuments,
+} from '@/features/invoices/queries';
+import type { RestaurantTaxDocuments } from '@/features/invoices/restaurant-documents';
 import { DealControls } from '@/features/platform/components/pricing-controls';
 import { Facts, Section } from '@/features/platform/components/restaurant-sections';
 import { dealPriceLine, type DealRow } from '@/features/platform/offers';
@@ -26,6 +39,7 @@ import {
   REMINDER_LABELS,
   RENEWAL_KIND_LABELS,
   SUBSCRIPTION_STATUS_LABELS,
+  todayInIndia,
   type RestaurantDetail,
 } from '@/features/platform/platform';
 import { getRestaurantBilling, getRestaurantDetail, listPlans } from '@/features/platform/queries';
@@ -54,12 +68,15 @@ export default async function RestaurantBillingPage({
   const { restaurantId } = await params;
   const detail = await getRestaurantDetail(restaurantId);
   if (!detail) notFound();
-  const [billing, plans, record] = await Promise.all([
+  const [billing, plans, record, invoicing] = await Promise.all([
     getRestaurantBilling(restaurantId),
     listPlans(),
     hasPlatformPermission('money.record'),
+    // Its GST invoicing, for those who see money (SA-105, SA-107).
+    detail.money ? getInvoicing(restaurantId) : null,
   ]);
   const planNames = Object.fromEntries(plans.map((plan) => [plan.code, plan.name]));
+  const closed = detail.restaurant.status === 'closed';
 
   return (
     <>
@@ -97,7 +114,34 @@ export default async function RestaurantBillingPage({
         canRecord={record && detail.restaurant.status !== 'closed'}
       />
 
-      {detail.money && <PaymentsSection payments={detail.payments} />}
+      {invoicing && (
+        <TeamBillingDetails
+          restaurantId={restaurantId}
+          details={invoicing.details}
+          prefill={invoicing.prefill}
+          canRecord={record}
+          closed={closed}
+        />
+      )}
+
+      {detail.money && (
+        <PaymentsSection
+          payments={detail.payments}
+          invoices={
+            invoicing && {
+              documents: invoicing.documents,
+              canRecord: record,
+              billingDetails: billingDetailsSummary(invoicing.details),
+              restaurantId,
+              today: todayInIndia(),
+            }
+          }
+        />
+      )}
+
+      {invoicing && (
+        <TeamCreditNotes creditNotes={invoicing.documents.creditNotes} canRecord={record} />
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Payment links sent">
@@ -360,7 +404,41 @@ function DuesSection({ dues, suspended }: { dues: RestaurantBilling['dues']; sus
   );
 }
 
-function PaymentsSection({ payments }: { payments: RestaurantDetail['payments'] }) {
+/**
+ * Its GST invoicing for the team members who see money: billing details (and, with none, the
+ * form's first draft from its profile), and its invoices and credit notes.
+ */
+async function getInvoicing(restaurantId: string): Promise<{
+  details: Awaited<ReturnType<typeof getBillingDetails>>;
+  prefill: Awaited<ReturnType<typeof getBillingDetailsPrefill>> | null;
+  documents: RestaurantTaxDocuments;
+}> {
+  const [details, documents] = await Promise.all([
+    getBillingDetails(restaurantId),
+    getRestaurantTaxDocuments(restaurantId),
+  ]);
+  const prefill = details ? null : await getBillingDetailsPrefill(restaurantId);
+  return { details, prefill, documents };
+}
+
+/** What the Invoice column needs; null without money.view. */
+type InvoiceColumn = {
+  documents: RestaurantTaxDocuments;
+  canRecord: boolean;
+  /** Who a reissued invoice is made out to; null without billing details. */
+  billingDetails: string | null;
+  restaurantId: string;
+  /** India's date today. */
+  today: string;
+};
+
+function PaymentsSection({
+  payments,
+  invoices,
+}: {
+  payments: RestaurantDetail['payments'];
+  invoices: InvoiceColumn | null;
+}) {
   return (
     <Section title="Payments">
       {payments.length === 0 ? (
@@ -374,6 +452,7 @@ function PaymentsSection({ payments }: { payments: RestaurantDetail['payments'] 
               <TableHead className="text-right">Amount</TableHead>
               <TableHead className="text-right">GST</TableHead>
               <TableHead className="text-right">Total</TableHead>
+              {invoices && <TableHead>Invoice</TableHead>}
               <TableHead>How</TableHead>
               <TableHead>Period</TableHead>
               <TableHead>Recorded by</TableHead>
@@ -381,38 +460,56 @@ function PaymentsSection({ payments }: { payments: RestaurantDetail['payments'] 
             </TableRow>
           </TableHeader>
           <TableBody>
-            {payments.map((payment) => (
-              <TableRow key={payment.payment_id}>
-                <TableCell>{formatDateTime(payment.created_at)}</TableCell>
-                <TableCell>
-                  {payment.purpose === 'subscription' && payment.plan_name
-                    ? `${payment.plan_name}${payment.billing_cycle ? `, ${payment.billing_cycle}` : ''}`
-                    : PAYMENT_PURPOSE_LABELS[payment.purpose]}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Money paise={payment.base_paise} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Money paise={payment.gst_paise} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Money paise={payment.amount_paise} />
-                </TableCell>
-                <TableCell>
-                  {payment.manual_mode
-                    ? MANUAL_MODE_LABELS[payment.manual_mode]
-                    : (PAYMENT_SOURCE_LABELS[payment.source] ?? payment.source)}
-                  {payment.razorpay_payment_id && (
-                    <span className="block text-xs text-ink-muted">
-                      {payment.razorpay_payment_id}
-                    </span>
+            {payments.map((payment) => {
+              const documents = invoices?.documents.payments[payment.payment_id];
+              // The day typed as Received on, when it isn't the day it was recorded (SA-101).
+              const received =
+                documents && receivedOnAnotherDay(documents.paidAt, payment.created_at);
+              return (
+                <TableRow key={payment.payment_id}>
+                  <TableCell>
+                    {formatDateTime(payment.created_at)}
+                    {received && (
+                      <span className="block text-xs text-ink-muted">
+                        Received {formatDate(received)}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {payment.purpose === 'subscription' && payment.plan_name
+                      ? `${payment.plan_name}${payment.billing_cycle ? `, ${payment.billing_cycle}` : ''}`
+                      : PAYMENT_PURPOSE_LABELS[payment.purpose]}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money paise={payment.base_paise} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money paise={payment.gst_paise} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money paise={payment.amount_paise} />
+                  </TableCell>
+                  {invoices && (
+                    <TableCell className="align-top">
+                      <TeamInvoiceCell {...invoices} documents={documents} />
+                    </TableCell>
                   )}
-                </TableCell>
-                <TableCell>{formatPeriod(payment.period_start, payment.period_end)}</TableCell>
-                <TableCell>{payment.recorded_by ?? '—'}</TableCell>
-                <TableCell className="whitespace-normal">{payment.notes ?? '—'}</TableCell>
-              </TableRow>
-            ))}
+                  <TableCell>
+                    {payment.manual_mode
+                      ? MANUAL_MODE_LABELS[payment.manual_mode]
+                      : (PAYMENT_SOURCE_LABELS[payment.source] ?? payment.source)}
+                    {payment.razorpay_payment_id && (
+                      <span className="block text-xs text-ink-muted">
+                        {payment.razorpay_payment_id}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>{formatPeriod(payment.period_start, payment.period_end)}</TableCell>
+                  <TableCell>{payment.recorded_by ?? '—'}</TableCell>
+                  <TableCell className="whitespace-normal">{payment.notes ?? '—'}</TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

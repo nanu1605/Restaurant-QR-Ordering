@@ -4,6 +4,7 @@ import { sendAnnouncementEmails } from '@/features/announcements/email';
 import { removeDuePersonalData, removeOldExports } from '@/features/closure/cleanup';
 import { fillHindiNames, HINDI_RUN_MS } from '@/features/menu/hindi-names';
 import { todayInIndia } from '@/features/platform/platform';
+import { checkRazorpay } from '@/features/platform/razorpay-check';
 import { removeOldImportPhotos } from '@/features/menu-import/cleanup';
 import { sendSubscriptionReminders } from '@/features/subscriptions/reminders';
 import { SCREENSHOT_BUCKET } from '@/features/support/support';
@@ -12,6 +13,7 @@ import { emailConfig } from '@/lib/email/resend';
 import { getPublicEnv } from '@/lib/env';
 import { addDays } from '@/lib/date-range';
 import { runExclusive } from '@/lib/jobs';
+import { razorpayConfig } from '@/lib/razorpay/razorpay';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 const noStore = { 'Cache-Control': 'no-store' };
@@ -39,7 +41,9 @@ const step = <T>(admin: Admin, name: string, run: () => Promise<T>) =>
  * signups that never finished (P11-12), support screenshots of requests
  * that were never sent (SA-42), email log rows older than 30 days (SA-87),
  * personal data of accounts closed for 30 days (SA-97), then data export files
- * past their link's 24 hours or made before that removal (SA-93).
+ * past their link's 24 hours or made before that removal (SA-93). Alongside, the
+ * Razorpay check flags payments Razorpay took, and refunds it made, that nobody
+ * recorded (SA-111; skipped without the Razorpay keys).
  */
 export async function GET(request: Request) {
   if (!cronAuthorised(request)) {
@@ -48,6 +52,7 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   const email = emailConfig();
   if (!email) console.warn('[cron/daily] reminders skipped: RESEND_API_KEY or EMAIL_FROM not set');
+  const razorpay = razorpayConfig();
 
   // Counts today's signups before the cleanup below can delete any.
   const snapshot = await step(admin, 'metrics snapshot', async () => {
@@ -78,6 +83,7 @@ export async function GET(request: Request) {
     supportSessions,
     closedAccounts,
     dataExports,
+    razorpayCheck,
   ] = await Promise.all([
     // Recounts the last few business days (late payments, voids), in its own transaction.
     step(admin, 'usage snapshot', async () => {
@@ -165,6 +171,10 @@ export async function GET(request: Request) {
     closedAccountRemoval.then(() =>
       step(admin, 'data export cleanup', () => removeOldExports(admin)),
     ),
+    // Only reads Razorpay and flags; recording stays the team's (Record from Razorpay).
+    step(admin, 'razorpay check', async () =>
+      razorpay ? checkRazorpay(admin, razorpay) : { skipped: true },
+    ),
   ]);
   const ok = [
     snapshot,
@@ -181,6 +191,7 @@ export async function GET(request: Request) {
     supportSessions,
     closedAccounts,
     dataExports,
+    razorpayCheck,
   ].every((result) => result !== null);
   return NextResponse.json(
     {
@@ -199,6 +210,7 @@ export async function GET(request: Request) {
       supportSessions,
       closedAccounts,
       dataExports,
+      razorpayCheck,
     },
     { status: ok ? 200 : 500, headers: noStore },
   );

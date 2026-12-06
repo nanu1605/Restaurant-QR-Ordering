@@ -1,3 +1,4 @@
+import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import type { z } from 'zod';
 
 import { dbErrorCode, dbErrorMessage, GENERIC_ERROR, type DbErrorLike } from './db-errors';
@@ -40,6 +41,22 @@ export function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
 
 export function fromZodError(error: z.ZodError) {
   return actionError('Check the highlighted fields and try again.', fieldErrorsFrom(error));
+}
+
+/**
+ * A refused action's words on its react-hook-form form: each field's under that field, anything
+ * else above the button (the form's root error). True, and the result narrowed, when it succeeded.
+ */
+export function applyActionResult<T extends FieldValues, R>(
+  result: ActionResult<R>,
+  setError: UseFormSetError<T>,
+): result is { ok: true; data: R } {
+  if (result.ok) return true;
+  for (const [key, message] of Object.entries(result.fieldErrors ?? {})) {
+    setError(key as Path<T>, { message });
+  }
+  if (!result.fieldErrors) setError('root' as Path<T>, { message: result.error });
+  return false;
 }
 
 /**

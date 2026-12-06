@@ -542,6 +542,27 @@ export type Database = {
         }
         Relationships: []
       }
+      gst_states: {
+        Row: {
+          code: string
+          kind: string
+          name: string
+          selectable: boolean
+        }
+        Insert: {
+          code: string
+          kind: string
+          name: string
+          selectable: boolean
+        }
+        Update: {
+          code?: string
+          kind?: string
+          name?: string
+          selectable?: boolean
+        }
+        Relationships: []
+      }
       invoice_counters: {
         Row: {
           created_at: string
@@ -1634,12 +1655,29 @@ export type Database = {
           health_slowing_min_orders: number
           health_slowing_percent: number
           id: number
+          invoice_sac_setup_fee: string
+          invoice_sac_subscription: string
+          invoice_signing: string
+          invoice_signing_none_allowed: boolean
           setup_fee_discount_ends_at: string | null
           setup_fee_discount_paise: number
           setup_fee_paise: number
           storage_limit_mb: number | null
+          supplier_address_line1: string
+          supplier_address_line2: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_trade_name: string
+          supplier_website: string
           support_email: string | null
           support_phone: string | null
+          tax_invoices_from: string
           trial_days: number
           updated_at: string
         }
@@ -1652,12 +1690,29 @@ export type Database = {
           health_slowing_min_orders?: number
           health_slowing_percent?: number
           id?: number
+          invoice_sac_setup_fee?: string
+          invoice_sac_subscription?: string
+          invoice_signing?: string
+          invoice_signing_none_allowed?: boolean
           setup_fee_discount_ends_at?: string | null
           setup_fee_discount_paise?: number
           setup_fee_paise?: number
           storage_limit_mb?: number | null
+          supplier_address_line1: string
+          supplier_address_line2?: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_trade_name: string
+          supplier_website: string
           support_email?: string | null
           support_phone?: string | null
+          tax_invoices_from: string
           trial_days?: number
           updated_at?: string
         }
@@ -1670,16 +1725,41 @@ export type Database = {
           health_slowing_min_orders?: number
           health_slowing_percent?: number
           id?: number
+          invoice_sac_setup_fee?: string
+          invoice_sac_subscription?: string
+          invoice_signing?: string
+          invoice_signing_none_allowed?: boolean
           setup_fee_discount_ends_at?: string | null
           setup_fee_discount_paise?: number
           setup_fee_paise?: number
           storage_limit_mb?: number | null
+          supplier_address_line1?: string
+          supplier_address_line2?: string | null
+          supplier_cin?: string
+          supplier_city?: string
+          supplier_email?: string
+          supplier_gstin?: string
+          supplier_legal_name?: string
+          supplier_phone?: string
+          supplier_pincode?: string
+          supplier_state_code?: string
+          supplier_trade_name?: string
+          supplier_website?: string
           support_email?: string | null
           support_phone?: string | null
+          tax_invoices_from?: string
           trial_days?: number
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "platform_settings_supplier_state_code_fkey"
+            columns: ["supplier_state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       platform_snoozes: {
         Row: {
@@ -1726,6 +1806,130 @@ export type Database = {
         }
         Relationships: []
       }
+      razorpay_dismissals: {
+        Row: {
+          accepted_gap: number | null
+          dismissed_at: string
+          dismissed_by: string
+          kind: string
+          razorpay_id: string
+          reason: string
+        }
+        Insert: {
+          accepted_gap?: number | null
+          dismissed_at?: string
+          dismissed_by: string
+          kind: string
+          razorpay_id: string
+          reason: string
+        }
+        Update: {
+          accepted_gap?: number | null
+          dismissed_at?: string
+          dismissed_by?: string
+          kind?: string
+          razorpay_id?: string
+          reason?: string
+        }
+        Relationships: []
+      }
+      razorpay_unrecorded_payments: {
+        Row: {
+          amount_paise: number
+          dismiss_reason: string | null
+          dismissed_by: string | null
+          found_at: string
+          kind: string
+          paid_at: string | null
+          razorpay_invoice_id: string | null
+          razorpay_payment_id: string
+          razorpay_payment_link_id: string | null
+          razorpay_subscription_id: string | null
+          resolved_at: string | null
+          restaurant_id: string | null
+        }
+        Insert: {
+          amount_paise: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
+          found_at?: string
+          kind: string
+          paid_at?: string | null
+          razorpay_invoice_id?: string | null
+          razorpay_payment_id: string
+          razorpay_payment_link_id?: string | null
+          razorpay_subscription_id?: string | null
+          resolved_at?: string | null
+          restaurant_id?: string | null
+        }
+        Update: {
+          amount_paise?: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
+          found_at?: string
+          kind?: string
+          paid_at?: string | null
+          razorpay_invoice_id?: string | null
+          razorpay_payment_id?: string
+          razorpay_payment_link_id?: string | null
+          razorpay_subscription_id?: string | null
+          resolved_at?: string | null
+          restaurant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "razorpay_unrecorded_payments_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      razorpay_unrecorded_refunds: {
+        Row: {
+          amount_paise: number
+          dismiss_reason: string | null
+          dismissed_by: string | null
+          found_at: string
+          razorpay_payment_id: string
+          razorpay_refund_id: string
+          refunded_at: string | null
+          resolved_at: string | null
+          restaurant_id: string
+        }
+        Insert: {
+          amount_paise: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
+          found_at?: string
+          razorpay_payment_id: string
+          razorpay_refund_id: string
+          refunded_at?: string | null
+          resolved_at?: string | null
+          restaurant_id: string
+        }
+        Update: {
+          amount_paise?: number
+          dismiss_reason?: string | null
+          dismissed_by?: string | null
+          found_at?: string
+          razorpay_payment_id?: string
+          razorpay_refund_id?: string
+          refunded_at?: string | null
+          resolved_at?: string | null
+          restaurant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "razorpay_unrecorded_refunds_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       restaurant_account_managers: {
         Row: {
           created_at: string
@@ -1756,6 +1960,69 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "platform_admins"
             referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      restaurant_billing_details: {
+        Row: {
+          address_line1: string
+          address_line2: string | null
+          city: string
+          created_at: string
+          gstin: string | null
+          is_sez: boolean
+          legal_name: string
+          pincode: string
+          restaurant_id: string
+          state_code: string
+          trade_name: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          address_line1: string
+          address_line2?: string | null
+          city: string
+          created_at?: string
+          gstin?: string | null
+          is_sez?: boolean
+          legal_name: string
+          pincode: string
+          restaurant_id: string
+          state_code: string
+          trade_name?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          address_line1?: string
+          address_line2?: string | null
+          city?: string
+          created_at?: string
+          gstin?: string | null
+          is_sez?: boolean
+          legal_name?: string
+          pincode?: string
+          restaurant_id?: string
+          state_code?: string
+          trade_name?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_billing_details_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "restaurant_billing_details_state_code_fkey"
+            columns: ["state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
           },
         ]
       }
@@ -2667,7 +2934,9 @@ export type Database = {
         Row: {
           amount_paise: number
           base_paise: number | null
+          before_tax_invoices: boolean
           billing_cycle: Database["public"]["Enums"]["billing_cycle"] | null
+          client_request_id: string | null
           created_at: string
           deal_id: string | null
           discount_paise: number | null
@@ -2676,12 +2945,17 @@ export type Database = {
           id: string
           list_price_paise: number | null
           manual_mode: Database["public"]["Enums"]["manual_payment_mode"] | null
+          method: string | null
           notes: string | null
+          paid_at: string | null
           period_end: string | null
           period_start: string | null
           plan_id: string | null
           purpose: string
+          razorpay_invoice_id: string | null
+          razorpay_order_id: string | null
           razorpay_payment_id: string | null
+          razorpay_subscription_id: string | null
           recorded_by: string | null
           restaurant_id: string
           source: Database["public"]["Enums"]["subscription_payment_source"]
@@ -2690,7 +2964,9 @@ export type Database = {
         Insert: {
           amount_paise: number
           base_paise?: number | null
+          before_tax_invoices?: boolean
           billing_cycle?: Database["public"]["Enums"]["billing_cycle"] | null
+          client_request_id?: string | null
           created_at?: string
           deal_id?: string | null
           discount_paise?: number | null
@@ -2701,12 +2977,17 @@ export type Database = {
           manual_mode?:
             | Database["public"]["Enums"]["manual_payment_mode"]
             | null
+          method?: string | null
           notes?: string | null
+          paid_at?: string | null
           period_end?: string | null
           period_start?: string | null
           plan_id?: string | null
           purpose?: string
+          razorpay_invoice_id?: string | null
+          razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          razorpay_subscription_id?: string | null
           recorded_by?: string | null
           restaurant_id: string
           source: Database["public"]["Enums"]["subscription_payment_source"]
@@ -2715,7 +2996,9 @@ export type Database = {
         Update: {
           amount_paise?: number
           base_paise?: number | null
+          before_tax_invoices?: boolean
           billing_cycle?: Database["public"]["Enums"]["billing_cycle"] | null
+          client_request_id?: string | null
           created_at?: string
           deal_id?: string | null
           discount_paise?: number | null
@@ -2726,12 +3009,17 @@ export type Database = {
           manual_mode?:
             | Database["public"]["Enums"]["manual_payment_mode"]
             | null
+          method?: string | null
           notes?: string | null
+          paid_at?: string | null
           period_end?: string | null
           period_start?: string | null
           plan_id?: string | null
           purpose?: string
+          razorpay_invoice_id?: string | null
+          razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          razorpay_subscription_id?: string | null
           recorded_by?: string | null
           restaurant_id?: string
           source?: Database["public"]["Enums"]["subscription_payment_source"]
@@ -2754,6 +3042,73 @@ export type Database = {
           },
           {
             foreignKeyName: "subscription_payments_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subscription_refunds: {
+        Row: {
+          amount_paise: number
+          client_request_id: string | null
+          created_at: string
+          id: string
+          manual_mode: Database["public"]["Enums"]["manual_payment_mode"] | null
+          payment_id: string | null
+          razorpay_payment_id: string | null
+          razorpay_refund_id: string | null
+          reason: string | null
+          recorded_by: string | null
+          refunded_at: string
+          restaurant_id: string | null
+          source: string
+        }
+        Insert: {
+          amount_paise: number
+          client_request_id?: string | null
+          created_at?: string
+          id?: string
+          manual_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          payment_id?: string | null
+          razorpay_payment_id?: string | null
+          razorpay_refund_id?: string | null
+          reason?: string | null
+          recorded_by?: string | null
+          refunded_at: string
+          restaurant_id?: string | null
+          source: string
+        }
+        Update: {
+          amount_paise?: number
+          client_request_id?: string | null
+          created_at?: string
+          id?: string
+          manual_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          payment_id?: string | null
+          razorpay_payment_id?: string | null
+          razorpay_refund_id?: string | null
+          reason?: string | null
+          recorded_by?: string | null
+          refunded_at?: string
+          restaurant_id?: string | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscription_refunds_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscription_refunds_restaurant_id_fkey"
             columns: ["restaurant_id"]
             isOneToOne: false
             referencedRelation: "restaurants"
@@ -3080,6 +3435,716 @@ export type Database = {
           },
         ]
       }
+      tax_credit_notes: {
+        Row: {
+          cgst_paise: number
+          client_request_id: string | null
+          created_by: string | null
+          description: string
+          financial_year: string
+          id: string
+          igst_paise: number
+          invoice_financial_year: string
+          invoice_id: string
+          invoice_issue_date: string
+          invoice_number: string
+          issue_date: string
+          issued_at: string
+          layout_version: number
+          needs_review: boolean
+          number: string
+          payment_id: string
+          place_of_supply_code: string
+          place_of_supply_name: string
+          purpose: string
+          rate_bps: number
+          razorpay_refund_id: string | null
+          reason: string
+          recipient_address_line1: string | null
+          recipient_address_line2: string | null
+          recipient_city: string | null
+          recipient_gstin: string | null
+          recipient_is_sez: boolean
+          recipient_legal_name: string
+          recipient_pincode: string | null
+          recipient_source: string
+          recipient_state_code: string
+          recipient_state_name: string
+          recipient_trade_name: string | null
+          refund_id: string | null
+          refund_mode: Database["public"]["Enums"]["manual_payment_mode"] | null
+          refund_source: string | null
+          refunded_at: string | null
+          restaurant_id: string
+          reverse_charge: boolean
+          review_reasons: string[]
+          sac: string
+          seq: number
+          sgst_paise: number
+          signing_mode: string
+          supplier_address_line1: string
+          supplier_address_line2: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_state_name: string
+          supplier_trade_name: string
+          supplier_website: string
+          supply_type: string
+          taxable_paise: number
+          total_paise: number
+        }
+        Insert: {
+          cgst_paise: number
+          client_request_id?: string | null
+          created_by?: string | null
+          description: string
+          financial_year: string
+          id?: string
+          igst_paise: number
+          invoice_financial_year: string
+          invoice_id: string
+          invoice_issue_date: string
+          invoice_number: string
+          issue_date: string
+          issued_at: string
+          layout_version?: number
+          needs_review: boolean
+          number: string
+          payment_id: string
+          place_of_supply_code: string
+          place_of_supply_name: string
+          purpose: string
+          rate_bps: number
+          razorpay_refund_id?: string | null
+          reason: string
+          recipient_address_line1?: string | null
+          recipient_address_line2?: string | null
+          recipient_city?: string | null
+          recipient_gstin?: string | null
+          recipient_is_sez: boolean
+          recipient_legal_name: string
+          recipient_pincode?: string | null
+          recipient_source: string
+          recipient_state_code: string
+          recipient_state_name: string
+          recipient_trade_name?: string | null
+          refund_id?: string | null
+          refund_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          refund_source?: string | null
+          refunded_at?: string | null
+          restaurant_id: string
+          reverse_charge?: boolean
+          review_reasons?: string[]
+          sac: string
+          seq: number
+          sgst_paise: number
+          signing_mode: string
+          supplier_address_line1: string
+          supplier_address_line2?: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_state_name: string
+          supplier_trade_name: string
+          supplier_website: string
+          supply_type: string
+          taxable_paise: number
+          total_paise: number
+        }
+        Update: {
+          cgst_paise?: number
+          client_request_id?: string | null
+          created_by?: string | null
+          description?: string
+          financial_year?: string
+          id?: string
+          igst_paise?: number
+          invoice_financial_year?: string
+          invoice_id?: string
+          invoice_issue_date?: string
+          invoice_number?: string
+          issue_date?: string
+          issued_at?: string
+          layout_version?: number
+          needs_review?: boolean
+          number?: string
+          payment_id?: string
+          place_of_supply_code?: string
+          place_of_supply_name?: string
+          purpose?: string
+          rate_bps?: number
+          razorpay_refund_id?: string | null
+          reason?: string
+          recipient_address_line1?: string | null
+          recipient_address_line2?: string | null
+          recipient_city?: string | null
+          recipient_gstin?: string | null
+          recipient_is_sez?: boolean
+          recipient_legal_name?: string
+          recipient_pincode?: string | null
+          recipient_source?: string
+          recipient_state_code?: string
+          recipient_state_name?: string
+          recipient_trade_name?: string | null
+          refund_id?: string | null
+          refund_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          refund_source?: string | null
+          refunded_at?: string | null
+          restaurant_id?: string
+          reverse_charge?: boolean
+          review_reasons?: string[]
+          sac?: string
+          seq?: number
+          sgst_paise?: number
+          signing_mode?: string
+          supplier_address_line1?: string
+          supplier_address_line2?: string | null
+          supplier_cin?: string
+          supplier_city?: string
+          supplier_email?: string
+          supplier_gstin?: string
+          supplier_legal_name?: string
+          supplier_phone?: string
+          supplier_pincode?: string
+          supplier_state_code?: string
+          supplier_state_name?: string
+          supplier_trade_name?: string
+          supplier_website?: string
+          supply_type?: string
+          taxable_paise?: number
+          total_paise?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_credit_notes_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_place_of_supply_code_fkey"
+            columns: ["place_of_supply_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_recipient_state_code_fkey"
+            columns: ["recipient_state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_refund_id_fkey"
+            columns: ["refund_id"]
+            isOneToOne: true
+            referencedRelation: "subscription_refunds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_supplier_state_code_fkey"
+            columns: ["supplier_state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      tax_document_counters: {
+        Row: {
+          financial_year: string
+          kind: string
+          last_seq: number
+        }
+        Insert: {
+          financial_year: string
+          kind: string
+          last_seq: number
+        }
+        Update: {
+          financial_year?: string
+          kind?: string
+          last_seq?: number
+        }
+        Relationships: []
+      }
+      tax_document_emails: {
+        Row: {
+          attempts: number
+          created_at: string
+          credit_note_id: string | null
+          first_attempt_at: string | null
+          generation: number
+          id: string
+          invoice_id: string | null
+          last_error: string | null
+          next_attempt_at: string | null
+          provider_id: string | null
+          restaurant_id: string
+          sent_at: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          credit_note_id?: string | null
+          first_attempt_at?: string | null
+          generation?: number
+          id?: string
+          invoice_id?: string | null
+          last_error?: string | null
+          next_attempt_at?: string | null
+          provider_id?: string | null
+          restaurant_id: string
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          credit_note_id?: string | null
+          first_attempt_at?: string | null
+          generation?: number
+          id?: string
+          invoice_id?: string | null
+          last_error?: string | null
+          next_attempt_at?: string | null
+          provider_id?: string | null
+          restaurant_id?: string
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_document_emails_credit_note_id_fkey"
+            columns: ["credit_note_id"]
+            isOneToOne: true
+            referencedRelation: "tax_credit_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_emails_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: true
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_emails_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tax_document_files: {
+        Row: {
+          bytes: string
+          created_at: string
+          created_by: string | null
+          credit_note_id: string | null
+          id: string
+          invoice_id: string | null
+          sha256: string
+          variant: string
+        }
+        Insert: {
+          bytes: string
+          created_at?: string
+          created_by?: string | null
+          credit_note_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          sha256?: string
+          variant: string
+        }
+        Update: {
+          bytes?: string
+          created_at?: string
+          created_by?: string | null
+          credit_note_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          sha256?: string
+          variant?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_document_files_credit_note_id_fkey"
+            columns: ["credit_note_id"]
+            isOneToOne: false
+            referencedRelation: "tax_credit_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_files_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tax_document_pending: {
+        Row: {
+          attempts: number
+          created_at: string
+          credit_note_id: string | null
+          error: string
+          hold: string | null
+          id: string
+          invoice_id: string | null
+          kind: string
+          last_attempt_at: string
+          payment_id: string | null
+          refund_id: string | null
+          resolved_at: string | null
+          restaurant_id: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          credit_note_id?: string | null
+          error: string
+          hold?: string | null
+          id?: string
+          invoice_id?: string | null
+          kind: string
+          last_attempt_at?: string
+          payment_id?: string | null
+          refund_id?: string | null
+          resolved_at?: string | null
+          restaurant_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          credit_note_id?: string | null
+          error?: string
+          hold?: string | null
+          id?: string
+          invoice_id?: string | null
+          kind?: string
+          last_attempt_at?: string
+          payment_id?: string | null
+          refund_id?: string | null
+          resolved_at?: string | null
+          restaurant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_document_pending_credit_note_id_fkey"
+            columns: ["credit_note_id"]
+            isOneToOne: false
+            referencedRelation: "tax_credit_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_pending_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_pending_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_pending_refund_id_fkey"
+            columns: ["refund_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_refunds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_document_pending_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tax_invoices: {
+        Row: {
+          billing_cycle: Database["public"]["Enums"]["billing_cycle"] | null
+          cgst_paise: number
+          created_by: string | null
+          description: string
+          discount_paise: number
+          financial_year: string
+          gross_paise: number
+          id: string
+          igst_paise: number
+          issue_date: string
+          issued_at: string
+          layout_version: number
+          needs_review: boolean
+          number: string
+          paid_at: string | null
+          payment_id: string
+          payment_mode:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          payment_source: Database["public"]["Enums"]["subscription_payment_source"]
+          period_first_day: string | null
+          period_last_day: string | null
+          place_of_supply_code: string
+          place_of_supply_name: string
+          plan_name: string | null
+          purpose: string
+          rate_bps: number
+          razorpay_payment_id: string | null
+          recipient_address_line1: string | null
+          recipient_address_line2: string | null
+          recipient_city: string | null
+          recipient_gstin: string | null
+          recipient_is_sez: boolean
+          recipient_legal_name: string
+          recipient_pincode: string | null
+          recipient_source: string
+          recipient_state_code: string
+          recipient_state_name: string
+          recipient_trade_name: string | null
+          replaces_invoice_id: string | null
+          restaurant_id: string
+          reverse_charge: boolean
+          review_reasons: string[]
+          sac: string
+          seq: number
+          sgst_paise: number
+          signing_mode: string
+          supplier_address_line1: string
+          supplier_address_line2: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_state_name: string
+          supplier_trade_name: string
+          supplier_website: string
+          supply_type: string
+          taxable_paise: number
+          total_paise: number
+        }
+        Insert: {
+          billing_cycle?: Database["public"]["Enums"]["billing_cycle"] | null
+          cgst_paise: number
+          created_by?: string | null
+          description: string
+          discount_paise: number
+          financial_year: string
+          gross_paise: number
+          id?: string
+          igst_paise: number
+          issue_date: string
+          issued_at: string
+          layout_version?: number
+          needs_review: boolean
+          number: string
+          paid_at?: string | null
+          payment_id: string
+          payment_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          payment_source: Database["public"]["Enums"]["subscription_payment_source"]
+          period_first_day?: string | null
+          period_last_day?: string | null
+          place_of_supply_code: string
+          place_of_supply_name: string
+          plan_name?: string | null
+          purpose: string
+          rate_bps: number
+          razorpay_payment_id?: string | null
+          recipient_address_line1?: string | null
+          recipient_address_line2?: string | null
+          recipient_city?: string | null
+          recipient_gstin?: string | null
+          recipient_is_sez: boolean
+          recipient_legal_name: string
+          recipient_pincode?: string | null
+          recipient_source: string
+          recipient_state_code: string
+          recipient_state_name: string
+          recipient_trade_name?: string | null
+          replaces_invoice_id?: string | null
+          restaurant_id: string
+          reverse_charge?: boolean
+          review_reasons?: string[]
+          sac: string
+          seq: number
+          sgst_paise: number
+          signing_mode: string
+          supplier_address_line1: string
+          supplier_address_line2?: string | null
+          supplier_cin: string
+          supplier_city: string
+          supplier_email: string
+          supplier_gstin: string
+          supplier_legal_name: string
+          supplier_phone: string
+          supplier_pincode: string
+          supplier_state_code: string
+          supplier_state_name: string
+          supplier_trade_name: string
+          supplier_website: string
+          supply_type: string
+          taxable_paise: number
+          total_paise: number
+        }
+        Update: {
+          billing_cycle?: Database["public"]["Enums"]["billing_cycle"] | null
+          cgst_paise?: number
+          created_by?: string | null
+          description?: string
+          discount_paise?: number
+          financial_year?: string
+          gross_paise?: number
+          id?: string
+          igst_paise?: number
+          issue_date?: string
+          issued_at?: string
+          layout_version?: number
+          needs_review?: boolean
+          number?: string
+          paid_at?: string | null
+          payment_id?: string
+          payment_mode?:
+            | Database["public"]["Enums"]["manual_payment_mode"]
+            | null
+          payment_source?: Database["public"]["Enums"]["subscription_payment_source"]
+          period_first_day?: string | null
+          period_last_day?: string | null
+          place_of_supply_code?: string
+          place_of_supply_name?: string
+          plan_name?: string | null
+          purpose?: string
+          rate_bps?: number
+          razorpay_payment_id?: string | null
+          recipient_address_line1?: string | null
+          recipient_address_line2?: string | null
+          recipient_city?: string | null
+          recipient_gstin?: string | null
+          recipient_is_sez?: boolean
+          recipient_legal_name?: string
+          recipient_pincode?: string | null
+          recipient_source?: string
+          recipient_state_code?: string
+          recipient_state_name?: string
+          recipient_trade_name?: string | null
+          replaces_invoice_id?: string | null
+          restaurant_id?: string
+          reverse_charge?: boolean
+          review_reasons?: string[]
+          sac?: string
+          seq?: number
+          sgst_paise?: number
+          signing_mode?: string
+          supplier_address_line1?: string
+          supplier_address_line2?: string | null
+          supplier_cin?: string
+          supplier_city?: string
+          supplier_email?: string
+          supplier_gstin?: string
+          supplier_legal_name?: string
+          supplier_phone?: string
+          supplier_pincode?: string
+          supplier_state_code?: string
+          supplier_state_name?: string
+          supplier_trade_name?: string
+          supplier_website?: string
+          supply_type?: string
+          taxable_paise?: number
+          total_paise?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tax_invoices_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_invoices_place_of_supply_code_fkey"
+            columns: ["place_of_supply_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "tax_invoices_recipient_state_code_fkey"
+            columns: ["recipient_state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "tax_invoices_replaces_invoice_id_fkey"
+            columns: ["replaces_invoice_id"]
+            isOneToOne: true
+            referencedRelation: "tax_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_invoices_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_invoices_supplier_state_code_fkey"
+            columns: ["supplier_state_code"]
+            isOneToOne: false
+            referencedRelation: "gst_states"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
       trial_claims: {
         Row: {
           created_at: string
@@ -3330,6 +4395,7 @@ export type Database = {
       }
       admin_sample_bill: { Args: never; Returns: Json }
       admin_save_addon_group: { Args: { p_group: Json }; Returns: string }
+      admin_save_billing_details: { Args: { p_details: Json }; Returns: Json }
       admin_save_menu_item: { Args: { p_item: Json }; Returns: string }
       admin_set_waiter_on_duty: {
         Args: { p_on_duty: boolean; p_waiter_id: string }
@@ -3603,10 +4669,18 @@ export type Database = {
         Args: { p_colour: string; p_name: string }
         Returns: string
       }
+      platform_credit_tax_invoice_in_error: {
+        Args: { p_invoice_id: string; p_request: Json }
+        Returns: Json
+      }
       platform_data_export: { Args: { p_restaurant_id: string }; Returns: Json }
       platform_delete_tag: { Args: { p_tag_id: string }; Returns: undefined }
       platform_delete_view: { Args: { p_id: string }; Returns: undefined }
       platform_digest: { Args: { p_day?: string }; Returns: Json }
+      platform_dismiss_razorpay_finding: {
+        Args: { p_id: string; p_kind: string; p_reason: string }
+        Returns: Json
+      }
       platform_edit_note: {
         Args: { p_body: string; p_note_id: string }
         Returns: undefined
@@ -3654,6 +4728,14 @@ export type Database = {
       platform_list_notes: { Args: { p_restaurant_id: string }; Returns: Json }
       platform_list_offers: { Args: never; Returns: Json }
       platform_list_payments: { Args: { p_filters: Json }; Returns: Json }
+      platform_list_pending_tax_documents: {
+        Args: { p_filters: Json }
+        Returns: Json
+      }
+      platform_list_razorpay_findings: {
+        Args: { p_filters: Json }
+        Returns: Json
+      }
       platform_list_restaurants: { Args: { p_filters: Json }; Returns: Json }
       platform_list_standees: {
         Args: { p_page?: number; p_status?: string }
@@ -3664,6 +4746,7 @@ export type Database = {
         Args: { p_filters: Json }
         Returns: Json
       }
+      platform_list_tax_documents: { Args: { p_filters: Json }; Returns: Json }
       platform_list_team: { Args: never; Returns: Json }
       platform_mark_alerts_seen: { Args: { p_seen: string }; Returns: string }
       platform_metrics_backfill_usage: {
@@ -3686,8 +4769,24 @@ export type Database = {
         Args: { p_payment: Json; p_restaurant_id: string }
         Returns: Json
       }
+      platform_record_razorpay_payment: {
+        Args: { p_event: Json; p_payment_id: string }
+        Returns: Json
+      }
+      platform_record_razorpay_refund: {
+        Args: { p_event: Json; p_refund_id: string }
+        Returns: Json
+      }
+      platform_record_refund: {
+        Args: { p_payment_id: string; p_refund: Json }
+        Returns: Json
+      }
       platform_record_setup_fee: {
         Args: { p_payment: Json; p_restaurant_id: string }
+        Returns: Json
+      }
+      platform_reissue_tax_invoice: {
+        Args: { p_invoice_id: string; p_request: Json }
         Returns: Json
       }
       platform_remove_override: {
@@ -3747,6 +4846,10 @@ export type Database = {
         Args: { p_announcement: Json; p_announcement_id?: string }
         Returns: Json
       }
+      platform_save_billing_details: {
+        Args: { p_details: Json; p_restaurant_id: string }
+        Returns: Json
+      }
       platform_save_offer: {
         Args: { p_offer: Json; p_offer_id?: string }
         Returns: Json
@@ -3765,6 +4868,10 @@ export type Database = {
         Returns: string
       }
       platform_search: { Args: { p_q: string }; Returns: Json }
+      platform_send_tax_document_again: {
+        Args: { p_document_id: string }
+        Returns: Json
+      }
       platform_set_account_manager: {
         Args: { p_restaurant_id: string; p_user_id: string }
         Returns: undefined
@@ -3802,6 +4909,25 @@ export type Database = {
         Returns: Json
       }
       platform_system: { Args: never; Returns: Json }
+      platform_tax_document_health: { Args: never; Returns: Json }
+      platform_tax_document_pdfs: { Args: { p_ids: string[] }; Returns: Json }
+      platform_tax_document_signing: {
+        Args: { p_number: string }
+        Returns: Json
+      }
+      platform_tax_documents_to_sign: {
+        Args: { p_limit: number }
+        Returns: Json
+      }
+      platform_tax_register: {
+        Args: {
+          p_after?: string
+          p_from: string
+          p_limit?: number
+          p_to: string
+        }
+        Returns: Json
+      }
       platform_team: { Args: never; Returns: Json }
       platform_unfinished_signups: { Args: never; Returns: Json }
       platform_update_lead: {
@@ -3824,6 +4950,19 @@ export type Database = {
       platform_upgrade_opportunities: { Args: never; Returns: Json }
       platform_usage_report: {
         Args: { p_compare?: boolean; p_from: string; p_to: string }
+        Returns: Json
+      }
+      razorpay_check_subscriptions: {
+        Args: { p_subscriptions: Json }
+        Returns: Json
+      }
+      razorpay_flag_unrecorded: { Args: { p_found: Json }; Returns: Json }
+      razorpay_flag_unrecorded_refunds: {
+        Args: { p_found: Json }
+        Returns: Json
+      }
+      razorpay_payment_links_to_check: {
+        Args: { p_limit: number; p_since: string }
         Returns: Json
       }
       razorpay_record_webhook: {
@@ -3875,6 +5014,14 @@ export type Database = {
       restaurant_export_release: {
         Args: { p_claim_id: string; p_export_id: string }
         Returns: boolean
+      }
+      restaurant_export_tax_document_pdfs: {
+        Args: { p_ids: string[]; p_restaurant_id: string }
+        Returns: Json
+      }
+      restaurant_export_tax_documents: {
+        Args: { p_restaurant_id: string }
+        Returns: Json
       }
       restaurant_exports_to_remove: {
         Args: { p_limit?: number }
@@ -3978,6 +5125,14 @@ export type Database = {
         Args: { p_request_id: string; p_status: string }
         Returns: Json
       }
+      store_signed_tax_document: {
+        Args: { p_id: string; p_kind: string; p_pdf: string }
+        Returns: Json
+      }
+      store_unsigned_tax_document: {
+        Args: { p_id: string; p_kind: string; p_pdf: string }
+        Returns: Json
+      }
       storefront_photos_to_remove: {
         Args: { p_limit?: number }
         Returns: string[]
@@ -4023,6 +5178,32 @@ export type Database = {
         Returns: string[]
       }
       support_sessions_close_expired: { Args: never; Returns: number }
+      tax_document_email_claim: { Args: { p_at?: string }; Returns: Json }
+      tax_document_email_outcome: {
+        Args: {
+          p_at?: string
+          p_attempt: number
+          p_email_id: string
+          p_error?: string
+          p_generation: number
+          p_outcome: string
+          p_provider_id?: string
+        }
+        Returns: string
+      }
+      tax_document_pdf: {
+        Args: { p_id: string; p_kind: string; p_variant?: string }
+        Returns: Json
+      }
+      tax_document_pending_retry: { Args: { p_at?: string }; Returns: Json }
+      tax_documents_to_draw: {
+        Args: { p_exclude?: string[]; p_limit?: number }
+        Returns: {
+          id: string
+          kind: string
+          number: string
+        }[]
+      }
     }
     Enums: {
       actor_type: "staff" | "customer" | "system" | "platform_admin"

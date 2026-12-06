@@ -154,3 +154,142 @@ test('the daily digest goes out once a day', async ({ request }) => {
   expect(runs.data).toHaveLength(2);
   expect(runs.data!.every((run) => run.ok)).toBe(true);
 });
+
+test('GST invoice work shows on Home for money, and an invoice to review leaves once corrected', async ({
+  page,
+}) => {
+  // Paid by hand, straight into the table, by a restaurant with no billing details: its tax invoice
+  // is issued with it, made out from its profile, and waits for the PC (the e2e database signs in
+  // PC batches). Numbers are never asserted: the e2e database's series is shared.
+  const restaurant = await createTestRestaurant({ prefix: 'home-gst', billingDetails: false });
+  const db = adminClient();
+  const { data: payment } = await db
+    .from('subscription_payments')
+    .insert({
+      restaurant_id: restaurant.restaurantId,
+      source: 'manual',
+      manual_mode: 'upi',
+      amount_paise: 106082,
+      paid_at: new Date().toISOString(),
+      gst_bps: 1800,
+    })
+    .select('id')
+    .single()
+    .throwOnError();
+  const { data: invoice } = await db
+    .from('tax_invoices')
+    .select('number, needs_review')
+    .eq('payment_id', payment!.id)
+    .single()
+    .throwOnError();
+  expect(invoice!.needs_review).toBe(true);
+
+  // Home lists the oldest 5 invoices to review, and the e2e database keeps other runs' leftovers:
+  // those are snoozed for this member, so this test's own invoice is among the rows.
+  const finance = await createPlatformAdmin('home-gst', 'finance');
+  const { data: others } = await db
+    .from('tax_invoices')
+    .select('id')
+    .eq('needs_review', true)
+    .neq('payment_id', payment!.id)
+    .order('issued_at')
+    .throwOnError();
+  if (others!.length > 0) {
+    await db
+      .from('platform_snoozes')
+      .insert(
+        others!.map((other) => ({
+          admin_id: finance.userId,
+          item_key: `invoice_review:${other.id}`,
+          until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        })),
+      )
+      .throwOnError();
+  }
+  await logInAsPlatformAdmin(page, finance);
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
+
+  // A summary, with the page that lists them.
+  const documents = page.getByRole('region', { name: /^GST invoices and credit notes \(\d+\)$/ });
+  const toSign = documents
+    .getByRole('listitem')
+    .filter({ hasText: 'Invoices and credit notes to sign' });
+  await expect(toSign).toContainText(/\d+ waiting/);
+  await expect(
+    toSign.getByRole('link', { name: 'Open To sign: invoices and credit notes to sign' }),
+  ).toHaveAttribute('href', '/super/money/signing');
+
+  // The invoice made out from the profile, with its restaurant and what to do.
+  const review = page.getByRole('region', {
+    name: /^Invoices made out without billing details \(\d+\)$/,
+  });
+  const row = review.getByRole('listitem').filter({ hasText: restaurant.name });
+  await expect(row).toContainText(`Tax invoice ${invoice!.number}`);
+  await expect(row).toContainText('Needs review (no billing details)');
+  await row.getByRole('link', { name: `Open billing: ${restaurant.name}` }).click();
+  await expect(page).toHaveURL(/\/billing#section-billing-details$/);
+
+  // Its billing details, then Correct and reissue.
+  const main = page.getByRole('main');
+  const details = main.getByRole('region', { name: 'Billing details' });
+  await details.getByRole('button', { name: 'Add billing details' }).click();
+  const form = details.getByRole('form', { name: 'Billing details' });
+  await form.getByLabel('Legal name').fill('Sample Kitchen Private Limited');
+  await form.getByLabel('Address line 1').fill('12 MG Road');
+  await form.getByLabel('City').fill('Indore');
+  await form.getByLabel('State', { exact: true }).selectOption({ label: 'Madhya Pradesh (23)' });
+  await form.getByLabel('PIN code').fill('452001');
+  await form.getByRole('button', { name: 'Save billing details' }).click();
+  await expect(details).toContainText('Madhya Pradesh (23)');
+  const paid = main
+    .getByRole('table', { name: 'Payments' })
+    .getByRole('row')
+    .filter({ hasText: invoice!.number });
+  await paid.getByRole('button', { name: `Manage ${invoice!.number}` }).click();
+  await page.getByRole('menuitem', { name: 'Correct and reissue…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Why').fill('Made out before the billing details came');
+  await dialog.getByRole('button', { name: 'Correct and reissue' }).click();
+  await expect(
+    page.getByText(
+      /^Credit note CN\/\d{4}-\d{2}\/\d{5} and invoice MM\/\d{4}-\d{2}\/\d{5} issued\.$/,
+    ),
+  ).toBeVisible();
+
+  // Corrected, it is no longer to review.
+  await page.goto('/super');
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: /^Invoices made out without billing details \(\d+\)$/ })
+      .getByRole('listitem')
+      .filter({ hasText: restaurant.name }),
+  ).toHaveCount(0);
+
+  // A summary is snoozed as it was seen: gone, unless what it says changes (another test's document
+  // to sign brings it back with another count, which is what such a snooze is for).
+  const summary = page
+    .getByRole('region', { name: /^GST invoices and credit notes \(\d+\)$/ })
+    .getByRole('listitem')
+    .filter({ hasText: 'Invoices and credit notes to sign' });
+  const seen = (await summary.locator('p').textContent())!;
+  expect(seen).toMatch(/\d+ waiting/);
+  await summary.getByRole('button', { name: 'Snooze Invoices and credit notes to sign' }).click();
+  await page.getByRole('menuitem', { name: 'For 1 day' }).click();
+  await expect(page.getByText('Snoozed for 1 day')).toBeVisible();
+  await expect(summary.filter({ hasText: seen })).toHaveCount(0);
+});
+
+test('Sales sees no GST invoice work on Home', async ({ page }) => {
+  await logInAsPlatformAdmin(page, await createPlatformAdmin('home-gst-sales', 'sales'));
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Needs attention/ })).toBeVisible();
+  for (const name of [
+    /^Razorpay money not recorded/,
+    /^GST invoices and credit notes/,
+    /^Invoices and credit notes not issued/,
+    /^Invoices made out without billing details/,
+  ]) {
+    await expect(page.getByRole('region', { name })).toHaveCount(0);
+  }
+});

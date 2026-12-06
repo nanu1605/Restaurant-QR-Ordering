@@ -125,6 +125,12 @@ select is(
   array[1798000, 99000]::bigint[],
   'two years: the discount for the one charge it had left'
 );
+select is(
+  (select array[i.gross_paise, i.discount_paise, i.taxable_paise] from public.tax_invoices i
+   join public.subscription_payments p on p.id = i.payment_id where p.restaurant_id = :'yearly'),
+  array[1798000, 99000, 1699000]::bigint[],
+  'its tax invoice: the list price, the discount, and what was charged for (docs/DECISIONS.md SA-104)'
+);
 
 -- ─── A custom price for a restaurant paying by hand ─────────────────────────
 select tests.authenticate_as_platform_admin(:'finance');
@@ -143,6 +149,9 @@ select throws_ok(format($$select public.platform_set_deal(%L, '{"plan_code": "gr
 select throws_ok(format($$select public.platform_set_deal(%L, '{"plan_code": "growth",
   "billing_cycle": "monthly", "price_paise": 70000}')$$, :'manual'),
   'P0001', 'INVALID_INPUT', 'a custom price needs a reason');
+select throws_ok(format($$select public.platform_set_deal(%L, '{"plan_code": "growth",
+  "billing_cycle": "monthly", "price_paise": 69950, "reason": "x"}')$$, :'manual'),
+  'P0001', 'INVALID_INPUT', 'a custom price is whole rupees (docs/DECISIONS.md SA-104)');
 select public.platform_record_manual_payment(:'manual', jsonb_build_object(
   'amount_paise', 82600, 'mode', 'upi', 'billing_cycle', 'monthly',
   'period_start', current_date + 30, 'period_end', current_date + 59));
@@ -164,6 +173,17 @@ select is(
    where p.restaurant_id = :'manual' and p.amount_paise = 82600),
   array[89900, 19900, 70000]::bigint[],
   'a payment at the deal''s price records the list price and the discount'
+);
+select is(
+  (select array[i.gross_paise, i.discount_paise, i.taxable_paise] from public.tax_invoices i
+   join public.subscription_payments p on p.id = i.payment_id
+   where p.restaurant_id = :'manual' and p.amount_paise = 82600),
+  array[89900, 19900, 70000]::bigint[],
+  'and its tax invoice shows them'
+);
+select throws_ok(
+  format('update public.subscription_deals set price_paise = 69950 where restaurant_id = %L', :'manual'),
+  'P0001', 'INVALID_INPUT', 'the table holds whole-rupee deal prices for any writer'
 );
 select tests.authenticate_as_platform_admin(:'admin');
 select public.platform_change_plan(:'manual', 'starter');
@@ -245,6 +265,13 @@ select is(
    where p.razorpay_payment_id = 'pay_Sa650a'),
   array[89900, 18000]::bigint[],
   'the charge records its discount'
+);
+select is(
+  (select array[i.gross_paise, i.discount_paise, i.taxable_paise, i.cgst_paise, i.sgst_paise]
+   from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_Sa650a'),
+  array[89900, 18000, 71900, 6471, 6471]::bigint[],
+  'and its tax invoice: 899 less 180, then CGST and SGST on 719'
 );
 select throws_ok(format($$select public.subscription_checkout_deal(%L, 'growth', 'monthly', 'launch20')$$, :'auto'),
   'P0001', 'OFFER_ALREADY_USED', 'an offer is used once per restaurant');

@@ -4,6 +4,7 @@ import type { AccessInput } from '@/features/subscriptions/access-banner';
 import { autopayStartAt, autopayState, cancelsAtCycleEnd } from '@/features/subscriptions/autopay';
 import { feeGst, withGst } from '@/features/subscriptions/gst';
 import {
+  byPaidOn,
   daysUntil,
   formatPaidPeriod,
   subscriptionSummary,
@@ -276,5 +277,32 @@ describe('GST on MenuMesh fees', () => {
     expect(feeGst(1)).toBe(0);
     expect(feeGst(3)).toBe(1);
     expect(withGst(0)).toBe(0);
+  });
+});
+
+describe('the owner’s payments', () => {
+  it('are listed by when the money came, newest first, then by when each was recorded', () => {
+    const late = { id: 'late', paidAt: '2026-11-20T00:00:00Z', recordedAt: '2026-12-04T09:00:00Z' };
+    const online = {
+      id: 'online',
+      paidAt: '2026-12-01T10:00:00Z',
+      recordedAt: '2026-12-01T10:00:05Z',
+    };
+    const first = {
+      id: 'first',
+      paidAt: '2026-12-03T00:00:00Z',
+      recordedAt: '2026-12-03T08:00:00Z',
+    };
+    const second = {
+      id: 'second',
+      paidAt: '2026-12-03T00:00:00Z',
+      recordedAt: '2026-12-03T09:00:00Z',
+    };
+    expect(byPaidOn([late, online, first, second]).map((p) => p.id)).toEqual([
+      'second',
+      'first',
+      'online',
+      'late',
+    ]);
   });
 });

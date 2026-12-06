@@ -60,6 +60,18 @@ select is_empty(
   'no column-level write grants remain'
 );
 
+-- The PDFs of tax invoices and credit notes are read only through public.tax_document_pdf, which
+-- gives each caller the copy it may have (docs/DECISIONS.md SA-103).
+select is_empty(
+  $$
+    select grantee || ':' || privilege_type
+    from information_schema.role_table_grants
+    where table_schema = 'public' and table_name = 'tax_document_files'
+      and grantee in ('anon', 'authenticated', 'service_role')
+  $$,
+  'no API role reads or writes the tax document files directly'
+);
+
 select is_empty(
   $$
     select n.nspname || '.' || p.proname
@@ -268,9 +280,76 @@ select set_eq(
       ('public.admin_request_data_export'),
       ('public.admin_data_export'),
       ('public.platform_request_data_export'),
-      ('public.platform_data_export')
+      ('public.platform_data_export'),
+      -- GST invoices (14a)
+      ('public.admin_save_billing_details'),
+      ('public.platform_save_billing_details'),
+      ('public.platform_record_refund'),
+      ('public.platform_reissue_tax_invoice'),
+      ('public.platform_credit_tax_invoice_in_error'),
+      ('public.platform_record_razorpay_payment'),
+      ('public.platform_record_razorpay_refund'),
+      ('public.platform_dismiss_razorpay_finding'),
+      -- the PDFs: owners and money.view, through the function only
+      ('public.tax_document_pdf'),
+      -- signing on the PC: money.view lists what waits, money.record looks one up and stores it
+      ('public.platform_tax_documents_to_sign'),
+      ('public.platform_tax_document_signing'),
+      ('public.store_signed_tax_document'),
+      -- an invoice's or credit note's email sent again (money.record)
+      ('public.platform_send_tax_document_again'),
+      -- the register for the CA's export and the year's archive, and its PDFs (money.view)
+      ('public.platform_tax_register'),
+      ('public.platform_tax_document_pdfs'),
+      -- the Money group's GST register and Pending and held pages (money.view)
+      ('public.platform_list_tax_documents'),
+      ('public.platform_list_pending_tax_documents'),
+      -- the Money group's Razorpay check page (money.view)
+      ('public.platform_list_razorpay_findings'),
+      -- System health's counts of GST invoice work (money.view)
+      ('public.platform_tax_document_health')
   $$,
   'authenticated can execute only the allowlisted functions'
+);
+
+-- A restaurant's data export reads its invoices, credit notes and their PDFs as the server builds
+-- it (the service role) alone (SA-103).
+select set_eq(
+  $$
+    select n.nspname || '.' || p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('restaurant_export_tax_documents', 'restaurant_export_tax_document_pdfs')
+      and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+  $$,
+  $$
+    values ('public.restaurant_export_tax_documents'), ('public.restaurant_export_tax_document_pdfs')
+  $$,
+  'the data export''s readers of tax documents are executable by the server only'
+);
+
+-- The tax documents job's functions are the server's (the service role) alone (SA-109).
+select set_eq(
+  $$
+    select n.nspname || '.' || p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('tax_document_pending_retry', 'tax_documents_to_draw',
+        'tax_document_email_claim', 'tax_document_email_outcome', 'jobs_waiting')
+      and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+  $$,
+  $$
+    values ('public.tax_document_pending_retry'), ('public.tax_documents_to_draw'),
+           ('public.tax_document_email_claim'), ('public.tax_document_email_outcome'),
+           ('public.jobs_waiting')
+  $$,
+  'the tax documents job''s functions are executable by the server only'
 );
 
 -- Customers never call the database themselves: the server does, as service_role.
@@ -313,7 +392,9 @@ from unnest(array[
   'service_requests', 'menu_addon_groups', 'menu_addons', 'menu_item_addon_groups',
   'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
   'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
-  'announcement_emails', 'announcement_email_failures'
+  'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
+  'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'razorpay_unrecorded_refunds',
+  'tax_document_emails'
 ]) as t;
 
 select is_empty(
@@ -327,7 +408,9 @@ select is_empty(
       'service_requests', 'menu_addon_groups', 'menu_addons', 'menu_item_addon_groups',
       'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
       'support_request_events', 'support_screenshot_uploads', 'support_sessions', 'standees',
-      'announcement_emails', 'announcement_email_failures'
+      'announcement_emails', 'announcement_email_failures', 'restaurant_billing_details',
+      'tax_invoices', 'tax_document_pending', 'tax_credit_notes', 'subscription_refunds',
+      'razorpay_unrecorded_payments', 'razorpay_unrecorded_refunds', 'tax_document_emails'
     ]) as t
     where not exists (
       select 1

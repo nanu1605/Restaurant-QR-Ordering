@@ -76,3 +76,64 @@ test('ending the launch offer changes the pricing page and the next setup fee li
     await adminClient().from('platform_settings').update(original!).eq('id', 1).throwOnError();
   }
 });
+
+test('the Invoices section keeps the supplier, SACs and signing of GST invoices', async ({
+  page,
+}) => {
+  const { data: original } = await adminClient()
+    .from('platform_settings')
+    .select('invoice_sac_subscription, invoice_sac_setup_fee, invoice_signing')
+    .eq('id', 1)
+    .single()
+    .throwOnError();
+  const admin = await createPlatformAdmin('e2e-invoice-settings');
+
+  try {
+    await logInAsPlatformAdmin(page, admin);
+    await page.goto('/super/settings');
+    const section = page.getByRole('region', { name: 'Invoices' });
+    // When GST invoices began is said, never edited; the supplier prints as saved.
+    await expect(section.getByText(/^GST invoices began on /)).toBeVisible();
+    await expect(section.getByLabel('Email', { exact: true })).toHaveValue('support@menumesh.in');
+    // The GSTIN names the state; a signing service can't be chosen until one is set up.
+    await expect(section.getByLabel('State')).toBeDisabled();
+    await expect(
+      section.getByLabel('How documents are signed').locator('option[value="remote"]'),
+    ).toBeDisabled();
+    const save = section.getByRole('button', { name: 'Save invoice settings' });
+    await expect(save).toBeDisabled();
+    await expect(section.getByText('No changes to save.')).toBeVisible();
+
+    const sac = section.getByLabel('SAC for the setup fee');
+    await sac.fill('12345');
+    await save.click();
+    await expect(
+      section.getByText('A SAC has 6 digits and starts with 99, e.g. 998313.'),
+    ).toBeVisible();
+    await sac.fill('998314');
+    await save.click();
+    await expect(page.getByText('Invoice settings saved')).toBeVisible();
+    await expect(save).toBeDisabled();
+
+    const { data: saved } = await adminClient()
+      .from('platform_settings')
+      .select('invoice_sac_setup_fee')
+      .eq('id', 1)
+      .single()
+      .throwOnError();
+    expect(saved!.invoice_sac_setup_fee).toBe('998314');
+    // Audited, with only what changed.
+    const { data: audit } = await adminClient()
+      .from('audit_logs')
+      .select('after')
+      .eq('action', 'platform_settings.updated')
+      .eq('actor_user_id', admin.userId)
+      .throwOnError();
+    expect(audit).toHaveLength(1);
+    expect(Object.keys(audit![0]!.after as Record<string, unknown>)).toEqual([
+      'invoice_sac_setup_fee',
+    ]);
+  } finally {
+    await adminClient().from('platform_settings').update(original!).eq('id', 1).throwOnError();
+  }
+});

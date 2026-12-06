@@ -23,6 +23,46 @@ function tableList(labels: string): string {
   return names.length === 1 ? `Table ${names[0]}` : `Tables ${names.join(', ')}`;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A day a DETAIL gives as YYYY-MM-DD, as the screens print one: 17 Dec 2026. Else as given. */
+function dayText(day: string): string {
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(day);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  return match && month ? `${Number(match[3])} ${month} ${match[1]}` : day;
+}
+
+/**
+ * Why a signed PDF was refused (SIGNED_PDF_INVALID's DETAIL: src/features/invoices/signing.ts
+ * SIGNED_PDF_PROBLEMS, the database's private.signed_pdf_problem).
+ */
+export const SIGNED_PDF_MESSAGES: Record<string, string> = {
+  too_large:
+    'A signed PDF is at most 1.5 MB. Upload the file the signing tool saved from the batch.',
+  not_pdf: 'This file isn’t a PDF. Upload the signed PDF the signing tool saved.',
+  not_appended:
+    'This file isn’t the batch’s PDF with a signature added after it. Sign the file from the batch in append mode (an incremental update), without opening and saving it first.',
+  no_signature: 'No signature was found in this file. Sign it, then upload the signed file.',
+  byte_range:
+    'The signature in this file isn’t laid out as a PDF signature should be. Sign the batch’s file again.',
+  not_to_end:
+    'Something was added after the signature (such as LTV data saved as a later revision), or the file is cut short. Sign the batch’s file again, adding nothing after signing.',
+  contents:
+    'The signature in this file is empty, a placeholder or out of place. Sign the batch’s file again.',
+  not_incremental:
+    'The signature wasn’t appended to the batch’s file as one update. Sign it again in append mode, in one step.',
+  changes_document:
+    'This file changes the document itself, not only adding a signature: its page, what the page shows, or a stamp, comment or other mark added to it. Sign the batch’s file again with the signing tool alone, adding nothing else.',
+  signature_box:
+    'The visible signature isn’t in the signature box (bottom right, above “Authorised signatory”). Sign the batch’s file again with the signature placed in that box.',
+};
+
+function signedPdfMessage(problem: string): string {
+  return Object.hasOwn(SIGNED_PDF_MESSAGES, problem)
+    ? SIGNED_PDF_MESSAGES[problem]!
+    : 'This signed PDF can’t be used. Sign the batch’s file again.';
+}
+
 const MESSAGES: Record<string, Message> = {
   FORBIDDEN: "You don't have permission to do that.",
   NOT_FOUND: 'That no longer exists. Refresh the page and try again.',
@@ -104,6 +144,77 @@ const MESSAGES: Record<string, Message> = {
   PERSONAL_DATA_REMOVED: 'Its personal data has been removed, so this can’t be done.',
   EXPORT_TOO_SOON: 'A download was prepared in the last hour. Use that one, or try again later.',
   WEBHOOK_NOT_FAILED: 'This event has already been processed. Refresh the page.',
+
+  // GST invoices: billing details, the supplier and signing (docs/DECISIONS.md SA-101 to SA-108)
+  GSTIN_INVALID: 'That GSTIN isn’t valid. Check it against the GST registration certificate.',
+  GSTIN_STATE_MISMATCH: 'Choose the GSTIN’s state: its first two digits are the state code.',
+  SEZ_NEEDS_GSTIN: 'An SEZ unit or developer has a GSTIN of its own. Enter it.',
+  SIGNING_MODE_UNAVAILABLE: (mode) =>
+    mode === 'none'
+      ? 'Unsigned invoices are for local testing only. Keep the daily PC batches.'
+      : 'No signing service is set up yet. Keep the daily PC batches.',
+  PAYMENT_ALREADY_RECORDED: 'This payment is recorded already. Refresh the page to see it.',
+  RECEIVED_BEFORE_TAX_INVOICES: (day) =>
+    `Money received before ${day ? dayText(day) : 'GST invoices began'} was invoiced by hand (the MMH series). Record it as invoiced by hand.`,
+  SERIES_FULL: (series) =>
+    `The ${series || 'year’s'} series has used all 99,999 numbers. Contact the developer to add a series.`,
+  // Refunds and credit notes (docs/DECISIONS.md SA-110)
+  REFUND_EXCEEDS_PAYMENT: (left) =>
+    !/^\d+$/.test(left)
+      ? 'That’s more than is left of this payment to refund.'
+      : Number(left) > 0
+        ? `Only ${formatINR(Number(left))} of this payment is left to refund.`
+        : 'This payment has been refunded in full already.',
+  REFUND_IN_RAZORPAY:
+    'This payment came through Razorpay: refund it in the Razorpay Dashboard. The refund and its credit note are recorded when Razorpay reports it.',
+  INVOICE_REPLACED: 'This invoice has been corrected and reissued. Use the newer invoice.',
+  INVOICE_ALREADY_CREDITED: 'This invoice already has a credit note, so it can’t be reissued.',
+  INVOICE_FULLY_CREDITED: 'This invoice has been credited in full already.',
+  CREDIT_NOTE_TIME_LIMIT: (day) =>
+    `Credit notes against this invoice could be issued until ${day ? dayText(day) : '30 November after its financial year'}. Ask the CA how to adjust it.`,
+  REISSUE_YEAR_CLOSED: (year) =>
+    `This invoice is from ${year ? `financial year ${year}` : 'a financial year'}, which has ended, so it can’t be reissued here. Ask the CA how to correct it.`,
+  BILLING_DETAILS_REQUIRED:
+    'Add the restaurant’s billing details first: the new invoice is made out to them.',
+  // Record from Razorpay (docs/DECISIONS.md SA-111); PAYMENT_ALREADY_RECORDED is above.
+  RAZORPAY_PAYMENT_NOT_CAPTURED: (status) =>
+    `Razorpay shows this payment as ${status || 'not captured'}: no money was taken, so there is nothing to record.`,
+  RAZORPAY_PAYMENT_NOT_OURS:
+    'This payment names no MenuMesh restaurant, so it isn’t recorded here. Check the payment ID.',
+  RAZORPAY_RECOVERY_FAILED: (code) =>
+    `It couldn’t be recorded${code ? ` (${code})` : ''}. Nothing was saved: try again, or ask the developer.`,
+  REFUND_ALREADY_RECORDED: 'This refund is recorded already. Refresh the page to see it.',
+  REFUND_PAYMENT_NOT_RECORDED: (payment) =>
+    `The payment this refunds${payment ? ` (${payment})` : ''} isn’t recorded in MenuMesh. Record it from Razorpay first, then the refund.`,
+  RAZORPAY_REFUND_NOT_PROCESSED: (status) =>
+    status === 'failed'
+      ? 'Razorpay shows this refund as failed: no money went back, so there is nothing to record.'
+      : `Razorpay shows this refund as ${status || 'not processed'}: record it once Razorpay has processed it.`,
+  // Signing on the PC (docs/DECISIONS.md SA-108)
+  SIGNED_PDF_NAME: (number) =>
+    number
+      ? `No invoice or credit note is numbered ${number}. Keep each file’s name as the batch gave it.`
+      : 'This file’s name holds no document number, and it isn’t the signed PDF of a document waiting to be signed. Upload the files from the batch, named as the batch gave them (such as MM-2026-27-00001.pdf).',
+  SIGNED_PDF_INVALID: signedPdfMessage,
+  SIGNED_PDF_OTHER_DOCUMENT: (number) =>
+    `This file is ${number || 'another document'}’s, not the one its name says. Keep each file’s name as the batch gave it.`,
+  SIGNING_MODE_MISMATCH: (mode) =>
+    mode === 'none'
+      ? 'This document isn’t signed: its unsigned PDF is the one the restaurant receives.'
+      : mode === 'remote'
+        ? 'This document is signed by the signing service, not on the PC.'
+        : 'This document is signed on the PC: upload its signed PDF from the batch.',
+  TAX_DOCUMENT_ALREADY_SIGNED: (number) =>
+    `${number || 'This document'} is signed already, with another file, and that copy stays. Check which batch you are uploading.`,
+  UNSIGNED_PDF_MISSING: (number) =>
+    `The PDF of ${number || 'this document'} hasn’t been drawn yet. Download a batch, then sign the file from it.`,
+  // Emailing invoices and credit notes (docs/DECISIONS.md SA-109)
+  EMAIL_PENDING: (number) =>
+    `The email of ${number || 'this document'} is on its way already: it is being sent, or will be within 5 minutes. Refresh the page then.`,
+  EMAIL_NOT_QUEUED: (number) =>
+    `${number || 'This document'} isn’t ready to email yet: it goes by itself once the copy the restaurant receives is ready (signed, for a document signed on the PC).`,
+  NO_EMAIL_RECIPIENT: (number) =>
+    `There’s no one to send ${number || 'it'} to: the restaurant has no active owner, and no email address or not a valid one. Add or correct its address first, or download the PDF and send it yourself.`,
 
   // Menu
   INVALID_CATEGORY_NAME: 'Enter a category name of up to 60 characters.',
@@ -206,4 +317,12 @@ export function dbErrorMessage(error: DbErrorLike): string | null {
   const message = MESSAGES[code];
   if (message === undefined) return null;
   return typeof message === 'function' ? message(error.details?.trim() ?? '') : message;
+}
+
+/**
+ * The words for a refusal a screen can see coming (a button it disables, a form it doesn't open),
+ * the same as the database's when it refuses: one wording for both.
+ */
+export function refusalMessage(code: string, detail = ''): string {
+  return dbErrorMessage({ code: 'P0001', message: code, details: detail }) ?? GENERIC_ERROR;
 }

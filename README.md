@@ -131,7 +131,14 @@ platform admin nothing.
   Activity, Notes (the team's only), Documents, Support view and Menu imports. Its Actions menu extends the trial, changes the plan, records a payment
   received outside Razorpay, sends a Razorpay payment link (months of the plan, or the setup fee),
   syncs with Razorpay, cancels autopay, adds a note, and suspends or unsuspends; the owner's login
-  on Overview gets a new password.
+  on Overview gets a new password. A payment or a link needs the restaurant's billing details
+  first, which its Billing tab shows with each payment's GST tax invoice, the invoice's email and
+  a Manage menu (downloads, refunds of payments recorded by hand, Correct and reissue, Credit in
+  error, Send email again), and its credit notes.
+- **GST invoices** (Money; Admin and Finance): the **GST register** with the month's export for
+  the CA and the financial year's archive of PDFs, **To sign** (the daily batch the director signs
+  on the PC, then uploads), **Pending and held**, and **Razorpay check** (payments and refunds no
+  webhook reported, recorded from Razorpay). See docs/RUNBOOK.md, GST invoices.
 - **Onboard restaurant**: details → owner login → tax → plan and trial, then the login details to
   hand over.
 - **Support view**: the restaurant's menu, tables, live board and Total orders, read-only. Each
@@ -143,7 +150,8 @@ platform admin nothing.
   the screenshot, internal notes and history. A new request emails the support address set in
   Platform settings and shows in the alerts bell.
 - **Platform settings**: trial and grace days, the setup fee, its launch discount and the offer's
-  last day, and the support phone and email. Every change is in the audit log.
+  last day, and the support phone and email; under **Invoices**, MenuMesh's particulars as printed
+  on its tax invoices, the SACs and how documents are signed. Every change is in the audit log.
 
 A platform admin who loses their phone can't pass the second factor. Remove their authenticator in
 the Supabase SQL editor, and they enrol again on the next login:
@@ -192,11 +200,14 @@ dish (Half, Full). The Import menu page has a sample file to download.
 
 ### Subscriptions (Razorpay)
 
-Owners pay for MenuMesh on **Subscription** (owners only): pick a plan and Monthly or Yearly, then
-authorise autopay by UPI or card in Razorpay Checkout. The first payment waits until a running
-trial or paid period ends. Owners can cancel autopay; it stops at the end of the paid period.
-Razorpay's webhooks keep the subscription up to date: paid, payment failed (7 days' grace, then
-ordering pauses at the next business-day start), paid again, ended.
+Owners pay for MenuMesh on **Subscription** (owners only): save the billing details, pick a plan
+and Monthly or Yearly, then authorise autopay by UPI or card in Razorpay Checkout. The first
+payment waits until a running trial or paid period ends. Owners can cancel autopay; it stops at the
+end of the paid period. Razorpay's webhooks keep the subscription up to date: paid, payment failed
+(7 days' grace, then ordering pauses at the next business-day start), paid again, ended; refunds
+come the same way. Every payment gets MenuMesh's GST tax invoice (`MM/2026-27/00001`) and every
+refund a credit note (`CN/…`): signed, emailed with the PDF and listed with the payments on
+Subscription (docs/DECISIONS.md SA-101 to SA-112).
 
 Set in `.env.local` (test-mode keys from the Razorpay dashboard):
 
@@ -225,8 +236,10 @@ pnpm razorpay:event --restaurant demo --event payment-link --months 3
 Events: `authenticated`, `activated`, `charged`, `pending`, `halted`, `cancelled`, `completed`,
 `payment-link`, `setup-fee`. A restaurant without a Razorpay subscription gets a made-up one first.
 For real test-mode webhooks, expose the app through a tunnel Razorpay accepts (zrok) or use
-staging, and register `…/api/webhooks/razorpay` with the `subscription.*` and
-`payment_link.paid` events.
+staging, and register `…/api/webhooks/razorpay` with the `subscription.*`, `payment_link.paid`,
+`refund.processed` and `refund.failed` events. Each night the daily cron's `razorpay check` step
+looks in Razorpay for payments and refunds no webhook reported and lists them on `/super` → Money
+→ Razorpay check (docs/DECISIONS.md SA-111); without the keys it is skipped.
 
 The setup fee a payment link suggests is the fee (₹999) less the launch discount (₹500 for now),
 plus GST; `/pricing` shows both. Change them in `/super` → Platform settings: a discount of 0, or a
@@ -250,12 +263,13 @@ numbers and today's Needs attention counts, once a day (docs/DECISIONS.md SA-31)
 With a real key it emails the addresses in your local database.
 
 A third route, `/api/cron/jobs`, is the every-minute job (docs/DECISIONS.md VPS-25, VPS-29). It
-builds data exports that wait, writes the Hindi names that still wait and sends the emails of
-announcements that have started, so that work a restart cut off carries on within a minute or two.
-The scheduler on the VPS calls it; on Vercel nothing does, and the `after()` work and the daily
-cron do it as before. It takes the same `CRON_SECRET` bearer, answers at once with the kinds it
-started (`data_exports`, `hindi_names`, `announcement_emails`), and `?kinds=` keeps it to some of
-them. Run it by hand with
+builds data exports that wait, writes the Hindi names that still wait, sends the emails of
+announcements that have started, and finishes GST tax invoices and credit notes (issues again those
+whose issuing failed, draws their PDFs and sends their emails, SA-109), so that work a restart cut
+off carries on within a minute or two. The scheduler on the VPS calls it; on Vercel nothing does,
+and the `after()` work and the daily cron do it as before. It takes the same `CRON_SECRET` bearer,
+answers at once with the kinds it started (`data_exports`, `hindi_names`, `announcement_emails`,
+`tax_documents`), and `?kinds=` keeps it to some of them. Run it by hand with
 `curl -H "Authorization: Bearer <CRON_SECRET>" "http://localhost:3000/api/cron/jobs?kinds=data_exports"`.
 It works on every restaurant in your local database, so always name a kind.
 

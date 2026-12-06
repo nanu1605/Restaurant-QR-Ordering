@@ -8,7 +8,13 @@ import { RESTAURANT_CODE_PATTERN, USERNAME_PATTERN } from '@/lib/auth/staff-emai
 import { addDays, isDate } from '@/lib/date-range';
 import { hasNoHiddenCharacters } from '@/lib/person-name';
 
-import { ACQUISITION_CHANNELS, MANUAL_MODES } from './platform';
+import {
+  ACQUISITION_CHANNELS,
+  MANUAL_MODES,
+  RAZORPAY_FINDING_IDS,
+  RAZORPAY_FINDING_KINDS,
+  todayInIndia,
+} from './platform';
 
 /** Super-admin forms (spec §13.4), shared by the dialogs and the server actions. */
 
@@ -37,6 +43,18 @@ export const changePlanSchema = z.object({
 });
 export type ChangePlanInput = z.input<typeof changePlanSchema>;
 
+/**
+ * What is wrong with a day money was received, or null: a date, not after today in India, and
+ * not more than a year back. The database checks the same.
+ */
+export function receivedOnMessage(day: string, now = new Date()): string | null {
+  const today = todayInIndia(now);
+  if (!isDate(day)) return 'Choose a date.';
+  if (day > today) return 'Choose today or an earlier day.';
+  if (day < addDays(today, -365)) return 'Choose a day in the last year.';
+  return null;
+}
+
 export const manualPaymentSchema = z
   .object({
     // A setup fee has no billing cycle or period (docs/DECISIONS.md SA-8).
@@ -51,8 +69,21 @@ export const manualPaymentSchema = z
     periodStart: z.string(),
     periodEnd: z.string(),
     notes: z.string().trim().max(500, 'Use 500 characters or fewer.'),
+    // The day the money arrived ('YYYY-MM-DD', India), the payment date on its tax invoice
+    // (docs/DECISIONS.md SA-101): today when left out (an older caller); given, it must be a day,
+    // so a field emptied by hand is asked for rather than quietly taken as today.
+    receivedOn: z.string().optional(),
+    // One per form opened, so a payment sent twice is recorded once.
+    clientRequestId: z.uuid().optional(),
+    // Money received before tax invoices began, whose invoice was made by hand (the MMH series):
+    // recorded with no MM invoice. The database refuses it for money received since.
+    invoicedByHand: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
+    const receivedOnProblem = value.receivedOn !== undefined && receivedOnMessage(value.receivedOn);
+    if (receivedOnProblem) {
+      ctx.addIssue({ code: 'custom', path: ['receivedOn'], message: receivedOnProblem });
+    }
     if (value.purpose === 'setup_fee') return;
     for (const key of ['periodStart', 'periodEnd'] as const) {
       if (!isDate(value[key]))
@@ -97,6 +128,41 @@ export const paymentLinkSchema = z
     }
   });
 export type PaymentLinkInput = z.input<typeof paymentLinkSchema>;
+
+// Record from Razorpay (docs/DECISIONS.md SA-111): a payment the webhook missed, by its id.
+export const recordFromRazorpaySchema = z.object({
+  paymentId: z
+    .string()
+    .trim()
+    .regex(/^pay_[A-Za-z0-9]{1,40}$/, 'Enter the Razorpay payment ID: it starts with pay_.'),
+});
+export type RecordFromRazorpayInput = z.input<typeof recordFromRazorpaySchema>;
+
+// Record refund from Razorpay: a refund the webhook missed, by its id.
+export const recordRefundFromRazorpaySchema = z.object({
+  refundId: z
+    .string()
+    .trim()
+    .regex(/^rfnd_[A-Za-z0-9]{1,40}$/, 'Enter the Razorpay refund ID: it starts with rfnd_.'),
+});
+export type RecordRefundFromRazorpayInput = z.input<typeof recordRefundFromRazorpaySchema>;
+
+// Dismissing what the Razorpay checks show and nothing will fix, and why (the team reads it later).
+export const dismissRazorpayFindingSchema = z
+  .object({
+    kind: z.enum(RAZORPAY_FINDING_KINDS),
+    id: z.string().trim(),
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Say why: the team reads this later.')
+      .max(500, 'Keep the reason to 500 characters.'),
+  })
+  .refine((value) => RAZORPAY_FINDING_IDS[value.kind].test(value.id), {
+    path: ['id'],
+    message: 'That isn’t the Razorpay ID of what is being dismissed.',
+  });
+export type DismissRazorpayFindingInput = z.input<typeof dismissRazorpayFindingSchema>;
 
 /**
  * The last day of a period starting on `start`: the day before the same date
@@ -242,10 +308,24 @@ export function suggestRestaurantCode(name: string): string {
 }
 
 // ─── Plans editor (spec §13.4, docs/DECISIONS.md P7-10) ─────────────────────
+/**
+ * Whether a price typed in rupees is whole rupees (docs/DECISIONS.md SA-104; the owner's choice,
+ * 2026-12-04): plan prices, the setup fee and its discount carry no paise, so the GST on each
+ * charge splits into equal CGST and SGST. The database refuses a new or changed price with paise.
+ */
+export function isWholeRupees(text: string): boolean {
+  const paise = parsePriceInput(text);
+  return paise !== null && paise % 100 === 0;
+}
+
+export const WHOLE_RUPEES = 'Use whole rupees, e.g. 899, with no paise.';
+
+// A price in whole rupees.
 const rupeesSchema = z
   .string()
   .trim()
-  .refine((text) => parsePriceInput(text) !== null, 'Enter an amount in rupees, e.g. 899.');
+  .refine((text) => parsePriceInput(text) !== null, 'Enter an amount in rupees, e.g. 899.')
+  .refine((text) => parsePriceInput(text) === null || isWholeRupees(text), WHOLE_RUPEES);
 const limitSchema = z
   .string()
   .trim()

@@ -215,3 +215,24 @@ test('Sentry, versions, space against the plan limits, and menu imports', async 
     await db.from('platform_settings').update(stored).eq('id', 1);
   }
 });
+
+test('GST invoice checks on System health for an Admin, not for Support', async ({ page }) => {
+  await logInAsPlatformAdmin(page, await createPlatformAdmin('e2esys-gst'));
+  await openSystem(page);
+  const gst = page.getByRole('region', { name: 'GST invoices' });
+  const checks = gst.getByRole('table', { name: 'GST invoice checks' });
+  await expect(checks.getByRole('columnheader', { name: 'Oldest' })).toBeVisible();
+  await expect(
+    checks.getByRole('link', { name: 'Invoices and credit notes to sign' }),
+  ).toHaveAttribute('href', '/super/money/signing');
+  await expect(
+    checks.getByRole('link', { name: 'Razorpay payments not recorded' }),
+  ).toHaveAttribute('href', '/super/money/razorpay?kind=unrecorded_payment');
+  await expect(checks.getByRole('row', { name: /Refunds with no credit note/ })).toBeVisible();
+
+  await page.context().clearCookies();
+  await logInAsPlatformAdmin(page, await createPlatformAdmin('e2esys-gst-support', 'support'));
+  await openSystem(page);
+  await expect(page.getByRole('region', { name: 'Scheduled jobs' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'GST invoices' })).toHaveCount(0);
+});

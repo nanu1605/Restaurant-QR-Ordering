@@ -24,6 +24,7 @@ const work = vi.hoisted(() => ({
   exports: vi.fn(async () => ({ ready: 1, failed: 0, released: 0, lost: 0 })),
   hindi: vi.fn(async () => ({ leased: 0, stored: 0 })),
   emails: vi.fn(async () => ({ sent: 0, duplicate: 0, refused: 0 })),
+  taxDocuments: vi.fn(async () => ({})),
   gates: [] as unknown[][],
 }));
 vi.mock('@/features/closure/export-jobs', () => ({
@@ -37,6 +38,10 @@ vi.mock('@/features/menu/hindi-names', () => ({
 vi.mock('@/features/announcements/email', () => ({
   EMAIL_RUN_MS: 200_000,
   sendAnnouncementEmails: work.emails,
+}));
+vi.mock('@/features/invoices/document-jobs', () => ({
+  TAX_DOCUMENTS_RUN_MS: 120_000,
+  runTaxDocumentJobs: work.taxDocuments,
 }));
 vi.mock('@/lib/jobs', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/jobs')>();
@@ -69,13 +74,14 @@ const tick = (query = '', authorization: string | null = 'Bearer cron-secret') =
     authorization === null ? {} : { headers: { Authorization: authorization } },
   );
 
-type Kind = 'data_exports' | 'hindi_names' | 'announcement_emails';
+type Kind = 'data_exports' | 'hindi_names' | 'announcement_emails' | 'tax_documents';
 const waiting = (...kinds: Kind[]) =>
   db.rpc.mockResolvedValue({
     data: {
       data_exports: kinds.includes('data_exports'),
       hindi_names: kinds.includes('hindi_names'),
       announcement_emails: kinds.includes('announcement_emails'),
+      tax_documents: kinds.includes('tax_documents'),
     },
     error: null,
   });
@@ -144,23 +150,24 @@ describe('GET /api/cron/jobs', () => {
   });
 
   it('starts a run of each kind that waits once it has answered, exports first', async () => {
-    waiting('announcement_emails', 'hindi_names', 'data_exports');
+    waiting('tax_documents', 'announcement_emails', 'hindi_names', 'data_exports');
     const { GET } = await freshRoute();
 
     const response = await GET(tick());
     expect(await response.json()).toEqual({
       ok: true,
-      started: ['data_exports', 'hindi_names', 'announcement_emails'],
+      started: ['data_exports', 'hindi_names', 'announcement_emails', 'tax_documents'],
     });
     // Nothing before the answer, then one task per kind.
     expect(work.exports).not.toHaveBeenCalled();
-    expect(next.tasks).toHaveLength(3);
+    expect(next.tasks).toHaveLength(4);
 
     await runAfter();
     expect(work.gates).toEqual([
       ['data_exports', 180_000],
       ['hindi_names', 90_000],
       ['announcement_emails', 200_000],
+      ['tax_documents', 120_000],
     ]);
     const run = expect.objectContaining({ signal: expect.any(AbortSignal) });
     const admin = { rpc: db.rpc };
@@ -168,6 +175,8 @@ describe('GET /api/cron/jobs', () => {
     expect(work.hindi).toHaveBeenCalledWith(admin, { run });
     // The minute job's emails: announcements that have started or whose emails have begun.
     expect(work.emails).toHaveBeenCalledWith(admin, EMAIL, APP, { run, minuteJob: true });
+    // Tax documents: issuing again, drawing PDFs and their emails (docs/DECISIONS.md SA-109).
+    expect(work.taxDocuments).toHaveBeenCalledWith(admin, { email: EMAIL, appUrl: APP, run });
   });
 
   it('keeps to the kinds asked for, in its own order', async () => {
@@ -186,15 +195,27 @@ describe('GET /api/cron/jobs', () => {
   });
 
   it('starts no emails without Resend, and no Hindi names without a menu reader', async () => {
-    waiting('data_exports', 'hindi_names', 'announcement_emails');
+    waiting('data_exports', 'hindi_names', 'announcement_emails', 'tax_documents');
     env.email = null;
     env.providers = [];
     const { GET } = await freshRoute();
 
-    expect(await (await GET(tick())).json()).toEqual({ ok: true, started: ['data_exports'] });
+    expect(await (await GET(tick())).json()).toEqual({
+      ok: true,
+      started: ['data_exports', 'tax_documents'],
+    });
     await runAfter();
     expect(work.hindi).not.toHaveBeenCalled();
     expect(work.emails).not.toHaveBeenCalled();
+    // Tax documents still run without Resend: issuing again and drawing PDFs; emails wait.
+    expect(work.taxDocuments).toHaveBeenCalledWith(
+      { rpc: db.rpc },
+      {
+        email: null,
+        appUrl: APP,
+        run: expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      },
+    );
   });
 
   it('logs a run that fails, and the other kinds still run', async () => {

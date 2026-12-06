@@ -37,6 +37,7 @@ import {
   tagSchema,
   type SupportSection,
 } from './platform';
+import { parseFindings, type FindingFilters } from './razorpay-findings';
 import { parseBilling, parseNotes, parseOverview, parseTeam, parseUsage } from './restaurant-page';
 import { setupFeeDiscountPaise } from './setup-fee';
 import { parseOffers } from './offers';
@@ -133,6 +134,19 @@ export async function listDues(filters: DuesFilters) {
   const { data, error } = await supabase.rpc('platform_list_dues', { p_filters: filters });
   if (error) throw new Error(`Could not load dues: ${error.message}`);
   return parseDuesList(data);
+}
+
+/**
+ * A page of what the Razorpay checks found and nobody has recorded or dismissed, with each kind's
+ * count (docs/DECISIONS.md SA-111; money.view, which the database checks).
+ */
+export async function listRazorpayFindings(filters: FindingFilters) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_list_razorpay_findings', {
+    p_filters: { kind: filters.kind, page: filters.page },
+  });
+  if (error) throw new Error(`Could not load the Razorpay check: ${error.message}`);
+  return parseFindings(data);
 }
 
 /** Other restaurants that may be the same as each of these (docs/DECISIONS.md P11-13). */

@@ -220,10 +220,12 @@ select tests.clear_auth();
 
 -- ─── Payments: what each paid for ───────────────────────────────────────────
 select tests.create_restaurant('sa550-pay') as pay \gset
+-- Today in India, whatever the session's time zone.
+select (now() at time zone 'Asia/Kolkata')::date as india_today \gset
 select tests.authenticate_as_platform_admin(:'admin');
 select public.platform_record_manual_payment(:'pay', jsonb_build_object(
   'amount_paise', 470820, 'mode', 'bank_transfer', 'billing_cycle', 'yearly',
-  'period_start', current_date, 'period_end', current_date + 364, 'notes', 'UTR 550'
+  'period_start', :'india_today'::date, 'period_end', :'india_today'::date + 364, 'notes', 'UTR 550'
 )) ->> 'payment_id' as yearly_id \gset
 select public.platform_record_setup_fee(:'pay', '{
   "amount_paise": 58882, "mode": "cash", "list_price_paise": 99900, "discount_paise": 50000
@@ -252,6 +254,26 @@ select is(
   (select row(plan_id, billing_cycle)::text from public.subscription_payments where id = :'charge_id'),
   row(:'starter'::uuid, 'monthly'::public.billing_cycle)::text,
   'a Razorpay charge: the plan its mandate was set up with'
+);
+-- Their tax invoices name the same (docs/DECISIONS.md SA-101); a payment recorded by hand gives
+-- the days it pays for, not a cycle.
+select is(
+  (select array_agg(row(i.plan_name, i.billing_cycle, i.period_first_day = :'india_today'::date,
+     i.period_last_day = :'india_today'::date + 364, i.description)::text order by i.seq)
+   from public.tax_invoices i where i.payment_id in (:'yearly_id', :'fee_id')),
+  array[
+    row('Growth', null::text, true, true, 'MenuMesh Growth plan subscription, '
+      || to_char(:'india_today'::date, 'FMDD Mon YYYY') || ' to '
+      || to_char(:'india_today'::date + 364, 'FMDD Mon YYYY'))::text,
+    row(null::text, null::text, null::boolean, null::boolean,
+      'MenuMesh setup fee (onboarding and printed QR codes)')::text
+  ],
+  'the invoices: Growth for the year paid for, and the setup fee'
+);
+select is(
+  (select row(plan_name, billing_cycle, payment_source)::text from public.tax_invoices where payment_id = :'charge_id'),
+  '(Starter,monthly,razorpay)',
+  'and the charge''s, the plan its mandate was set up with'
 );
 
 select tests.authenticate_as_platform_admin(:'admin');

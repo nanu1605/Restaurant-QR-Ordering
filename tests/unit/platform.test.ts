@@ -6,6 +6,7 @@ import { readAuditFilters } from '@/features/platform/params';
 import { formatPeriod, qrCodeDataUrl, todayInIndia } from '@/features/platform/platform';
 import {
   generatePassword,
+  isWholeRupees,
   manualPaymentSchema,
   onboardSchema,
   paymentLinkSchema,
@@ -13,6 +14,7 @@ import {
   planFormSchema,
   platformSettingsSchema,
   suggestRestaurantCode,
+  WHOLE_RUPEES,
 } from '@/features/platform/schemas';
 import { FEE_GST_BPS, feeGst, splitGst, withGst } from '@/features/subscriptions/gst';
 import {
@@ -247,6 +249,32 @@ describe('planFormSchema', () => {
     expect(planFormSchema.safeParse({ ...valid, maxStaff: '0' }).success).toBe(false);
     expect(planFormSchema.safeParse({ ...valid, razorpayMonthly: 'plan 1' }).success).toBe(false);
   });
+
+  // docs/DECISIONS.md SA-104: CGST and SGST on every charge are then equal halves.
+  it('takes prices in whole rupees only, as the database does', () => {
+    for (const price of ['899.50', '899.5', '0.99']) {
+      expect(planFormSchema.safeParse({ ...valid, priceMonthly: price }).error?.issues).toEqual([
+        expect.objectContaining({ path: ['priceMonthly'], message: WHOLE_RUPEES }),
+      ]);
+    }
+    expect(planFormSchema.safeParse({ ...valid, priceYearly: '8,990.00' }).success).toBe(true);
+    expect(
+      planFormSchema.safeParse({ ...valid, priceYearly: '8,990.01' }).error?.issues[0]?.path,
+    ).toEqual(['priceYearly']);
+  });
+});
+
+describe('isWholeRupees', () => {
+  it('is a price without paise', () => {
+    expect(['899', '₹1,499', '899.00', '0'].map(isWholeRupees)).toEqual([true, true, true, true]);
+    expect(['899.50', '899.5', '0.01', 'free', ''].map(isWholeRupees)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
 });
 
 describe('list filters from the URL', () => {
@@ -355,6 +383,18 @@ describe('platformSettingsSchema', () => {
   it('keeps the discount below the fee', () => {
     const result = platformSettingsSchema.safeParse({ ...valid, setupFeeDiscount: '999' });
     expect(result.error?.issues[0]?.path).toEqual(['setupFeeDiscount']);
+  });
+
+  it('takes the fee and its discount in whole rupees only (SA-104)', () => {
+    const issues = (patch: Partial<typeof valid>) =>
+      platformSettingsSchema
+        .safeParse({ ...valid, ...patch })
+        .error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
+    expect(issues({ setupFee: '999.50' })).toEqual([['setupFee', WHOLE_RUPEES]]);
+    expect(issues({ setupFeeDiscount: '500.50' })).toEqual([['setupFeeDiscount', WHOLE_RUPEES]]);
+    expect(platformSettingsSchema.safeParse({ ...valid, setupFee: '₹1,499.00' }).success).toBe(
+      true,
+    );
   });
 
   it('refuses a fee under ₹1, a bad date, bad days or a bad email', () => {

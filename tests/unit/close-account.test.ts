@@ -6,17 +6,28 @@ import { buildExport, exportMemoryLimit } from '@/features/closure/export';
 import {
   COLUMNS,
   EXPORT_MEMORY_CAP,
+  EXPORT_PDF_MAX_BYTES,
   EXPORT_ROW_BYTES,
   exportFiles,
   exportMemoryEstimate,
+  exportPdfBudget,
+  planExportPdfs,
   type ExportCounts,
   type ExportData,
 } from '@/features/closure/export-files';
+import { parseRegisterDocuments } from '@/features/invoices/register';
 import { mandateCanCharge } from '@/features/subscriptions/autopay';
 import { jobRun } from '@/lib/jobs';
 import { zipArchive, zipEntry } from '@/lib/zip';
 
 import { readZip } from '../read-zip';
+import {
+  interInvoice,
+  intraInvoice,
+  refundCreditNote,
+  registerRow,
+  setupFeeInvoice,
+} from './tax-document-fixtures';
 
 // Closing an account (docs/SUPER_ADMIN_PLAN.md 14e, docs/DECISIONS.md SA-93+).
 
@@ -108,6 +119,7 @@ const data: ExportData = {
   ],
   billPayments: [row({ bill_id: 'b1', mode: 'upi', amount_paise: 58800, is_void: false })],
   subscriptionPayments: [row({ purpose: 'setup_fee', amount_paise: 58882, base_paise: null })],
+  taxDocuments: [],
 };
 
 const files = () =>
@@ -130,6 +142,8 @@ describe('what an export holds (SA-93)', () => {
       'bills.json',
       'bill_payments.csv',
       'subscription_payments.csv',
+      'invoices.csv',
+      'credit_notes.csv',
     ]);
   });
 
@@ -171,6 +185,130 @@ describe('what an export holds (SA-93)', () => {
       { id: 'g1', name: 'Extras', dish_ids: ['i1'] },
     ]);
     expect(rest['README.txt']).toContain('Spice Cafe');
+  });
+});
+
+describe('MenuMesh’s tax invoices and credit notes in an export (SA-103)', () => {
+  const ids = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  /**
+   * An invoice signed on the PC (both copies stored), one waiting to be signed (its unsigned copy
+   * only), one waiting for a signing service (the same), one that isn't signed (its unsigned copy is
+   * the one the restaurant receives), one not drawn yet, a credit note signed and one waiting.
+   */
+  const taxDocuments = parseRegisterDocuments([
+    registerRow(intraInvoice({ id: ids(1) }), {
+      unsigned_size: 26_250,
+      signed_size: 38_095,
+      credited_paise: 30000,
+    }),
+    registerRow(interInvoice({ id: ids(2) }), { unsigned_size: 25_806 }),
+    registerRow(intraInvoice({ id: ids(3), number: 'MM/2026-27/00003', signingMode: 'remote' }), {
+      unsigned_size: 26_000,
+    }),
+    registerRow(
+      setupFeeInvoice({
+        id: ids(4),
+        number: 'MM/2026-27/00004',
+        signingMode: 'none',
+        paymentSource: 'manual',
+        paymentMode: 'upi',
+        razorpayPaymentId: null,
+      }),
+      { unsigned_size: 26_468, replaces_number: 'MM/2026-27/00003' },
+    ),
+    registerRow(intraInvoice({ id: ids(5), number: 'MM/2026-27/00005', signingMode: 'none' })),
+    registerRow(refundCreditNote({ id: ids(6), invoiceNumber: 'MM/2026-27/00001' }), {
+      unsigned_size: 25_657,
+      signed_size: 37_000,
+      invoice_total_paise: 106082,
+    }),
+    registerRow(refundCreditNote({ id: ids(7), number: 'CN/2026-27/00002' }), {
+      unsigned_size: 25_000,
+    }),
+  ]);
+  const exported = (pdfs = planExportPdfs(taxDocuments, EXPORT_PDF_MAX_BYTES)) =>
+    Object.fromEntries(
+      [...exportFiles({ ...data, taxDocuments }, new Date('2026-12-10T00:00:00Z'), pdfs)].map(
+        (f) => [f.name, f.text],
+      ),
+    );
+  const lines = (csv: string) =>
+    csv
+      .slice(csv.charCodeAt(0) === 0xfeff ? 1 : 0)
+      .split('\r\n')
+      .slice(0, -1);
+
+  it('holds only the copies the restaurant receives: never the unsigned copy of one waiting to be signed', () => {
+    const plan = planExportPdfs(taxDocuments, EXPORT_PDF_MAX_BYTES);
+    expect(plan.included.map((pdf) => [pdf.number, pdf.size, pdf.path])).toEqual([
+      ['MM/2026-27/00001', 38_095, 'invoices/MM-2026-27-00001.pdf'],
+      ['MM/2026-27/00004', 26_468, 'invoices/MM-2026-27-00004.pdf'],
+      ['CN/2026-27/00001', 37_000, 'credit_notes/CN-2026-27-00001.pdf'],
+    ]);
+    expect(plan.leftOut).toEqual([]);
+  });
+
+  it('lists every invoice and credit note: its status, and its PDF where it has one', () => {
+    const files = exported();
+    expect(Object.keys(files)).not.toContain('pdfs_not_included.txt');
+    expect(lines(files['invoices.csv']!)).toEqual([
+      'Number,Date,For,Billed to,GSTIN,Place of supply,State code,SAC,Taxable value,CGST,SGST,IGST,Total,Paid by,Razorpay payment ID,Paid on,Credited,Replaces,Status,PDF',
+      'MM/2026-27/00001,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,899.00,80.91,80.91,0.00,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,300.00,,Issued,invoices/MM-2026-27-00001.pdf',
+      'MM/2026-27/00002,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Foods LLP,27AAPFU0939F1ZV,Maharashtra,27,998313,899.00,0.00,0.00,161.82,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,0.00,,Being signed,',
+      'MM/2026-27/00003,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,899.00,80.91,80.91,0.00,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,0.00,,Being signed,',
+      'MM/2026-27/00004,2026-12-04,MenuMesh setup fee (onboarding and printed QR codes),Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,499.00,44.91,44.91,0.00,588.82,UPI,,2026-12-04,0.00,MM/2026-27/00003,Issued,invoices/MM-2026-27-00004.pdf',
+      'MM/2026-27/00005,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,899.00,80.91,80.91,0.00,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,0.00,,Being prepared,',
+    ]);
+    expect(lines(files['credit_notes.csv']!)).toEqual([
+      'Number,Date,Against invoice,Invoice date,Reason,Billed to,GSTIN,Place of supply,State code,Taxable value,CGST,SGST,IGST,Total,Refunded by,Razorpay refund ID,Razorpay payment ID,Refunded on,Status,PDF',
+      'CN/2026-27/00001,2026-12-09,MM/2026-27/00001,2026-12-04,Refund of the payment,Sample Kitchen Private Limited,,Madhya Pradesh,23,254.24,22.88,22.88,0.00,300.00,Bank transfer,,,2026-12-09,Issued,credit_notes/CN-2026-27-00001.pdf',
+      'CN/2026-27/00002,2026-12-09,MM/2026-27/00003,2026-12-04,Refund of the payment,Sample Kitchen Private Limited,,Madhya Pradesh,23,254.24,22.88,22.88,0.00,300.00,Bank transfer,,,2026-12-09,Being signed,',
+    ]);
+    expect(files['README.txt']).toContain('invoices.csv');
+    expect(files['README.txt']).toContain('invoices/, credit_notes/');
+    expect(files['README.txt']).toContain(
+      'The dates of tax invoices and credit notes are their dates in India.',
+    );
+  });
+
+  it('leaves out the PDFs past its limit, from the first that doesn’t fit on, and says so', () => {
+    const plan = planExportPdfs(taxDocuments, 38_095 + 26_468 + 100);
+    expect(plan.included.map((pdf) => pdf.number)).toEqual([
+      'MM/2026-27/00001',
+      'MM/2026-27/00004',
+    ]);
+    expect(plan.leftOut).toEqual(['CN/2026-27/00001']);
+    // A smaller one after the first that didn't fit stays out too: the cut is one place.
+    expect(planExportPdfs(taxDocuments, 38_095 + 100).leftOut).toEqual([
+      'MM/2026-27/00004',
+      'CN/2026-27/00001',
+    ]);
+    const files = exported(plan);
+    expect(lines(files['credit_notes.csv']!)[1]).toMatch(
+      /,Issued,Left out: see pdfs_not_included\.txt$/,
+    );
+    expect(files['pdfs_not_included.txt']!.split('\r\n')).toEqual([
+      'This copy leaves out the PDFs of these MenuMesh tax invoices and credit notes: with the rest they come to more than one export holds. invoices.csv and credit_notes.csv still list them.',
+      'Download each from the Subscription page while the account is open, or write to support@menumesh.in for them.',
+      '',
+      'CN/2026-27/00001',
+      '',
+    ]);
+    expect(files['README.txt']).toContain(
+      'pdfs_not_included.txt  The PDFs this copy leaves out, and how to get them',
+    );
+    expect(Object.keys(files).at(-1)).toBe('pdfs_not_included.txt');
+  });
+
+  it('gives the PDFs what memory the rows leave, at most their cap', () => {
+    expect(EXPORT_PDF_MAX_BYTES).toBe(20 * MIB);
+    expect(exportPdfBudget(0, EXPORT_MEMORY_CAP)).toBe(EXPORT_PDF_MAX_BYTES);
+    expect(exportPdfBudget(EXPORT_MEMORY_CAP - 3_000, EXPORT_MEMORY_CAP)).toBe(1_000);
+    expect(exportPdfBudget(EXPORT_MEMORY_CAP, EXPORT_MEMORY_CAP)).toBe(0);
+    expect(planExportPdfs(taxDocuments, 0)).toEqual({
+      included: [],
+      leftOut: ['MM/2026-27/00001', 'MM/2026-27/00004', 'CN/2026-27/00001'],
+    });
   });
 });
 

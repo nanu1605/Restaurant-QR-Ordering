@@ -27,8 +27,10 @@ select throws_ok(
   '23514', null,
   'the discount is less than the fee'
 );
+-- Whole rupees here, as the fee and its discount are from 14a on (docs/DECISIONS.md SA-104), so
+-- that each check below is the one that refuses.
 select throws_ok(
-  $$update public.platform_settings set setup_fee_discount_paise = -1 where id = 1$$,
+  $$update public.platform_settings set setup_fee_discount_paise = -100 where id = 1$$,
   '23514', null,
   'the discount is not negative'
 );
@@ -42,9 +44,14 @@ select lives_ok(
   'the discount can end'
 );
 select throws_ok(
-  $$update public.platform_settings set setup_fee_paise = 50 where id = 1$$,
+  $$update public.platform_settings set setup_fee_paise = 0 where id = 1$$,
   '23514', null,
   'the setup fee is at least ₹1'
+);
+select throws_ok(
+  $$update public.platform_settings set setup_fee_paise = 99950 where id = 1$$,
+  'P0001', 'INVALID_INPUT',
+  'and whole rupees'
 );
 
 -- ─── Payment link audit ─────────────────────────────────────────────────────
@@ -165,6 +172,11 @@ select is(
   true,
   'the new error is kept'
 );
+select is(
+  (select count(*)::int from public.tax_invoices where razorpay_payment_id = 'pay_Tools1'),
+  0,
+  'a failed event issues no tax invoice'
+);
 
 -- Once the subscription is attached, it applies.
 select tests.clear_auth();
@@ -192,6 +204,13 @@ select is(
   (select count(*)::int from public.subscription_payments where razorpay_payment_id = 'pay_Tools1'),
   1,
   'with its payment'
+);
+select is(
+  (select (count(*), min(p.razorpay_subscription_id), bool_and(p.paid_at is not null))::text
+   from public.tax_invoices i join public.subscription_payments p on p.id = i.payment_id
+   where p.razorpay_payment_id = 'pay_Tools1'),
+  '(1,sub_Tools1,t)',
+  'and its tax invoice, issued as it is reprocessed (docs/DECISIONS.md SA-101)'
 );
 select is(
   (select (a.restaurant_id::text, a.before ->> 'event_type', a.after ->> 'result')::text

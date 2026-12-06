@@ -101,6 +101,45 @@ select throws_ok(
   'no direct writes, even for platform admins'
 );
 
+-- Whole rupees (docs/DECISIONS.md SA-104): a new or changed price with paise is refused, so CGST
+-- and SGST on every charge are equal halves. One stored with paise before the rule (written past
+-- it here, as only the table's owner can) stays until it is changed, as the form sends both.
+select throws_ok(
+  format($f$select public.platform_update_plan(%L, '{"price_monthly_paise": 89950}')$f$, :'pro'),
+  'P0001', 'INVALID_INPUT', 'a monthly price with paise is refused'
+);
+select throws_ok(
+  format($f$select public.platform_update_plan(%L, '{"price_yearly_paise": 1799001}')$f$, :'pro'),
+  'P0001', 'INVALID_INPUT', 'a yearly one too'
+);
+select tests.clear_auth();
+alter table public.plans disable trigger whole_rupee_prices;
+update public.plans set price_yearly_paise = 1799050 where id = :'pro';
+alter table public.plans enable trigger whole_rupee_prices;
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  public.platform_update_plan(:'pro', jsonb_build_object(
+    'price_monthly_paise', 179900, 'price_yearly_paise', 1799050, 'sort_order', 4
+  )) ->> 'sort_order',
+  '4',
+  'a price stored with paise stays while the rest of the plan is saved'
+);
+select throws_ok(
+  format($f$select public.platform_update_plan(%L, '{"price_yearly_paise": 1799060}')$f$, :'pro'),
+  'P0001', 'INVALID_INPUT', 'but a change to it is whole rupees'
+);
+select is(
+  public.platform_update_plan(:'pro', '{"price_yearly_paise": 1799000}') ->> 'price_yearly_paise',
+  '1799000', 'as the change back is'
+);
+select tests.clear_auth();
+select throws_ok(
+  $$ insert into public.plans (code, name, price_monthly_paise, price_yearly_paise, features, sort_order)
+     values ('sa340_paise', 'Paise', 49950, 499000, '{}', 9) $$,
+  'P0001', 'INVALID_INPUT', 'and a new plan''s prices are whole rupees, whoever adds it'
+);
+select tests.authenticate_as_platform_admin(:'admin');
+
 -- ─── Platform audit log ─────────────────────────────────────────────────────
 select public.platform_set_restaurant_status(:'rest_b', 'suspended', 'Checking documents');
 select tests.clear_auth();

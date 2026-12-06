@@ -91,6 +91,11 @@ type AutopayPanelProps = {
   chosen?: { planCode: string | null; cycle: BillingCycle };
   /** The price the MenuMesh team set for this restaurant (docs/DECISIONS.md SA-77+). */
   deal?: TeamDeal | null;
+  /**
+   * Where to add the billing details checkout needs first (docs/DECISIONS.md SA-105; the server
+   * refuses without them too); null or absent once they are saved.
+   */
+  billingDetailsHref?: string | null;
 };
 
 export function AutopayPanel({
@@ -100,6 +105,7 @@ export function AutopayPanel({
   firstPayment,
   chosen,
   deal = null,
+  billingDetailsHref = null,
 }: AutopayPanelProps) {
   const router = useRouter();
   const [cycle, setCycle] = useState<BillingCycle>(
@@ -181,11 +187,27 @@ export function AutopayPanel({
     );
   }
 
+  const gated = billingDetailsHref !== null;
+
   return (
     <div className="flex flex-col gap-4">
       {cancel && <CancelAutopay {...cancel} />}
       {canSubscribe && plans.length > 0 && (
         <>
+          {gated && (
+            <p
+              id="billing-details-first"
+              className="rounded-lg border border-line bg-surface p-3 text-sm text-ink"
+            >
+              <a
+                href={billingDetailsHref}
+                className="font-semibold text-brand underline underline-offset-4 hover:no-underline"
+              >
+                Add billing details first
+              </a>
+              : your GST invoice is made out to them. Then choose a plan.
+            </p>
+          )}
           {deal ? (
             <p className="rounded-lg border border-brand/30 bg-brand/5 p-3 text-sm text-ink">
               MenuMesh has set a price for you on{' '}
@@ -294,7 +316,8 @@ export function AutopayPanel({
                   <Button
                     className="mt-auto"
                     size="touch"
-                    disabled={!available || busy !== null}
+                    disabled={!available || busy !== null || gated}
+                    aria-describedby={gated ? 'billing-details-first' : undefined}
                     onClick={() => subscribe(plan)}
                   >
                     {available

@@ -104,7 +104,8 @@ create function pg_temp.financial(p_restaurant uuid) returns text language sql a
     (select string_agg(to_jsonb(x)::text, ',' order by x.id) from public.orders x where x.restaurant_id = p_restaurant),
     (select string_agg(to_jsonb(x)::text, ',' order by x.id) from public.order_items x where x.restaurant_id = p_restaurant),
     (select string_agg(to_jsonb(x)::text, ',' order by x.id) from public.subscription_payments x where x.restaurant_id = p_restaurant),
-    (select string_agg(to_jsonb(x)::text, ',') from public.invoice_counters x where x.restaurant_id = p_restaurant)
+    (select string_agg(to_jsonb(x)::text, ',') from public.invoice_counters x where x.restaurant_id = p_restaurant),
+    (select string_agg(to_jsonb(x)::text, ',' order by x.id) from public.tax_invoices x where x.restaurant_id = p_restaurant)
   ));
 $$;
 select pg_temp.financial(:'cafe') as financial_before \gset
@@ -364,7 +365,12 @@ select ok(not (:'cafe' = any (array(select public.closed_restaurants_due()::text
 select tests.clear_auth();
 
 -- Stays.
-select is(pg_temp.financial(:'cafe'), :'financial_before', 'bills, payments and orders are byte for byte the same');
+select is(pg_temp.financial(:'cafe'), :'financial_before',
+  'bills, payments, orders and MenuMesh''s tax invoices are byte for byte the same');
+select is(
+  (select count(*)::int from public.tax_invoices where restaurant_id = :'cafe'), 1,
+  'and there is one to keep, the fixture payment''s'
+);
 select is(
   (select restaurant_snapshot ->> 'phone' from public.bills where restaurant_id = :'cafe'),
   '9876500680', 'a bill keeps the details it was issued with');

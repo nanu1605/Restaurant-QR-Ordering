@@ -3,6 +3,12 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { Money } from '@/components/shared/money';
+import {
+  taxDocumentHealthRows,
+  taxDocumentSeriesRows,
+  type TaxDocumentHealth,
+} from '@/features/invoices/attention';
+import { SERIES_MAX } from '@/features/invoices/numbers';
 import { Figure } from '@/features/platform/components/home-sections';
 import { formatDateTime } from '@/features/platform/platform';
 import { formatShare } from '@/features/growth/funnel';
@@ -216,6 +222,64 @@ export function EmailSection({
         <p className="text-sm text-ink-muted">No emails in the last 30 days.</p>
       ) : (
         <EmailRows rows={email.recent} label="Latest emails" />
+      )}
+    </Section>
+  );
+}
+
+// ─── GST invoices ────────────────────────────────────────────────────────────
+/**
+ * How GST invoice work stands (docs/DECISIONS.md SA-101, SA-105, SA-108 to SA-111): every check
+ * private.tax_document_health() makes, zeros too, each with its oldest and the page that lists
+ * it, and this financial year's number series. Only for members who see money (money.view).
+ */
+export function GstInvoicesSection({ health, now }: { health: TaxDocumentHealth; now: Date }) {
+  const rows = taxDocumentHealthRows(health, now);
+  const series = taxDocumentSeriesRows(health);
+  return (
+    <Section
+      id="gst-heading"
+      title="GST invoices"
+      description="Tax invoices and credit notes waiting to be signed, drawn, emailed or issued, and money Razorpay moved that nobody recorded. The tax documents job runs every minute: it tries again what didn’t issue, draws PDFs and sends emails. Home lists what needs doing."
+    >
+      <Table label="GST invoice checks" headings={['Check', 'Now', 'Oldest', 'Note']}>
+        {rows.map((row) => (
+          <tr key={row.key} className="align-top">
+            <th scope="row" className={cn(cell, 'font-normal')}>
+              {row.page ? (
+                <Link href={row.page.href} className={linkClass}>
+                  {row.title}
+                </Link>
+              ) : (
+                row.title
+              )}
+            </th>
+            <td className={cn(cell, 'whitespace-nowrap')}>
+              <Outcome tone={row.tone}>{row.status}</Outcome>
+            </td>
+            <td className={cn(cell, 'whitespace-nowrap tabular-nums')}>
+              {row.oldestAt ? formatDateTime(row.oldestAt) : '—'}
+            </td>
+            <td className={cn(cell, 'max-w-sm break-words text-ink-muted')}>{row.note}</td>
+          </tr>
+        ))}
+      </Table>
+      {series.length > 0 && (
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {series.map((one) => (
+            <Figure
+              key={one.name}
+              label={`${one.name} numbers used`}
+              note={
+                one.nearFull
+                  ? `Over 90,000 of ${SERIES_MAX.toLocaleString('en-IN')}: ask the developer`
+                  : `of ${SERIES_MAX.toLocaleString('en-IN')} this financial year`
+              }
+            >
+              {one.used.toLocaleString('en-IN')}
+            </Figure>
+          ))}
+        </dl>
       )}
     </Section>
   );

@@ -475,6 +475,13 @@ test('only Admin gets the Account tab; other roles read a closed restaurant', as
     // Money can still arrive; nothing else is left to do.
     if (role === 'finance') {
       expect(await hasRestaurantAction(member, 'Record payment')).toBe(true);
+      // Its tax invoice is made out to the billing details, which the team can still correct.
+      await member.goto(`${base}/billing`);
+      const details = member.getByRole('main').getByRole('region', { name: 'Billing details' });
+      await expect(details).toContainText(
+        'The account is closed. Its billing details can still be added or corrected',
+      );
+      await expect(details.getByRole('button', { name: 'Edit billing details' })).toBeVisible();
     } else {
       await expect(member.getByRole('main').getByRole('button', { name: 'Actions' })).toBeHidden();
     }

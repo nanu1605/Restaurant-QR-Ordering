@@ -180,6 +180,26 @@ describe('the web image build', () => {
       /process\.env\.NEXT_OUTPUT === 'standalone'/,
     );
   });
+
+  it('ships the invoice fonts and their licence, byte for byte, or fails the build (SA-107)', () => {
+    // Read from disk when a PDF is drawn, so only next.config.ts's tracing include copies them.
+    const config = readFileSync('next.config.ts', 'utf8');
+    expect(config).toContain(
+      `outputFileTracingIncludes: { '/*': ['src/features/invoices/fonts/*'] }`,
+    );
+    expect(config).toContain(`serverExternalPackages: ['pdf-lib', '@pdf-lib/fontkit']`);
+    const files = readdirSync('src/features/invoices/fonts').sort();
+    expect(files).toEqual(['NotoSans-Bold.ttf', 'NotoSans-Regular.ttf', 'OFL.txt']);
+    const check =
+      /for file in ([^;]+); do\n\s+if ! cmp -s "src\/features\/invoices\/fonts\/\$file" "\.next\/standalone\/src\/features\/invoices\/fonts\/\$file"; then/.exec(
+        instructions,
+      );
+    expect(check?.[1]?.split(' ').sort()).toEqual(files);
+    // In the build stage, after next build and before the runtime stage copies the output.
+    const at = instructions.indexOf(check?.[0] ?? '\u0000');
+    expect(at).toBeGreaterThan(instructions.indexOf('node_modules/.bin/next build'));
+    expect(at).toBeLessThan(instructions.indexOf('FROM ${NODE_IMAGE} AS runtime'));
+  });
 });
 
 describe('the build context (.dockerignore)', () => {

@@ -3,6 +3,7 @@
 import { refresh } from 'next/cache';
 import { z } from 'zod';
 
+import { refuseWithoutBillingDetails } from '@/features/invoices/gate';
 import { actionError, actionOk, fromDbError, type ActionResult } from '@/lib/action-result';
 import { requireMember, requireUser } from '@/lib/auth/guards';
 import { APP_NAME } from '@/lib/config';
@@ -121,6 +122,9 @@ export async function startSubscription(input: unknown): Promise<ActionResult<Ch
   if (autopayState(subscription) === 'on') {
     return actionError('Autopay is already set up. Refresh the page to see it.');
   }
+  // Each charge is invoiced as it arrives (docs/DECISIONS.md SA-101).
+  const refused = await refuseWithoutBillingDetails(owner.restaurantId, 'owner');
+  if (refused) return refused;
 
   try {
     // An unfinished checkout, or a mandate that keeps failing, makes way.

@@ -2,9 +2,11 @@ import 'server-only';
 
 import { getHeapStatistics } from 'node:v8';
 
+import { parseStoredPdfs } from '@/features/invoices/documents';
+import { parseRegisterDocuments, pdfPages } from '@/features/invoices/register';
 import type { JobRun } from '@/lib/jobs';
 import type { createAdminClient } from '@/lib/supabase/admin';
-import { zipArchive, zipEntry } from '@/lib/zip';
+import { zipArchive, zipBinaryEntry, zipEntry } from '@/lib/zip';
 
 import type { ExportClaim } from './closure';
 import {
@@ -13,8 +15,11 @@ import {
   EXPORT_ROW_BYTES,
   exportFiles,
   exportMemoryEstimate,
+  exportPdfBudget,
+  planExportPdfs,
   type ExportCounts,
   type ExportData,
+  type ExportPdfPlan,
 } from './export-files';
 
 export const EXPORT_BUCKET = 'restaurant-exports';
@@ -35,6 +40,9 @@ const REPORT_TIMEOUT_MS = 5_000;
 type Admin = ReturnType<typeof createAdminClient>;
 
 const PAGE = 1000;
+/** PDFs read at a time: at most this many bytes and documents a call (the database takes 16 MiB). */
+const PDF_PAGE_BYTES = 4 * 1024 * 1024;
+const PDF_PAGE_IDS = 50;
 
 /**
  * Every row of a table for one restaurant. Stops only on an empty page, so a
@@ -149,6 +157,14 @@ async function readExportData(
       billPayments: read<ExportData['billPayments'][number]>('bill_payments'),
       subscriptionPayments:
         read<ExportData['subscriptionPayments'][number]>('subscription_payments'),
+      // MenuMesh's tax invoices and credit notes to it, with which PDFs are stored (SA-103).
+      taxDocuments: async (each: AbortSignal) => {
+        const { data, error } = await admin
+          .rpc('restaurant_export_tax_documents', { p_restaurant_id: restaurantId })
+          .abortSignal(each);
+        if (error) throw new Error(`tax documents: ${error.message}`);
+        return parseRegisterDocuments(data);
+      },
     },
     signal,
   );
@@ -196,6 +212,43 @@ async function rowCounts(
   return Object.fromEntries(counted) as ExportCounts;
 }
 
+/**
+ * The PDFs an export holds, read a few at a time (public.restaurant_export_tax_document_pdfs, which
+ * gives only the copies the restaurant receives), each checked whole and as planned: the copy
+ * planned, of the size planned. Anything else is a bug, and fails the build rather than putting
+ * another copy in a restaurant's hands (docs/DECISIONS.md SA-103).
+ */
+async function* exportPdfs(
+  admin: Admin,
+  restaurantId: string,
+  plan: ExportPdfPlan,
+  signal: AbortSignal,
+): AsyncGenerator<{ path: string; bytes: Uint8Array }> {
+  for (const page of pdfPages(plan.included, PDF_PAGE_BYTES, PDF_PAGE_IDS)) {
+    signal.throwIfAborted();
+    const { data, error } = await admin
+      .rpc('restaurant_export_tax_document_pdfs', {
+        p_restaurant_id: restaurantId,
+        p_ids: page.map((pdf) => pdf.id),
+      })
+      .abortSignal(signal);
+    if (error) throw new Error(`tax document PDFs: ${error.message}`);
+    const read = new Map(parseStoredPdfs(data).map((pdf) => [pdf.id, pdf]));
+    for (const wanted of page) {
+      const pdf = read.get(wanted.id);
+      if (
+        !pdf ||
+        !pdf.deliverable ||
+        pdf.number !== wanted.number ||
+        pdf.bytes.length !== wanted.size
+      ) {
+        throw new Error(`tax document PDFs: ${wanted.number} did not come as planned`);
+      }
+      yield { path: wanted.path, bytes: pdf.bytes };
+    }
+  }
+}
+
 /** How a build ended: built, failed, handed back to the queue, or its claim gone. */
 export type ExportOutcome = 'ready' | 'failed' | 'released' | 'lost';
 
@@ -235,6 +288,7 @@ export async function buildExport(
   const beating = setInterval(heartbeat, EXPORT_HEARTBEAT_MS);
   let rows: number;
   let size: number;
+  let pdfs: ExportPdfPlan;
   try {
     // One too big for this process fails here, before a row is read, as any other failed
     // build does (docs/DECISIONS.md SA-93, VPS-6).
@@ -252,12 +306,19 @@ export async function buildExport(
       (sum, value) => sum + (Array.isArray(value) ? value.length : 0),
       0,
     );
+    // The PDFs take what memory the rows leave, up to their cap: those past it are left out and
+    // named in the export (SA-103), and counted in the log line.
+    pdfs = planExportPdfs(data.taxDocuments, exportPdfBudget(bytes, limit));
     const entries = [];
-    for (const file of exportFiles(data, now)) {
+    for (const file of exportFiles(data, now, pdfs)) {
       signal.throwIfAborted();
       entries.push(await zipEntry(file.name, file.text));
     }
-    const archive = zipArchive(entries, now);
+    for await (const pdf of exportPdfs(admin, restaurantId, pdfs, signal)) {
+      entries.push(await zipBinaryEntry(pdf.path, pdf.bytes));
+    }
+    // Its files are dated by the restaurant's clock, as its CSVs' times are.
+    const archive = zipArchive(entries, now, data.restaurant.timezone);
     // A claim gone by now uploads nothing. Once the upload starts the build finishes: the storage
     // client takes no signal.
     await heartbeat();
@@ -312,6 +373,8 @@ export async function buildExport(
     rows,
     bytes: size,
     ms: Date.now() - startedAt,
+    pdfs: pdfs.included.length,
+    pdfsLeftOut: pdfs.leftOut.length,
   });
   return 'ready';
 }

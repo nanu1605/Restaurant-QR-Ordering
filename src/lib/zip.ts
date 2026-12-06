@@ -7,7 +7,15 @@ export type ZipEntry = { name: Buffer; crc: number; size: number; data: Buffer }
 
 /** One file, compressed, ready for zipArchive. */
 export async function zipEntry(name: string, text: string): Promise<ZipEntry> {
-  const raw = Buffer.from(text);
+  return zipBinaryEntry(name, Buffer.from(text));
+}
+
+/**
+ * One file of bytes (a PDF, say), compressed, ready for zipArchive: its CRC-32 and size are the
+ * bytes' own, so an unzip gives them back exactly.
+ */
+export async function zipBinaryEntry(name: string, bytes: Uint8Array): Promise<ZipEntry> {
+  const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return { name: Buffer.from(name), crc: crc32(raw), size: raw.length, data: await deflate(raw) };
 }
 
@@ -15,17 +23,52 @@ const UTF8_NAMES = 0x0800;
 const DEFLATE = 8;
 const VERSION = 20;
 
+/** What a clock in a time zone (an IANA name) shows at an instant; UTC's without one. */
+function wallClock(at: Date, timeZone?: string) {
+  if (!timeZone) {
+    return {
+      year: at.getUTCFullYear(),
+      month: at.getUTCMonth() + 1,
+      day: at.getUTCDate(),
+      hour: at.getUTCHours(),
+      minute: at.getUTCMinutes(),
+      second: at.getUTCSeconds(),
+    };
+  }
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour'),
+    minute: get('minute'),
+    second: get('second'),
+  };
+}
+
 /**
  * A ZIP file: each file's header and data, then the directory of them and its
- * end record (PKWARE APPNOTE §4.3).
+ * end record (PKWARE APPNOTE §4.3). Its files are dated `at`: a ZIP's dates have
+ * no time zone and unzip tools show them as local time, so `timeZone` writes them
+ * as that zone's clock shows `at` (UTC's when not given).
  * ponytail: no ZIP64, so under 4 GiB and 65,535 files; the export bucket
  * refuses anything over 50 MiB first.
  */
-export function zipArchive(entries: ZipEntry[], at = new Date()): Buffer {
-  const time =
-    (at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | Math.floor(at.getUTCSeconds() / 2);
-  const date =
-    ((at.getUTCFullYear() - 1980) << 9) | ((at.getUTCMonth() + 1) << 5) | at.getUTCDate();
+export function zipArchive(entries: ZipEntry[], at = new Date(), timeZone?: string): Buffer {
+  const clock = wallClock(at, timeZone);
+  const time = (clock.hour << 11) | (clock.minute << 5) | Math.floor(clock.second / 2);
+  const date = ((clock.year - 1980) << 9) | (clock.month << 5) | clock.day;
 
   const files: Buffer[] = [];
   const directory: Buffer[] = [];

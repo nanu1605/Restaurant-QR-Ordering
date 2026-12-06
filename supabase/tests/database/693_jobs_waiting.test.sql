@@ -1,6 +1,6 @@
 -- The minute job's first question (docs/DECISIONS.md VPS-29): which kinds of job have work
 -- waiting, each by its own test, for the service role only. No call writes, whether or not it
--- finds work.
+-- finds work. Tax documents (SA-109) are the fourth kind.
 begin;
 select no_plan();
 
@@ -17,6 +17,18 @@ update public.menu_categories set name_hi_auto_tried_at = now()
 update public.menu_items set name_hi_auto_tried_at = now()
   where name_hi is null and name_hi_auto is null;
 update public.announcements set ended_at = now() where ended_at is null;
+update public.tax_document_pending set last_attempt_at = 'infinity'
+  where resolved_at is null and hold is null;
+update public.tax_document_emails set next_attempt_at = 'infinity' where status = 'pending';
+insert into public.tax_document_files (invoice_id, variant, bytes)
+  select i.id, 'unsigned', convert_to('%PDF-1.7 vps693', 'UTF8') from public.tax_invoices i
+  where not exists (
+    select 1 from public.tax_document_files f where f.invoice_id = i.id and f.variant = 'unsigned');
+insert into public.tax_document_files (credit_note_id, variant, bytes)
+  select c.id, 'unsigned', convert_to('%PDF-1.7 vps693', 'UTF8') from public.tax_credit_notes c
+  where not exists (
+    select 1 from public.tax_document_files f
+    where f.credit_note_id = c.id and f.variant = 'unsigned');
 
 -- The rows this transaction has written, read just before and just after each call: a function
 -- behind jobs_waiting that writes shows there, whether or not it found work (review findings D1
@@ -34,7 +46,7 @@ select pg_temp.writes() as writes \gset
 select tests.as_service_role();
 select is(
   public.jobs_waiting(),
-  '{"data_exports": false, "hindi_names": false, "announcement_emails": false}'::jsonb,
+  '{"data_exports": false, "hindi_names": false, "announcement_emails": false, "tax_documents": false}'::jsonb,
   'nothing waits'
 );
 select tests.clear_auth();
@@ -45,7 +57,7 @@ select pg_temp.writes() as writes \gset
 select tests.as_service_role();
 select is(
   public.jobs_waiting(),
-  '{"data_exports": true, "hindi_names": false, "announcement_emails": false}'::jsonb,
+  '{"data_exports": true, "hindi_names": false, "announcement_emails": false, "tax_documents": false}'::jsonb,
   'a queued export'
 );
 select tests.clear_auth();
@@ -60,7 +72,7 @@ select pg_temp.writes() as writes \gset
 select tests.as_service_role();
 select is(
   public.jobs_waiting(),
-  '{"data_exports": true, "hindi_names": false, "announcement_emails": false}'::jsonb,
+  '{"data_exports": true, "hindi_names": false, "announcement_emails": false, "tax_documents": false}'::jsonb,
   'a build whose lease ran out'
 );
 select tests.clear_auth();
@@ -74,7 +86,7 @@ select pg_temp.writes() as writes \gset
 select tests.as_service_role();
 select is(
   public.jobs_waiting(),
-  '{"data_exports": false, "hindi_names": true, "announcement_emails": false}'::jsonb,
+  '{"data_exports": false, "hindi_names": true, "announcement_emails": false, "tax_documents": false}'::jsonb,
   'a name without Hindi'
 );
 select tests.clear_auth();
@@ -88,18 +100,35 @@ select pg_temp.writes() as writes \gset
 select tests.as_service_role();
 select is(
   public.jobs_waiting(),
-  '{"data_exports": false, "hindi_names": false, "announcement_emails": true}'::jsonb,
+  '{"data_exports": false, "hindi_names": false, "announcement_emails": true, "tax_documents": false}'::jsonb,
   'an announcement email to send'
 );
 select tests.clear_auth();
 select is(pg_temp.writes(), :writes::numeric, 'found without a write, the email not sent');
 update public.announcements set ended_at = now() where id = :'news';
 
+-- A tax invoice with no PDF yet (its job also issues again and emails; 700 tests each part).
+insert into public.subscription_payments (restaurant_id, source, manual_mode, amount_paise, paid_at)
+values (:'shop', 'manual', 'upi', 106082, now())
+returning id as payment \gset
 select pg_temp.writes() as writes \gset
 select tests.as_service_role();
 select is(
   public.jobs_waiting(),
-  '{"data_exports": false, "hindi_names": false, "announcement_emails": false}'::jsonb,
+  '{"data_exports": false, "hindi_names": false, "announcement_emails": false, "tax_documents": true}'::jsonb,
+  'a tax invoice to draw'
+);
+select tests.clear_auth();
+select is(pg_temp.writes(), :writes::numeric, 'found without a write, the PDF not drawn');
+insert into public.tax_document_files (invoice_id, variant, bytes)
+  select i.id, 'unsigned', convert_to('%PDF-1.7 vps693', 'UTF8') from public.tax_invoices i
+  where i.payment_id = :'payment';
+
+select pg_temp.writes() as writes \gset
+select tests.as_service_role();
+select is(
+  public.jobs_waiting(),
+  '{"data_exports": false, "hindi_names": false, "announcement_emails": false, "tax_documents": false}'::jsonb,
   'and nothing once each is done'
 );
 select tests.clear_auth();

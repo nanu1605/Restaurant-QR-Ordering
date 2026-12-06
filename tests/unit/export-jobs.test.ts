@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EventEmitter, getEventListeners } from 'node:events';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,8 @@ import {
 import { jobRun } from '@/lib/jobs';
 import { drainSignal, stopJobsOnSigterm } from '@/lib/shutdown';
 
-import { readZip } from '../read-zip';
+import { readZip, readZipFiles } from '../read-zip';
+import { interInvoice, intraInvoice, refundCreditNote, registerRow } from './tax-document-fixtures';
 
 // Data exports built from a queue (docs/DECISIONS.md VPS-26), against a fake Supabase client: a
 // claim, the build under its heartbeat, and how it ends.
@@ -68,31 +70,38 @@ function rpcReply(reply: Reply, onSignal?: (signal: AbortSignal) => void) {
 
 /**
  * A Supabase client whose claims hand out these exports in turn. `page` can hold or fail a
- * table's read (the rows come after it), `upload` the upload.
+ * table's read (the rows come after it), `upload` the upload; `answers` gives other functions'
+ * data (a restaurant has no tax documents unless it says so).
  */
 function fakeAdmin({
   claims = [],
   heartbeat = () => true,
   page,
   upload = async () => ({ error: null }),
+  answers = {},
 }: {
   claims?: object[];
   heartbeat?: () => boolean;
   page?: (table: string, signal: AbortSignal) => Promise<Reply | void>;
   upload?: () => Promise<{ error: { message: string } | null }>;
+  answers?: Record<string, (args: Record<string, unknown>) => unknown>;
 } = {}) {
   const queue = [...claims];
   // What each call was given to abort it.
   const signals = new Map<string, AbortSignal>();
   const reads: string[] = [];
 
-  const rpc = vi.fn<(fn: string, args?: object) => ReturnType<typeof rpcReply>>((fn) => {
+  const rpc = vi.fn<(fn: string, args?: object) => ReturnType<typeof rpcReply>>((fn, args) => {
     const data =
       fn === 'restaurant_export_claim'
         ? (queue.shift() ?? null)
         : fn === 'restaurant_export_heartbeat'
           ? heartbeat()
-          : true;
+          : answers[fn]
+            ? answers[fn]((args ?? {}) as Record<string, unknown>)
+            : fn === 'restaurant_export_tax_documents'
+              ? []
+              : true;
     return rpcReply({ data, error: null }, (signal) => signals.set(fn, signal));
   });
 
@@ -226,6 +235,8 @@ describe('runExportJobs', () => {
       rows: 0,
       bytes: size,
       ms: expect.any(Number),
+      pdfs: 0,
+      pdfsLeftOut: 0,
     });
   });
 
@@ -477,6 +488,123 @@ describe('buildExport', () => {
     // Nothing reads on after the build.
     await new Promise((done) => setImmediate(done));
     expect(reads).toHaveLength(4);
+  });
+});
+
+describe('the tax documents in an export (SA-103)', () => {
+  const SIGNED = '0f6b3c7e-2d4a-4e1b-9c8f-5a7d6e3b2c10';
+  const WAITING = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
+  const UNSIGNED_NOTE = '3c4d5e6f-7a8b-4c1d-8e2f-5a6b7c8d9e0f';
+  const pdf = (text: string) => new TextEncoder().encode(`%PDF-1.7\n% ${text}\n%%EOF\n`);
+  const signed = pdf('MM/2026-27/00001 signed');
+  const unsignedNote = pdf('CN/2026-27/00001, not signed');
+  /** A signed invoice, one waiting to be signed, and a credit note that isn't signed. */
+  const rows = [
+    registerRow(intraInvoice({ id: SIGNED }), { unsigned_size: 900, signed_size: signed.length }),
+    registerRow(interInvoice({ id: WAITING }), { unsigned_size: 900 }),
+    registerRow(refundCreditNote({ id: UNSIGNED_NOTE, signingMode: 'none' }), {
+      unsigned_size: unsignedNote.length,
+    }),
+  ];
+  const stored = (id: string, number: string, bytes: Uint8Array, deliverable = true) => ({
+    kind: number.startsWith('MM') ? 'invoice' : 'credit_note',
+    id,
+    number,
+    variant: number.startsWith('MM') ? 'signed' : 'unsigned',
+    deliverable,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    pdf: Buffer.from(bytes).toString('base64'),
+  });
+
+  it('holds the two CSVs and the PDFs the restaurant receives, as stored, dated by its clock', async () => {
+    // 20:31 UTC on 5 December is 02:01 on 6 December in India.
+    vi.setSystemTime(new Date('2026-12-05T20:31:58Z'));
+    const { admin, calls, uploads } = fakeAdmin({
+      answers: {
+        restaurant_export_tax_documents: () => rows,
+        restaurant_export_tax_document_pdfs: () => [
+          stored(SIGNED, 'MM/2026-27/00001', signed),
+          stored(UNSIGNED_NOTE, 'CN/2026-27/00001', unsignedNote),
+        ],
+      },
+    });
+    await expect(buildExport(admin, claim, jobRun(60_000))).resolves.toBe('ready');
+
+    expect(calls('restaurant_export_tax_documents')).toEqual([
+      ['restaurant_export_tax_documents', { p_restaurant_id: RESTAURANT }],
+    ]);
+    // Never the copy of the invoice waiting to be signed: it isn't asked for.
+    expect(calls('restaurant_export_tax_document_pdfs')).toEqual([
+      [
+        'restaurant_export_tax_document_pdfs',
+        { p_restaurant_id: RESTAURANT, p_ids: [SIGNED, UNSIGNED_NOTE] },
+      ],
+    ]);
+    const zip = uploads.mock.calls[0]![1];
+    const files = readZipFiles(zip);
+    expect(Object.keys(files).slice(-4)).toEqual([
+      'invoices.csv',
+      'credit_notes.csv',
+      'invoices/MM-2026-27-00001.pdf',
+      'credit_notes/CN-2026-27-00001.pdf',
+    ]);
+    expect(files['invoices/MM-2026-27-00001.pdf']).toEqual(Buffer.from(signed));
+    expect(files['credit_notes/CN-2026-27-00001.pdf']).toEqual(Buffer.from(unsignedNote));
+    expect(files['invoices.csv']!.toString()).toContain('Being signed');
+    const [time, date] = [zip.readUInt16LE(10), zip.readUInt16LE(12)];
+    expect([(date >> 9) + 1980, (date >> 5) & 15, date & 31]).toEqual([2026, 12, 6]);
+    expect([time >> 11, (time >> 5) & 63]).toEqual([2, 1]);
+    expect(info).toHaveBeenCalledWith(
+      '[closure] export ready',
+      FIRST,
+      expect.objectContaining({ rows: 3, pdfs: 2, pdfsLeftOut: 0 }),
+    );
+  });
+
+  it('fails the export rather than hand over a copy the restaurant doesn’t receive', async () => {
+    const { admin, calls, uploads } = fakeAdmin({
+      answers: {
+        restaurant_export_tax_documents: () => rows,
+        // As if the database gave the unsigned copy of the signed invoice.
+        restaurant_export_tax_document_pdfs: () => [
+          stored(SIGNED, 'MM/2026-27/00001', signed, false),
+          stored(UNSIGNED_NOTE, 'CN/2026-27/00001', unsignedNote),
+        ],
+      },
+    });
+    await expect(buildExport(admin, claim, jobRun(60_000))).resolves.toBe('failed');
+    expect(calls('restaurant_export_fail')).toEqual([
+      [
+        'restaurant_export_fail',
+        { ...ids, p_error: 'tax document PDFs: MM/2026-27/00001 did not come as planned' },
+      ],
+    ]);
+    expect(uploads).not.toHaveBeenCalled();
+  });
+
+  it('fails it too for a PDF missing, or one that didn’t arrive whole', async () => {
+    const missing = fakeAdmin({
+      answers: {
+        restaurant_export_tax_documents: () => rows,
+        restaurant_export_tax_document_pdfs: () => [stored(SIGNED, 'MM/2026-27/00001', signed)],
+      },
+    });
+    await expect(buildExport(missing.admin, claim, jobRun(60_000))).resolves.toBe('failed');
+    expect(missing.calls('restaurant_export_fail')[0]![1]).toMatchObject({
+      p_error: 'tax document PDFs: CN/2026-27/00001 did not come as planned',
+    });
+    const broken = fakeAdmin({
+      answers: {
+        restaurant_export_tax_documents: () => rows,
+        restaurant_export_tax_document_pdfs: () => [
+          { ...stored(SIGNED, 'MM/2026-27/00001', signed), sha256: '0'.repeat(64) },
+        ],
+      },
+    });
+    await expect(buildExport(broken.admin, claim, jobRun(60_000))).resolves.toBe('failed');
+    expect(broken.calls('restaurant_export_fail')[0]![1]).toMatchObject({
+      p_error: 'The PDF of MM/2026-27/00001 did not arrive whole',
+    });
   });
 });
 

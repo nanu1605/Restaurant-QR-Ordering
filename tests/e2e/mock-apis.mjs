@@ -8,15 +8,24 @@
 //   the app rejects, so other tests' dishes keep no automatic name.
 // - Razorpay under /razorpay/v1 (P8-1): plans, subscriptions and payment
 //   links, kept in memory. Fetching a subscription that was just created
-//   answers "authenticated", as if Checkout had been completed.
+//   answers "authenticated", as if Checkout had been completed. For payments
+//   the webhook missed (SA-111): payments, invoices and payment links by id,
+//   payment links by payment id, and the lists of subscriptions and of a
+//   subscription's invoices (newest first, count and skip). POST
+//   /__e2e/charge {subscription_id, amount} charges a subscription (a captured
+//   payment, its paid invoice, paid_count up) and POST /__e2e/pay_link
+//   {payment_link_id} pays a link, each without a webhook, as one Razorpay
+//   gave up on.
 // - Resend under /resend (P8-12): POST /emails keeps each email (once per
-//   Idempotency-Key, as Resend does); GET /inbox?to=<address> lists them.
+//   Idempotency-Key, as Resend does); GET /inbox?to=<address> lists them. An
+//   attachment (a tax invoice's PDF, SA-109) is kept as its file name, size in
+//   bytes and SHA-256, not its content.
 // - Cloudflare Turnstile's siteverify under /turnstile (W-6): Cloudflare's
 //   test secret accepts only its dummy token, as the real one does.
 // - Sentry's issues under /sentry/api/0 (SA-89): two fixed issues.
 // - The other deployments' /api/health under /deploy (SA-92): production is
 //   up on a fixed commit, staging answers that its database is down.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.MOCK_APIS_PORT ?? 3190);
@@ -143,6 +152,9 @@ const newId = (prefix) => `${prefix}_E2E${randomUUID().replaceAll('-', '').slice
 const subscriptions = new Map();
 const paymentLinks = [];
 const plans = new Map(); // plan id → plan
+const payments = new Map(); // payment id → payment
+const invoices = new Map(); // invoice id → invoice
+const refunds = new Map(); // refund id → refund
 const emails = new Map(); // Idempotency-Key → email
 
 function razorpay(request, response, path) {
@@ -157,8 +169,65 @@ function razorpay(request, response, path) {
       error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' },
     });
 
+  const query = new URL(request.url ?? '/', 'http://mock').searchParams;
+  /** Razorpay's collection, newest first, a page at a time. */
+  const page = (items) => {
+    const count = Math.min(Number(query.get('count') ?? 10), 100);
+    const skip = Number(query.get('skip') ?? 0);
+    const listed = [...items].reverse().slice(skip, skip + count);
+    return { entity: 'collection', count: listed.length, items: listed };
+  };
   if (request.method === 'GET' && path === '/payment_links') {
-    send(response, 200, { payment_links: paymentLinks });
+    const paymentId = query.get('payment_id');
+    send(response, 200, {
+      payment_links: paymentId
+        ? paymentLinks.filter((link) => link.payments?.some((p) => p.payment_id === paymentId))
+        : paymentLinks,
+    });
+    return;
+  }
+  if (request.method === 'GET' && path === '/subscriptions') {
+    send(response, 200, page(subscriptions.values()));
+    return;
+  }
+  if (request.method === 'GET' && path === '/invoices') {
+    const subscriptionId = query.get('subscription_id');
+    send(
+      response,
+      200,
+      page([...invoices.values()].filter((invoice) => invoice.subscription_id === subscriptionId)),
+    );
+    return;
+  }
+  // The account's refunds made from `from` to `to` (unix seconds), as the nightly check lists them.
+  if (request.method === 'GET' && path === '/refunds') {
+    const from = Number(query.get('from') ?? 0);
+    const to = Number(query.get('to') ?? Number.MAX_SAFE_INTEGER);
+    send(
+      response,
+      200,
+      page(
+        [...refunds.values()].filter((made) => made.created_at >= from && made.created_at <= to),
+      ),
+    );
+    return;
+  }
+  const paymentRefunds = request.method === 'GET' && path.match(/^\/payments\/(\w+)\/refunds$/);
+  if (paymentRefunds) {
+    send(
+      response,
+      200,
+      page([...refunds.values()].filter((made) => made.payment_id === paymentRefunds[1])),
+    );
+    return;
+  }
+  const byId =
+    request.method === 'GET' && path.match(/^\/(payments|invoices|payment_links|refunds)\/(\w+)$/);
+  if (byId) {
+    const store = { payments, invoices, refunds }[byId[1]];
+    const found = store ? store.get(byId[2]) : paymentLinks.find((link) => link.id === byId[2]);
+    if (!found) return notFound();
+    send(response, 200, found);
     return;
   }
   const planMatch = request.method === 'GET' && path.match(/^\/plans\/(plan_\w+)$/);
@@ -223,6 +292,101 @@ function razorpay(request, response, path) {
       send(response, 200, subscription);
       return;
     }
+    if (path === '/__e2e/charge') {
+      const subscription = subscriptions.get(body.subscription_id);
+      if (!subscription) return notFound();
+      const at = Math.floor(Date.now() / 1000);
+      const payment = {
+        id: newId('pay'),
+        entity: 'payment',
+        amount: body.amount,
+        currency: 'INR',
+        status: 'captured',
+        captured: true,
+        method: 'card',
+        order_id: null,
+        invoice_id: newId('inv'),
+        amount_refunded: 0,
+        created_at: at,
+      };
+      const end = at + 30 * 24 * 60 * 60;
+      const invoice = {
+        id: payment.invoice_id,
+        entity: 'invoice',
+        subscription_id: subscription.id,
+        payment_id: payment.id,
+        status: 'paid',
+        amount: body.amount,
+        amount_paid: body.amount,
+        billing_start: at,
+        billing_end: end,
+        paid_at: at,
+      };
+      payments.set(payment.id, payment);
+      invoices.set(invoice.id, invoice);
+      Object.assign(subscription, {
+        status: 'active',
+        current_start: at,
+        current_end: end,
+        paid_count: (subscription.paid_count ?? 0) + 1,
+      });
+      send(response, 200, { payment, invoice });
+      return;
+    }
+    if (path === '/__e2e/pay_link') {
+      const link = paymentLinks.find((made) => made.id === body.payment_link_id);
+      if (!link) return notFound();
+      const payment = {
+        id: newId('pay'),
+        entity: 'payment',
+        amount: link.amount,
+        currency: 'INR',
+        status: 'captured',
+        captured: true,
+        method: 'upi',
+        order_id: link.order_id,
+        invoice_id: null,
+        amount_refunded: 0,
+        created_at: Math.floor(Date.now() / 1000),
+      };
+      payments.set(payment.id, payment);
+      Object.assign(link, {
+        status: 'paid',
+        amount_paid: link.amount,
+        payments: [
+          {
+            payment_id: payment.id,
+            amount: payment.amount,
+            status: 'captured',
+            method: 'upi',
+            created_at: payment.created_at,
+          },
+        ],
+      });
+      send(response, 200, { payment, payment_link: link });
+      return;
+    }
+    // A refund Razorpay processed that no webhook reported (Record refund from Razorpay, the
+    // nightly check): the payment's refunded amount follows it, as Razorpay's does.
+    if (path === '/__e2e/refund') {
+      const payment = payments.get(body.payment_id);
+      if (!payment) return notFound();
+      const amount = body.amount ?? payment.amount - payment.amount_refunded;
+      const refund = {
+        id: newId('rfnd'),
+        entity: 'refund',
+        amount,
+        currency: 'INR',
+        payment_id: payment.id,
+        status: 'processed',
+        created_at: Math.floor(Date.now() / 1000),
+      };
+      refunds.set(refund.id, refund);
+      payment.amount_refunded += amount;
+      if (payment.amount_refunded >= payment.amount) payment.status = 'refunded';
+      send(response, 200, { refund, payment });
+      return;
+    }
     if (path === '/payment_links') {
       const id = newId('plink');
       const link = {
@@ -233,6 +397,9 @@ function razorpay(request, response, path) {
         notes: body.notes ?? {},
         status: 'created',
         short_url: `https://rzp.io/l/${id}`,
+        order_id: newId('order'),
+        amount_paid: 0,
+        payments: null,
       };
       paymentLinks.push(link);
       send(response, 200, link);
@@ -267,9 +434,22 @@ function resend(request, response, path) {
       return;
     }
     const key = request.headers['idempotency-key'] ?? randomUUID();
-    if (!emails.has(key)) emails.set(key, { id: randomUUID(), idempotencyKey: key, ...body });
+    if (!emails.has(key)) {
+      emails.set(key, {
+        id: randomUUID(),
+        idempotencyKey: key,
+        ...body,
+        ...(Array.isArray(body.attachments) && { attachments: body.attachments.map(attachment) }),
+      });
+    }
     send(response, 200, { id: emails.get(key).id });
   });
+}
+
+/** What the inbox keeps of an attachment: its name, and the size and SHA-256 of its bytes. */
+function attachment({ filename, content }) {
+  const bytes = Buffer.from(typeof content === 'string' ? content : '', 'base64');
+  return { filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
 function turnstile(request, response, path) {
