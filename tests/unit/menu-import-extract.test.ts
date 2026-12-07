@@ -110,6 +110,7 @@ describe('extractPage', () => {
     expect(call!.url).toBe('https://api.commandcode.ai/provider/v1/chat/completions');
     expect(call!.headers.Authorization).toBe('Bearer cc-key');
     expect(call!.headers['x-cmd-zdr']).toBe('1');
+    expect(call!.body.provider).toBeUndefined();
     expect(call!.body).toMatchObject({ model: 'google/gemini-3.8-flash', temperature: 0 });
     expect(call!.body.response_format).toMatchObject({
       type: 'json_schema',
@@ -152,6 +153,8 @@ describe('extractPage', () => {
     expect(calls[1]!.url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(calls[1]!.headers.Authorization).toBe('Bearer or-key');
     expect(calls[1]!.headers['x-cmd-zdr']).toBeUndefined();
+    // OpenRouter's own zero-retention rule goes in the body (docs/DECISIONS.md W-22).
+    expect(calls[1]!.body.provider).toEqual({ zdr: true });
     // The provider's reported cost wins: $0.001 × 96 = ₹0.096 → 10 paise.
     expect(outcome.costPaise).toBe(10);
   });
