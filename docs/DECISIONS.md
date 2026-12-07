@@ -2658,6 +2658,24 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   `legal.spec.ts` checks the effective date and that no placeholder is left on the four
   policies, and the contact details in both languages.
 
+- **W-22 · Menu reading through OpenRouter alone, with zero data retention:** on 2 December 2026
+  the owner dropped Command Code, whose key had expired. `MENU_IMPORT_API_KEY` is left empty in
+  both env files, so photo import and the Hindi names use the OpenRouter key alone
+  (`MENU_IMPORT_FALLBACK_API_KEY`, `src/features/menu-import/providers.ts`). Every request to
+  `openrouter.ai` asks for `provider: { zdr: true }` (`src/lib/vision/openai-compatible.ts`), which
+  OpenRouter enforces when either the request or the account's own setting asks
+  (https://openrouter.ai/docs/guides/features/zdr, read 2026-12-07). `data_collection: "deny"` is
+  not sent: the docs don't say whether it admits Safety Retention endpoints, and a zero-retention
+  endpoint doesn't train on the data anyway.
+
+  On 2026-12-07 every zero-retention endpoint of `google/gemini-3.8-flash` was Google Vertex's, all
+  with Safety Retention (`GET https://openrouter.ai/api/v1/endpoints/zdr`): OpenRouter or Google
+  may keep a request only to detect and prevent abuse, and Google keeps one it flags up to 90 days.
+  So the account must not be set to "ZDR only" for Google's models: the model would have no
+  endpoint left, and every page would fail. Another model needs that list checked first. Privacy
+  6.2 says what this means for the data. Command Code's `x-cmd-zdr` stays in the code, but a key
+  set for it again needs the policy changed first.
+
 ## Brand refresh (after launch, from 2026-10-03)
 
 The owner finalized the logo: a white "M" in an orange hexagon (`#FF6606`), with a wordmark
