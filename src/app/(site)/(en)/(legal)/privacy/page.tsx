@@ -393,11 +393,12 @@ export default function PrivacyPage() {
           Location: EU (Frankfurt, Germany).
         </p>
         <p>
-          Command Code, with OpenRouter as backup, using Google Gemini models. Service: reading menu
-          photos, when a Restaurant chooses to, and writing a Hindi version of every dish and
-          category name automatically. Data: photos of printed menus, and dish and category names;
-          sent to Command Code with its “do not retain” setting, and to OpenRouter, when Command
-          Code fails, without it, under OpenRouter’s own terms. Location: outside India.
+          OpenRouter, using Google Gemini models. Service: reading menu photos, when a Restaurant
+          chooses to, and writing a Hindi version of every dish and category name automatically.
+          Data: photos of printed menus, and dish and category names; sent through OpenRouter’s
+          zero-data-retention routing, so neither OpenRouter nor Google uses them for training, and
+          either keeps them only to detect and prevent abuse, if at all (Google may keep a request
+          it flags for up to 90 days). Location: outside India.
         </p>
         <p>
           6.3 Legal and safety disclosures. We may disclose personal data where required by law, a
