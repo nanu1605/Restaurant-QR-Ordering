@@ -3861,8 +3861,25 @@ Done before the production night: KYC approved, live mode enabled, and the live 
 paid before step 5 leaves no payment and no invoice, as no Live webhook is registered yet, and a
 link has no expiry.
 
+**One account, two products.** The company's Razorpay account also takes payments for another of
+its products: the same company, PAN and GSTIN, with menumesh.in an approved website on the account
+(checked 9 December 2026). So:
+
+- Razorpay gives the account one live key pair: rotating it changes the other product's keys too.
+- MenuMesh's Live webhook (step 5) has its own secret. The other product's refunds reach it and
+  match no MenuMesh payment: Home and Money → **Razorpay check** list them as "Razorpay refunds
+  matching no payment" (over ₹10 and a day old); dismiss each as not MenuMesh's. Record from
+  Razorpay refuses that product's payments (not in rupees, or not from a MenuMesh subscription or
+  link).
+- On 9 December it used neither Subscriptions nor payment links. If it starts, its subscription
+  events are ignored (no restaurant matches them), but its `payment_link.paid` events are stored
+  as failed on `/super` → **Webhooks** until MenuMesh's handler skips links that aren't its own.
+- Razorpay settles both products' money together; the CA's monthly export lists only MenuMesh's
+  invoices.
+
 1. **Nothing taken yet** (read-only, now and again before step 7): the Razorpay Dashboard in Live
-   Mode shows no payment link and no payment (cancel any link found), and `/super` → Money →
+   Mode shows no payment link and no payment of MenuMesh's (cancel any such link; the other
+   product's own payments are expected, One account, two products), and `/super` → Money →
    **Payments** has no row. Way back: not affected.
 2. **Staging, in Razorpay's Test Mode**, before the release. Razorpay's test-mode webhook for
    staging (the Razorpay dashboard in Test Mode → Webhooks → the staging endpoint) gets
