@@ -11,14 +11,30 @@ import { z } from 'zod';
 
 /** The columns of public.tax_invoices a PDF reads (one literal, so the select is typed). */
 export const TAX_INVOICE_PDF_COLUMNS =
-  'id, number, issued_at, issue_date, signing_mode, layout_version, supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2, supplier_city, supplier_pincode, supplier_state_code, supplier_state_name, supplier_gstin, supplier_cin, supplier_phone, supplier_email, supplier_website, recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1, recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code, recipient_state_name, recipient_is_sez, place_of_supply_code, place_of_supply_name, supply_type, reverse_charge, purpose, description, sac, taxable_paise, rate_bps, cgst_paise, sgst_paise, igst_paise, total_paise, gross_paise, discount_paise, payment_source, payment_mode, razorpay_payment_id, paid_at';
+  'id, number, issued_at, issue_date, signing_mode, signature_image_id, layout_version, supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2, supplier_city, supplier_pincode, supplier_state_code, supplier_state_name, supplier_gstin, supplier_cin, supplier_phone, supplier_email, supplier_website, recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1, recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code, recipient_state_name, recipient_is_sez, place_of_supply_code, place_of_supply_name, supply_type, reverse_charge, purpose, description, sac, taxable_paise, rate_bps, cgst_paise, sgst_paise, igst_paise, total_paise, gross_paise, discount_paise, payment_source, payment_mode, razorpay_payment_id, paid_at';
 
 /** The columns of public.tax_credit_notes a PDF reads. */
 export const TAX_CREDIT_NOTE_PDF_COLUMNS =
-  'id, number, issued_at, issue_date, signing_mode, layout_version, supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2, supplier_city, supplier_pincode, supplier_state_code, supplier_state_name, supplier_gstin, supplier_cin, supplier_phone, supplier_email, supplier_website, recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1, recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code, recipient_state_name, recipient_is_sez, place_of_supply_code, place_of_supply_name, supply_type, reverse_charge, purpose, description, sac, taxable_paise, rate_bps, cgst_paise, sgst_paise, igst_paise, total_paise, invoice_number, invoice_issue_date, reason, refund_source, razorpay_refund_id, refund_mode, refunded_at';
+  'id, number, issued_at, issue_date, signing_mode, signature_image_id, layout_version, supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2, supplier_city, supplier_pincode, supplier_state_code, supplier_state_name, supplier_gstin, supplier_cin, supplier_phone, supplier_email, supplier_website, recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1, recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code, recipient_state_name, recipient_is_sez, place_of_supply_code, place_of_supply_name, supply_type, reverse_charge, purpose, description, sac, taxable_paise, rate_bps, cgst_paise, sgst_paise, igst_paise, total_paise, invoice_number, invoice_issue_date, reason, refund_source, razorpay_refund_id, refund_mode, refunded_at';
 
-export type SigningMode = 'pc_batch' | 'remote' | 'none';
+/**
+ * How a document is signed, as it was issued (docs/DECISIONS.md SA-108, SA-113): on the PC with
+ * the director's DSC (pc_batch), with the director's signature image as its PDF is drawn (image),
+ * by a signing service (remote), or not at all (none, local and CI only).
+ */
+export const SIGNING_MODES = ['pc_batch', 'image', 'remote', 'none'] as const;
+export type SigningMode = (typeof SIGNING_MODES)[number];
 export type ManualPaymentMode = 'bank_transfer' | 'cash' | 'upi' | 'cheque';
+
+/**
+ * Whether a document's PDF as drawn is the copy its restaurant receives, final as soon as it is
+ * drawn: nothing signs it afterwards (none), or the signature image is drawn into it (image). Its
+ * email goes once that PDF is stored, and nothing waits to be signed. Else (pc_batch, remote) the
+ * restaurant receives the signed copy made from it.
+ */
+export function drawnCopyIsFinal(mode: SigningMode): boolean {
+  return mode === 'none' || mode === 'image';
+}
 
 export type SupplierParticulars = {
   legalName: string;
@@ -57,6 +73,8 @@ type DocumentCommon = {
   /** YYYY-MM-DD, India. */
   issueDate: string;
   signingMode: SigningMode;
+  /** The signature image version it is drawn with (signing image), else null. */
+  signatureImageId: string | null;
   layoutVersion: number;
   supplier: SupplierParticulars;
   recipient: Recipient;
@@ -115,7 +133,8 @@ const commonRow = z.object({
   id: z.uuid(),
   issued_at: timestamp,
   issue_date: date,
-  signing_mode: z.enum(['pc_batch', 'remote', 'none']),
+  signing_mode: z.enum(SIGNING_MODES),
+  signature_image_id: z.uuid().nullable(),
   layout_version: z.number().int().min(1),
   supplier_legal_name: text,
   supplier_trade_name: text,
@@ -184,6 +203,7 @@ function common(row: CommonRow): Omit<DocumentCommon, 'number'> {
     issuedAt: row.issued_at,
     issueDate: row.issue_date,
     signingMode: row.signing_mode,
+    signatureImageId: row.signature_image_id,
     layoutVersion: row.layout_version,
     supplier: {
       legalName: row.supplier_legal_name,

@@ -10,8 +10,8 @@ import {
   type PdfVariant,
 } from '@/features/invoices/documents';
 import { PdfLayoutError } from '@/features/invoices/pdf/layout';
-import { PdfTextError } from '@/features/invoices/pdf/render';
-import { taxDocumentFilename } from '@/features/invoices/pdf/snapshot';
+import { PdfSignatureError, PdfTextError } from '@/features/invoices/pdf/render';
+import { drawnCopyIsFinal, taxDocumentFilename } from '@/features/invoices/pdf/snapshot';
 import { requirePlatformPermission } from '@/lib/auth/guards';
 import { createClient } from '@/lib/supabase/server';
 
@@ -48,12 +48,16 @@ export async function GET(request: Request, ctx: RouteContext<'/super/money/docu
     const bytes = await drawAndStoreUnsignedPdf(doc);
     return pdfResponse(
       bytes,
-      taxDocumentFilename(doc.number, doc.signingMode === 'none' ? 'deliverable' : 'unsigned'),
+      taxDocumentFilename(
+        doc.number,
+        drawnCopyIsFinal(doc.signingMode) ? 'deliverable' : 'unsigned',
+      ),
     );
   } catch (error) {
     if (
       error instanceof PdfTextError ||
       error instanceof PdfLayoutError ||
+      error instanceof PdfSignatureError ||
       error instanceof TaxDocumentPdfMismatchError
     ) {
       // The error names the document and the field, never its text.
