@@ -669,8 +669,8 @@ image**, or **Replace image** once there is one.
   A refusal says why in words: not a PNG, damaged, too small, too big, over 300 KB, or one the PDF
   can't draw (save it again as a plain PNG).
 - Each upload is a new version, audited as "Signature image uploaded" (its SHA-256, size and
-  pixels, never the image). Documents issued after it are drawn with it; those issued before keep
-  theirs, even when drawn again. No version a document uses is ever deleted.
+  dimensions, never the image). Documents issued after it are drawn with it; those issued before
+  keep theirs, even when drawn again. No version a document uses is ever deleted.
 
 ### Refunds and credit notes
 

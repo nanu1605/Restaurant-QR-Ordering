@@ -4565,11 +4565,11 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   pixels wide and 50 to 1,500 high; then pdf-lib draws it once. pdf-lib's own PNG decoder never
   returns on some broken streams, so no file reaches it unchecked, at the upload or before a
   document is drawn. 16-bit and interlaced PNGs are taken: pdf-lib 1.17.1 decodes them to 8 bits.
-  The database checks the signature, header, size and pixels again
+  The database checks the signature, header, size and dimensions again
   (`platform_upload_invoice_signature`). Refusals are `SIGNATURE_IMAGE_INVALID` with `too_large`,
   `not_png`, `damaged`, `too_small`, `too_big` or `unreadable` (pdf-lib can't draw it), each in
   words. The current image again changes nothing; any other is a new version, audited
-  `invoice_signature.uploaded` with its SHA-256, size and pixels, never its bytes. `image` is
+  `invoice_signature.uploaded` with its SHA-256, size and dimensions, never its bytes. `image` is
   refused until an image is uploaded (`SIGNATURE_IMAGE_MISSING`, by the settings' save, the form and
   a check on the row). **Each document keeps its version:** `tax_invoices.signature_image_id` and
   `tax_credit_notes.signature_image_id`, read with the mode from the settings row it is issued from
