@@ -303,10 +303,50 @@ describe('downloads', () => {
     expect(deliverableVariant('pc_batch')).toBe('signed');
     expect(deliverableVariant('remote')).toBe('signed');
     expect(deliverableVariant('none')).toBe('unsigned');
+    // Signed with the director's signature image as it is drawn: the drawn copy is final (SA-113).
+    expect(deliverableVariant('image')).toBe('unsigned');
     expect(ownerDocumentHref('i1')).toBe('/admin/subscription/documents/i1');
     expect(teamDocumentHref('i1', 'unsigned')).toBe('/super/money/documents/i1?variant=unsigned');
     expect(waitingLabel('pc_batch')).toBe('Being signed');
+    expect(waitingLabel('remote')).toBe('Being signed');
     expect(waitingLabel('none')).toBe('Being prepared');
+    // Never "Being signed": nothing signs it after it is drawn, a minute or so after it is issued.
+    expect(waitingLabel('image')).toBe('Being prepared');
+  });
+
+  it('read a document signed with the signature image, ready once its drawn copy queued its email', () => {
+    const drawing = restaurantTaxDocuments(
+      rows({
+        payments: [payment('p1')],
+        invoices: [invoice('i1', 'p1', { signing_mode: 'image' })],
+      }),
+      NOW,
+    );
+    expect(drawing.payments.p1!.invoices[0]).toMatchObject({ signingMode: 'image', ready: false });
+    const drawn = restaurantTaxDocuments(
+      rows({
+        payments: [payment('p1')],
+        invoices: [invoice('i1', 'p1', { signing_mode: 'image' })],
+        emails: [
+          {
+            invoice_id: 'i1',
+            credit_note_id: null,
+            status: 'pending',
+            next_attempt_at: NOW.toISOString(),
+            last_error: null,
+            sent_at: null,
+          },
+        ],
+      }),
+      NOW,
+    );
+    expect(drawn.payments.p1!.invoices[0]).toMatchObject({ signingMode: 'image', ready: true });
+    expect(() =>
+      restaurantTaxDocuments(
+        rows({ invoices: [invoice('i1', 'p1', { signing_mode: 'stamp' })] }),
+        NOW,
+      ),
+    ).toThrow();
   });
 });
 

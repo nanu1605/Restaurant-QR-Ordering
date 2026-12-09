@@ -109,6 +109,7 @@ function invoiceRow(id: string) {
     issued_at: doc.issuedAt,
     issue_date: doc.issueDate,
     signing_mode: doc.signingMode,
+    signature_image_id: doc.signatureImageId,
     layout_version: doc.layoutVersion,
     supplier_legal_name: s.legalName,
     supplier_trade_name: s.tradeName,
@@ -638,6 +639,8 @@ describe('uploading a signed PDF (money.record)', () => {
       [null, 'SIGNED_PDF_NAME', 'MM/2026-27/00001'],
       [one({ signing_mode: 'none' }), 'SIGNING_MODE_MISMATCH', 'none'],
       [one({ signing_mode: 'remote' }), 'SIGNING_MODE_MISMATCH', 'remote'],
+      // Signed with the director's signature image as it is drawn: nothing to sign on the PC.
+      [one({ signing_mode: 'image' }), 'SIGNING_MODE_MISMATCH', 'image'],
       [
         one({ unsigned_size: null, unsigned_sha256: null }),
         'UNSIGNED_PDF_MISSING',

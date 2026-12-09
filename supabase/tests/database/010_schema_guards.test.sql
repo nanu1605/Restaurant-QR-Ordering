@@ -296,6 +296,10 @@ select set_eq(
       ('public.platform_tax_documents_to_sign'),
       ('public.platform_tax_document_signing'),
       ('public.store_signed_tax_document'),
+      -- the director's signature image: uploaded and previewed in Platform settings
+      -- (settings.manage); the server alone reads a version to draw a document (SA-113)
+      ('public.platform_upload_invoice_signature'),
+      ('public.platform_invoice_signature'),
       -- an invoice's or credit note's email sent again (money.record)
       ('public.platform_send_tax_document_again'),
       -- the register for the CA's export and the year's archive, and its PDFs (money.view)

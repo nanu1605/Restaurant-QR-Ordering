@@ -1,9 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
 import { isValidGstin } from '@/features/invoices/gstin';
 import {
+  INVOICE_SIGNING_LABELS,
+  INVOICE_SIGNING_MODES,
   invoiceSettingsFormValues,
   invoiceSettingsPatch,
   invoiceSettingsSchema,
@@ -160,12 +162,39 @@ describe('invoiceSettingsSchema', () => {
     // Unsigned is the database's to refuse: only it knows whether this one allows it.
     expect(issues({ signing: 'none' })).toBeUndefined();
   });
+
+  it('takes the signature image, and sends it as the database names it', () => {
+    // Whether one is uploaded is the form's and the database's to say (SIGNATURE_IMAGE_MISSING).
+    expect(issues({ signing: 'image' })).toBeUndefined();
+    expect(
+      invoiceSettingsPatch(invoiceSettingsSchema.parse({ ...valid, signing: 'image' })),
+    ).toMatchObject({ invoice_signing: 'image' });
+    expect(parseInvoiceSettings({ ...ROW, invoice_signing: 'image' }).signing).toBe('image');
+  });
 });
 
 describe('signing modes', () => {
-  it('offer PC batches, and unsigned only where the database allows it', () => {
-    expect(signingModesOffered(false)).toEqual(['pc_batch']);
-    expect(signingModesOffered(true)).toEqual(['pc_batch', 'none']);
+  it('offer PC batches, the signature image once one is uploaded, and unsigned only where the database allows it', () => {
+    expect(signingModesOffered(false, false)).toEqual(['pc_batch']);
+    expect(signingModesOffered(false, true)).toEqual(['pc_batch', 'image']);
+    expect(signingModesOffered(true, false)).toEqual(['pc_batch', 'none']);
+    expect(signingModesOffered(true, true)).toEqual(['pc_batch', 'image', 'none']);
+  });
+
+  it('are the four the database takes, each with its label', () => {
+    expect(INVOICE_SIGNING_MODES).toEqual(['pc_batch', 'image', 'remote', 'none']);
+    expect(INVOICE_SIGNING_LABELS.image).toBe(
+      'Signed with the director’s signature image (no DSC)',
+    );
+    const migration = readFileSync(
+      'supabase/migrations/20261210100100_image_signing_mode.sql',
+      'utf8',
+    );
+    for (const table of ['platform_settings', 'tax_invoices', 'tax_credit_notes']) {
+      expect(migration).toMatch(
+        new RegExp(`alter table public\\.${table}[^;]*'pc_batch', 'image', 'remote', 'none'`),
+      );
+    }
   });
 
   it('say why one can’t be chosen', () => {
@@ -175,6 +204,15 @@ describe('signing modes', () => {
     expect(
       dbErrorMessage({ code: 'P0001', message: 'SIGNING_MODE_UNAVAILABLE', details: 'remote' }),
     ).toBe('No signing service is set up yet. Keep the daily PC batches.');
+    expect(
+      dbErrorMessage({
+        code: 'P0001',
+        message: 'SIGNATURE_IMAGE_MISSING',
+        details: 'invoice_signing',
+      }),
+    ).toBe(
+      'Upload the director’s signature image first: documents signed with it are drawn with it.',
+    );
   });
 });
 
@@ -186,6 +224,10 @@ describe('the seed', () => {
     );
     // No migration turns it on: staging and production never run the seed.
     expect(MIGRATION).toContain('invoice_signing_none_allowed boolean not null default false');
-    expect(MIGRATION).not.toMatch(/invoice_signing_none_allowed\s*=\s*true/);
+    for (const migration of readdirSync('supabase/migrations')) {
+      expect(readFileSync(`supabase/migrations/${migration}`, 'utf8'), migration).not.toMatch(
+        /invoice_signing_none_allowed\s*=\s*true/,
+      );
+    }
   });
 });

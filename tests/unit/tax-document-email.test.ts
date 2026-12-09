@@ -12,12 +12,14 @@ import {
   TAX_DOCUMENT_RUN_LIMITS,
 } from '@/features/invoices/document-jobs';
 import { taxDocumentEmail, taxDocumentEmailKey } from '@/features/invoices/email';
+import { renderTaxDocumentPdf } from '@/features/invoices/pdf/render';
 import type { TaxDocumentSnapshot } from '@/features/invoices/pdf/snapshot';
 import { dbErrorMessage, GENERIC_ERROR } from '@/lib/db-errors';
 import { sendEmail, type EmailConfig, type EmailSend } from '@/lib/email/resend';
 import { jobRun } from '@/lib/jobs';
 import type { Database } from '@/types/database';
 
+import { fakeSignaturePng } from '../fake-signature-image';
 import {
   documentRow,
   intraInvoice,
@@ -63,10 +65,13 @@ vi.mock('@/features/invoices/pdf/render', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/invoices/pdf/render')>();
   return {
     ...actual,
-    renderTaxDocumentPdf: async (doc: TaxDocumentSnapshot) => {
+    renderTaxDocumentPdf: async (
+      doc: TaxDocumentSnapshot,
+      signature?: Parameters<typeof actual.renderTaxDocumentPdf>[1],
+    ) => {
       const error = renderer.throwFor.get(doc.id);
       if (error) throw error;
-      return actual.renderTaxDocumentPdf(doc);
+      return actual.renderTaxDocumentPdf(doc, signature);
     },
   };
 });
@@ -119,15 +124,17 @@ function claim(doc: TaxDocumentSnapshot, overrides: Partial<Claimed> = {}): Clai
 
 /**
  * The service role's database: the job's four functions, answering in turn from what is given,
- * the documents' copies, and storing a PDF. `fail` gives a function an error; `unreadable` the
- * reads of those documents' copies, and `refuseStore` the storing of their PDFs. Each outcome
- * answers as the database would (sent, refused, pending for a try again, failed, no one).
+ * the documents' copies, the signature image's versions (`signatures`, by id), and storing a
+ * PDF. `fail` gives a function an error; `unreadable` the reads of those documents' copies, and
+ * `refuseStore` the storing of their PDFs. Each outcome answers as the database would (sent,
+ * refused, pending for a try again, failed, no one).
  */
 function fakeDb({
   retries = [],
   toDraw = [],
   documents = [],
   claims = [],
+  signatures = {},
   fail,
   unreadable = [],
   refuseStore = [],
@@ -136,6 +143,7 @@ function fakeDb({
   toDraw?: ToDraw[];
   documents?: TaxDocumentSnapshot[];
   claims?: Claim[];
+  signatures?: Record<string, Uint8Array>;
   fail?: string;
   unreadable?: string[];
   refuseStore?: string[];
@@ -150,6 +158,15 @@ function fakeDb({
       case 'tax_documents_to_draw': {
         const left = toDraw.filter((doc) => !(args.p_exclude as string[]).includes(doc.id));
         return { data: left.slice(0, args.p_limit as number), error: null };
+      }
+      case 'invoice_signature_image': {
+        const png = signatures[args.p_id as string];
+        return {
+          data: png
+            ? { id: args.p_id, sha256: sha256(png), png: Buffer.from(png).toString('base64') }
+            : null,
+          error: null,
+        };
       }
       case 'store_unsigned_tax_document': {
         if (refuseStore.includes(args.p_id as string)) {
@@ -499,6 +516,41 @@ describe('a round of the tax documents job', () => {
     expect(JSON.stringify(info.mock.calls)).not.toMatch(/@|Sample|JVBER/);
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it('draws a document signed with the signature image with the version it names, and sends that PDF', async () => {
+    const imageId = '9b1f3c2d-4e5a-4b6c-8d7e-0f1a2b3c4d5e';
+    const png = fakeSignaturePng();
+    const signed = interInvoice({ signingMode: 'image', signatureImageId: imageId });
+    const { admin, rpc, calls } = fakeDb({
+      toDraw: [{ kind: 'invoice', id: signed.id, number: signed.number }],
+      documents: [signed],
+      signatures: { [imageId]: png },
+    });
+    await expect(round(admin, null)).resolves.toMatchObject({ pdfs: { drawn: 1, failed: [] } });
+    expect(rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      'tax_document_pending_retry',
+      'tax_documents_to_draw',
+      'invoice_signature_image',
+      'store_unsigned_tax_document',
+    ]);
+    expect(calls('invoice_signature_image')).toEqual([{ p_id: imageId }]);
+    // The PDF stored is the one drawn with that version: the copy the restaurant receives, whose
+    // email the database queues as it stores it (pgTAP 706), as for one that isn't signed.
+    const [stored] = calls('store_unsigned_tax_document');
+    expect(Buffer.from(stored!.p_pdf as string, 'base64')).toEqual(
+      Buffer.from(await renderTaxDocumentPdf(signed, { id: imageId, png })),
+    );
+
+    // Its version missing: not drawn, left alone, named; never drawn without it.
+    const missing = fakeDb({
+      toDraw: [{ kind: 'invoice', id: signed.id, number: signed.number }],
+      documents: [signed],
+    });
+    await expect(round(missing.admin, null)).resolves.toMatchObject({
+      pdfs: { drawn: 0, failed: [signed.number] },
+    });
+    expect(missing.calls('store_unsigned_tax_document')).toEqual([]);
   });
 
   it('sends a second queueing under its generation’s key', async () => {

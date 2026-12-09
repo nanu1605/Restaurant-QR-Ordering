@@ -472,6 +472,7 @@ describe('the copy a PDF reads', () => {
     issued_at: '2026-12-04T05:31:12.345678+00:00',
     issue_date: '2026-12-04',
     signing_mode: 'pc_batch',
+    signature_image_id: null,
     layout_version: 1,
     supplier_legal_name: 'JAINAV INFOTECH PRIVATE LIMITED',
     supplier_trade_name: 'MenuMesh',

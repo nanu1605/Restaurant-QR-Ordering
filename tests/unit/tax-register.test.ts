@@ -10,9 +10,12 @@ import {
   GET as exportGet,
   HEAD as exportHead,
 } from '@/app/super/(panel)/money/register/export/route';
+import { EXPORT_PDF_MAX_BYTES, planExportPdfs } from '@/features/closure/export-files';
 import {
+  archivePlan,
   ARCHIVE_MAX_PDF_BYTES,
   B2CL_OVER_PAISE,
+  deliverableSize,
   financialYearOfDay,
   financialYearPeriod,
   monthPeriod,
@@ -21,6 +24,9 @@ import {
   pdfPages,
   registerFiles,
   registerFlags,
+  registerStatus,
+  restaurantStatus,
+  type RegisterDocument,
   type RegisterPeriod,
 } from '@/features/invoices/register';
 import { buildRegisterArchive, buildRegisterExport } from '@/features/invoices/register-export';
@@ -33,6 +39,7 @@ import {
   intraInvoice,
   MAHARASHTRA_GSTIN,
   MP_RECIPIENT,
+  refundCreditNote,
   registerId,
   registerRow,
   SEZ_GSTIN,
@@ -1050,5 +1057,68 @@ describe('GET /super/money/register/archive (money.view)', () => {
     expect(head.status).toBe(405);
     expect(head.headers.get('allow')).toBe('GET');
     expect(db.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('a document signed with the director’s signature image', () => {
+  // Signed as its PDF is drawn (docs/DECISIONS.md SA-113): that PDF is the restaurant's copy.
+  const [drawn, waiting, note] = parseRegisterDocuments([
+    registerRow(
+      intraInvoice({
+        id: id(21),
+        number: 'MM/2026-27/00021',
+        signingMode: 'image',
+        signatureImageId: '9b1f3c2d-4e5a-4b6c-8d7e-0f1a2b3c4d5e',
+      }),
+      { unsigned_size: 31_000 },
+    ),
+    registerRow(
+      intraInvoice({
+        id: id(22),
+        number: 'MM/2026-27/00022',
+        signingMode: 'image',
+        signatureImageId: '9b1f3c2d-4e5a-4b6c-8d7e-0f1a2b3c4d5e',
+      }),
+    ),
+    registerRow(
+      refundCreditNote({
+        id: id(121),
+        number: 'CN/2026-27/00021',
+        signingMode: 'image',
+        signatureImageId: '9b1f3c2d-4e5a-4b6c-8d7e-0f1a2b3c4d5e',
+      }),
+      { invoice_total_paise: 58882, unsigned_size: 29_000 },
+    ),
+  ]) as [RegisterDocument, RegisterDocument, RegisterDocument];
+
+  it('is signed once its PDF is drawn, never being signed', () => {
+    expect([registerStatus(drawn), registerStatus(waiting), registerStatus(note)]).toEqual([
+      'Signed',
+      'PDF not drawn yet',
+      'Signed',
+    ]);
+    expect([restaurantStatus(drawn), restaurantStatus(waiting)]).toEqual([
+      'Issued',
+      'Being prepared',
+    ]);
+    expect(
+      cells(registerFiles([drawn, note], DECEMBER, AT)[1]!.text)
+        .slice(1)
+        .map((row) => row.at(-2)),
+    ).toEqual(['Signed', 'Signed']);
+  });
+
+  it('gives that PDF as the restaurant’s copy: the archive and the data export, named by its number', () => {
+    expect([deliverableSize(drawn), deliverableSize(waiting), deliverableSize(note)]).toEqual([
+      31_000,
+      null,
+      29_000,
+    ]);
+    expect(archivePlan([drawn, waiting]).pdfs).toEqual([
+      { id: id(21), kind: 'invoice', number: 'MM/2026-27/00021', size: 31_000 },
+    ]);
+    expect(
+      planExportPdfs([drawn, waiting, note], EXPORT_PDF_MAX_BYTES).included.map((pdf) => pdf.path),
+    ).toEqual(['invoices/MM-2026-27-00021.pdf', 'credit_notes/CN-2026-27-00021.pdf']);
   });
 });

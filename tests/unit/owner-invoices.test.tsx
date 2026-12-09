@@ -106,6 +106,26 @@ describe('the Invoice column', () => {
     expect(screen.getByText('Being signed')).toBeInTheDocument();
   });
 
+  it('never says "Being signed" for one signed with the signature image: its PDF is final once drawn', () => {
+    const drawing = listed({
+      payments: [payment('p1')],
+      invoices: [invoice('i1', 'p1', 'MM/2026-27/00042', { signing_mode: 'image' })],
+    });
+    const { unmount } = cell(drawing.payments.p1);
+    expect(screen.queryByText('Being signed')).toBeNull();
+    expect(screen.getByText('Being prepared')).toBeInTheDocument();
+    unmount();
+    const drawn = listed({
+      payments: [payment('p1')],
+      invoices: [invoice('i1', 'p1', 'MM/2026-27/00042', { signing_mode: 'image' })],
+      emails: [sent('i1')],
+    });
+    cell(drawn.payments.p1);
+    expect(
+      screen.getByRole('link', { name: 'Download tax invoice MM/2026-27/00042 (PDF)' }),
+    ).toHaveAttribute('href', '/admin/subscription/documents/i1');
+  });
+
   it('marks what is credited, and names the invoice that replaced a corrected one', () => {
     const first = invoice('i1', 'p1', 'MM/2026-27/00042');
     const second = invoice('i2', 'p1', 'MM/2026-27/00051', {

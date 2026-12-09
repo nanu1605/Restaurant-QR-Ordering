@@ -323,4 +323,12 @@ describe('a number’s download', () => {
     const note = docs.find((doc) => doc.kind === 'credit_note')!;
     expect(registerCopy(note).label).toMatch(/^Download credit note CN\/2026-27\/\d{5} \(/);
   });
+
+  it('is the copy drawn with the signature image, the restaurant’s own, never called unsigned', () => {
+    const image = { ...byId(12), signingMode: 'image' as const };
+    expect(registerCopy(image)).toEqual({
+      href: `/super/money/documents/${registerId(12)}?variant=unsigned`,
+      label: 'Download tax invoice MM/2026-27/00012 (PDF)',
+    });
+  });
 });
