@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/table';
 import { BillingDetailsCard } from '@/features/invoices/components/billing-details-card';
 import { CreditNotesTable, PaymentInvoices } from '@/features/invoices/components/invoice-list';
+import { drawnCopyIsFinal } from '@/features/invoices/pdf/snapshot';
 import {
   getBillingDetails,
   getBillingDetailsPrefill,
@@ -148,11 +149,12 @@ export default async function SubscriptionPage({ searchParams }: PageProps<'/adm
   const noInvoice = payments.some(
     (payment) => documents.payments[payment.id]?.missing === 'before_tax_invoices',
   );
-  // A document listed here whose PDF is still being signed (SA-108).
+  // A document listed here whose PDF is still being signed (SA-108); one signed with the signature
+  // image is final as soon as it is drawn (SA-113).
   const waitingForSignature = [
     ...Object.values(documents.payments).flatMap((listed) => listed.invoices),
     ...documents.creditNotes,
-  ].some((document) => !document.ready && document.signingMode !== 'none');
+  ].some((document) => !document.ready && !drawnCopyIsFinal(document.signingMode));
 
   return (
     <>

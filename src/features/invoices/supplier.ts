@@ -2,27 +2,31 @@ import { z } from 'zod';
 
 import { gstState } from './gst-states';
 import { gstinProblem, normalizeGstin } from './gstin';
+import { SIGNING_MODES } from './pdf/snapshot';
 import { NOT_PRINTABLE, PRINTABLE_ASCII, printableText, tidy } from './printable';
 
 /**
  * MenuMesh as the supplier on its own invoices, the SAC for each kind of charge, and how invoices
- * are signed (docs/DECISIONS.md SA-106, SA-108): Platform settings' invoice section, saved through
- * platform_update_settings (settings.manage), which applies the same rules
- * (supabase/migrations/20261205100100_supplier_settings.sql). The GST rate stays in code
- * (FEE_GST_BPS), so a SAC changed here leaves the 18% as it is.
+ * are signed (docs/DECISIONS.md SA-106, SA-108, SA-113): Platform settings' invoice section, saved
+ * through platform_update_settings (settings.manage), which applies the same rules
+ * (supabase/migrations/20261205100100_supplier_settings.sql, 20261210100100_image_signing_mode.sql).
+ * The GST rate stays in code (FEE_GST_BPS), so a SAC changed here leaves the 18% as it is.
  */
 
 // ─── Signing ────────────────────────────────────────────────────────────────
 /**
  * pc_batch: the director signs each day's invoices on the owner's PC with the USB-token DSC (the
- * owner's choice, 2026-12-04). remote: a signing service, which no vendor provides yet. none:
+ * owner's choice, 2026-12-04), now the fallback. image: the director's signature image is drawn
+ * into each document as its PDF is drawn, with no DSC (the owner's choice, 2026-12-10, SA-113),
+ * once an image is uploaded. remote: a signing service, which no vendor provides yet. none:
  * unsigned, only where the database allows it (the local seed: local and CI databases).
  */
-export const INVOICE_SIGNING_MODES = ['pc_batch', 'remote', 'none'] as const;
+export const INVOICE_SIGNING_MODES = SIGNING_MODES;
 export type InvoiceSigningMode = (typeof INVOICE_SIGNING_MODES)[number];
 
 export const INVOICE_SIGNING_LABELS: Record<InvoiceSigningMode, string> = {
   pc_batch: 'Signed in daily batches on the PC, with the director’s DSC',
+  image: 'Signed with the director’s signature image (no DSC)',
   remote: 'Signed by a signing service',
   none: 'Not signed (local testing only)',
 };
@@ -35,11 +39,18 @@ export const INVOICE_SIGNING_LABELS: Record<InvoiceSigningMode, string> = {
  */
 export const REMOTE_SIGNER_CONFIGURED = false;
 
-/** The modes Platform settings may offer: remote once a service is set up, none where allowed. */
-export function signingModesOffered(unsignedAllowed: boolean): InvoiceSigningMode[] {
+/**
+ * The modes Platform settings may offer: the signature image once one is uploaded, remote once a
+ * service is set up, none where allowed.
+ */
+export function signingModesOffered(
+  unsignedAllowed: boolean,
+  signatureImage: boolean,
+): InvoiceSigningMode[] {
   return INVOICE_SIGNING_MODES.filter(
     (mode) =>
       mode === 'pc_batch' ||
+      (mode === 'image' && signatureImage) ||
       (mode === 'remote' && REMOTE_SIGNER_CONFIGURED) ||
       (mode === 'none' && unsignedAllowed),
   );
@@ -141,7 +152,10 @@ export const invoiceSettingsSchema = z
 export type InvoiceSettingsInput = z.input<typeof invoiceSettingsSchema>;
 export type InvoiceSettingsValues = z.output<typeof invoiceSettingsSchema>;
 
-/** platform_update_settings' keys. Unsigned invoices are refused there unless allowed. */
+/**
+ * platform_update_settings' keys. Unsigned invoices are refused there unless allowed, and the
+ * signature image until one is uploaded (SIGNATURE_IMAGE_MISSING).
+ */
 export function invoiceSettingsPatch(values: InvoiceSettingsValues) {
   return {
     supplier_legal_name: values.supplierLegalName,

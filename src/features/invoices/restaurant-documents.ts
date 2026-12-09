@@ -9,7 +9,7 @@ import {
   type CreditableInvoice,
   type CreditNoteHold,
 } from './credit-notes';
-import type { SigningMode } from './pdf/snapshot';
+import { drawnCopyIsFinal, SIGNING_MODES, type SigningMode } from './pdf/snapshot';
 
 /**
  * One restaurant's tax invoices and credit notes as its screens list them (docs/DECISIONS.md
@@ -20,7 +20,6 @@ import type { SigningMode } from './pdf/snapshot';
  * credit notes credit, and, for the team, each document's email.
  */
 
-const SIGNING_MODES = ['pc_batch', 'remote', 'none'] as const;
 export const TAX_DOCUMENT_EMAIL_STATUSES = [
   'pending',
   'sent',
@@ -149,9 +148,9 @@ type ListedDocument = {
   signingMode: SigningMode;
   /**
    * The copy the restaurant receives is stored: signed for a document signed on the PC or by a
-   * service, unsigned for one that isn't signed. Its email row is added in the same step
-   * (public.store_signed_tax_document, store_unsigned_tax_document), and only then, so the row
-   * says so without reading the PDFs.
+   * service, as drawn for one signed with the signature image as it is drawn or not signed. Its
+   * email row is added in the same step (public.store_signed_tax_document,
+   * store_unsigned_tax_document), and only then, so the row says so without reading the PDFs.
    */
   ready: boolean;
   email: ListedEmail | null;
@@ -359,9 +358,12 @@ export function restaurantTaxDocuments(
 
 // ─── Downloads ───────────────────────────────────────────────────────────────
 
-/** The copy of a document its restaurant receives: the signed one, unless it isn't signed. */
+/**
+ * The copy of a document its restaurant receives: the one as drawn ('unsigned') when that is final
+ * (signed with the signature image as it is drawn, or not signed), else the signed one.
+ */
 export function deliverableVariant(signingMode: SigningMode): 'signed' | 'unsigned' {
-  return signingMode === 'none' ? 'unsigned' : 'signed';
+  return drawnCopyIsFinal(signingMode) ? 'unsigned' : 'signed';
 }
 
 /** The owner's download of the copy the restaurant receives (404 while it is being signed). */
@@ -374,9 +376,12 @@ export function teamDocumentHref(id: string, variant: 'signed' | 'unsigned'): st
   return `/super/money/documents/${id}?variant=${variant}`;
 }
 
-/** How a document stands for its restaurant: its PDF ready, or not yet. */
+/**
+ * How a document stands for its restaurant while its PDF isn't ready: being drawn (in a minute or
+ * so, signed with the signature image or not signed), or being signed on the PC or by a service.
+ */
 export function waitingLabel(signingMode: SigningMode): string {
-  return signingMode === 'none' ? 'Being prepared' : 'Being signed';
+  return drawnCopyIsFinal(signingMode) ? 'Being prepared' : 'Being signed';
 }
 
 // ─── A document waiting to be issued ─────────────────────────────────────────

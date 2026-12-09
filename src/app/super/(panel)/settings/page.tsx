@@ -2,7 +2,11 @@ import type { Metadata } from 'next';
 
 import { PageHeader } from '@/components/shared/page-header';
 import { InvoiceSettingsSection } from '@/features/invoices/components/invoice-settings-form';
-import { getInvoiceSettings, getTaxInvoicesFrom } from '@/features/invoices/queries';
+import {
+  getInvoiceSettings,
+  getSignatureImageInfo,
+  getTaxInvoicesFrom,
+} from '@/features/invoices/queries';
 import { PlatformSettingsForm } from '@/features/platform/components/platform-settings-form';
 import { formatDate } from '@/features/platform/platform';
 import { getPlatformSettings } from '@/features/platform/queries';
@@ -15,14 +19,16 @@ export const metadata: Metadata = {
 
 /**
  * Platform settings (docs/SUPER_ADMIN_PLAN.md 12a, docs/DECISIONS.md SA-4), and the Invoices
- * section, a form of its own: the supplier, SACs and signing of GST invoices (SA-106, SA-108).
+ * section, a form of its own: the supplier, SACs and signing of GST invoices, and the director's
+ * signature image (SA-106, SA-108, SA-113).
  */
 export default async function SuperSettingsPage() {
   await requirePlatformPermission('settings.manage');
-  const [settings, invoiceSettings, taxInvoicesFrom] = await Promise.all([
+  const [settings, invoiceSettings, taxInvoicesFrom, signatureImage] = await Promise.all([
     getPlatformSettings(),
     getInvoiceSettings(),
     getTaxInvoicesFrom(),
+    getSignatureImageInfo(),
   ]);
   const offerEnded =
     settings.setup_fee_discount_ends_at !== null &&
@@ -40,7 +46,11 @@ export default async function SuperSettingsPage() {
         </p>
       )}
       <PlatformSettingsForm settings={settings} />
-      <InvoiceSettingsSection settings={invoiceSettings} taxInvoicesFrom={taxInvoicesFrom} />
+      <InvoiceSettingsSection
+        settings={invoiceSettings}
+        taxInvoicesFrom={taxInvoicesFrom}
+        signatureImage={signatureImage}
+      />
     </>
   );
 }

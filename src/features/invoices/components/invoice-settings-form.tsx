@@ -10,11 +10,12 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { formatDateTime } from '@/features/platform/platform';
 import { actionError, applyActionResult } from '@/lib/action-result';
-import { GENERIC_ERROR } from '@/lib/db-errors';
+import { GENERIC_ERROR, refusalMessage } from '@/lib/db-errors';
 
 import { updateInvoiceSettings } from '../actions';
 import { gstState, gstStateLabel, SELECTABLE_GST_STATES } from '../gst-states';
 import { gstinStateCode, upperCaseAsTyped } from '../gstin';
+import type { SignatureImageInfo } from '../signature-image';
 import {
   INVOICE_SIGNING_LABELS,
   INVOICE_SIGNING_MODES,
@@ -26,13 +27,15 @@ import {
   type InvoiceSettingsInput,
   type InvoiceSigningMode,
 } from '../supplier';
+import { SignatureImageField } from './signature-image-field';
 
 /**
- * The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108): MenuMesh as the
- * supplier, as every tax invoice and credit note prints it, the SAC of each charge, and how the
- * documents are signed. Saved through platform_update_settings (settings.manage), which applies
- * the same rules and audits what changed; documents already issued keep their own copy. When GST
- * invoices began is shown, not edited: only the release sets it.
+ * The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108, SA-113): MenuMesh
+ * as the supplier, as every tax invoice and credit note prints it, the SAC of each charge, how the
+ * documents are signed, and the director's signature image they can be signed with. Saved through
+ * platform_update_settings (settings.manage), which applies the same rules and audits what
+ * changed; documents already issued keep their own copy. The image is uploaded on its own, stored
+ * at once. When GST invoices began is shown, not edited: only the release sets it.
  */
 
 const SELECT_CLASS =
@@ -42,6 +45,8 @@ const SELECT_CLASS =
 export const SIGNING_HINTS: Record<InvoiceSigningMode, string> = {
   pc_batch:
     'The director signs each day’s documents on the PC with the DSC on its USB token (Money, To sign). Each is emailed once its signed PDF is uploaded.',
+  image:
+    'Each document’s PDF is drawn with the director’s signature image (below) in its signature box and is final at once: it is emailed as soon as it is drawn, with nothing to sign.',
   remote:
     'No signing service is set up yet: documents would wait unsigned, and their emails wouldn’t go.',
   none: 'Each document’s unsigned PDF is the copy its restaurant receives. For local testing only.',
@@ -52,10 +57,13 @@ type TextName = Exclude<Path<InvoiceSettingsInput>, 'supplierStateCode' | 'signi
 export function InvoiceSettingsSection({
   settings,
   taxInvoicesFrom,
+  signatureImage,
 }: {
   settings: InvoiceSettings;
   /** When GST invoices began (platform_settings.tax_invoices_from). */
   taxInvoicesFrom: string;
+  /** The director's signature image documents are drawn with now, or null while none is. */
+  signatureImage: SignatureImageInfo | null;
 }) {
   const ids = useId();
   const {
@@ -81,9 +89,9 @@ export function InvoiceSettingsSection({
     const state = code ? gstState(code) : undefined;
     if (state && !states.includes(state)) states.push(state);
   }
-  // Unsigned only where this database allows it (or is set already); a signing service is listed
-  // but can't be chosen until one is set up.
-  const offered = signingModesOffered(settings.unsignedAllowed);
+  // Unsigned only where this database allows it (or is set already); the signature image is listed
+  // but can't be chosen until one is uploaded, nor a signing service until one is set up.
+  const offered = signingModesOffered(settings.unsignedAllowed, signatureImage !== null);
   const modes = INVOICE_SIGNING_MODES.filter(
     (mode) => mode !== 'none' || settings.unsignedAllowed || settings.signing === 'none',
   );
@@ -98,6 +106,11 @@ export function InvoiceSettingsSection({
   });
 
   const onSubmit = handleSubmit(async (values) => {
+    // The signature image first, as the database would say.
+    if (values.signing === 'image' && !signatureImage) {
+      setError('signing', { message: refusalMessage('SIGNATURE_IMAGE_MISSING') });
+      return;
+    }
     // A request that fails on its way is said above the button, as a refusal is.
     const result = await updateInvoiceSettings(values).catch(() => actionError(GENERIC_ERROR));
     if (!applyActionResult(result, setError)) return;
@@ -282,27 +295,31 @@ export function InvoiceSettingsSection({
         )}
         {group(
           'Signing',
-          <Field data-invalid={errors.signing ? true : undefined} className="sm:col-span-2">
-            <FieldLabel htmlFor={signingId}>How documents are signed</FieldLabel>
-            <select
-              id={signingId}
-              className={SELECT_CLASS}
-              aria-invalid={errors.signing ? true : undefined}
-              aria-describedby={describedBy(signingId, true, errors.signing)}
-              {...register('signing')}
-            >
-              {modes.map((mode) => (
-                <option key={mode} value={mode} disabled={!offered.includes(mode)}>
-                  {INVOICE_SIGNING_LABELS[mode]}
-                  {mode === 'remote' && !REMOTE_SIGNER_CONFIGURED ? ' (none is set up yet)' : ''}
-                </option>
-              ))}
-            </select>
-            <FieldDescription id={`${signingId}-hint`}>
-              {SIGNING_HINTS[signing ?? settings.signing]}
-            </FieldDescription>
-            <FieldError id={`${signingId}-error`} errors={[errors.signing]} />
-          </Field>,
+          <>
+            <Field data-invalid={errors.signing ? true : undefined} className="sm:col-span-2">
+              <FieldLabel htmlFor={signingId}>How documents are signed</FieldLabel>
+              <select
+                id={signingId}
+                className={SELECT_CLASS}
+                aria-invalid={errors.signing ? true : undefined}
+                aria-describedby={describedBy(signingId, true, errors.signing)}
+                {...register('signing')}
+              >
+                {modes.map((mode) => (
+                  <option key={mode} value={mode} disabled={!offered.includes(mode)}>
+                    {INVOICE_SIGNING_LABELS[mode]}
+                    {mode === 'image' && !signatureImage ? ' (upload the image first)' : ''}
+                    {mode === 'remote' && !REMOTE_SIGNER_CONFIGURED ? ' (none is set up yet)' : ''}
+                  </option>
+                ))}
+              </select>
+              <FieldDescription id={`${signingId}-hint`}>
+                {SIGNING_HINTS[signing ?? settings.signing]}
+              </FieldDescription>
+              <FieldError id={`${signingId}-error`} errors={[errors.signing]} />
+            </Field>
+            <SignatureImageField image={signatureImage} />
+          </>,
         )}
         {errors.root?.message && (
           <p role="alert" className="text-sm font-medium text-destructive">

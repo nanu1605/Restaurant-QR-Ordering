@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { firstParam, type SearchParams } from '@/lib/date-range';
 
+import { drawnCopyIsFinal } from './pdf/snapshot';
 import {
   financialYearOfDay,
   monthPeriod,
@@ -300,11 +301,13 @@ const KIND_WORDS: Record<RegisterKind, string> = {
 
 /**
  * The copy of a document its number downloads for the team: the signed one once there is one,
- * else the unsigned one (drawn on first use if it isn't yet), named so in the link.
+ * else the one as drawn (drawn on first use if it isn't yet), called the unsigned PDF in the link
+ * while the document waits to be signed. The drawn copy of one signed with the signature image, or
+ * not signed, is the restaurant's own.
  */
 export function registerCopy(doc: RegisterDocument): { href: string; label: string } {
   const signed = doc.signedSize !== null;
-  const unsigned = !signed && doc.signingMode !== 'none';
+  const unsigned = !signed && !drawnCopyIsFinal(doc.signingMode);
   return {
     href: teamDocumentHref(doc.id, signed ? 'signed' : 'unsigned'),
     label: `Download ${KIND_WORDS[doc.kind]} ${doc.number} (${unsigned ? 'unsigned PDF' : 'PDF'})`,
