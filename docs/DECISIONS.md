@@ -4344,8 +4344,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   nothing writes nothing. The owner's form starts from the restaurant's profile, with only what
   passes the rules, and a valid GSTIN fills and locks the state. A change reaches the invoices
   issued after it, never one issued. The team may also add or correct a closed account's billing
-  details (the UI review, 2026-12-05, for the owner to confirm; the owner's save still refuses
-  `RESTAURANT_CLOSED`): money can arrive after closing, and a payment recorded by hand or a
+  details (the UI review, 2026-12-05, confirmed by the owner 2026-12-10; the owner's save still
+  refuses `RESTAURANT_CLOSED`): money can arrive after closing, and a payment recorded by hand or a
   correction needs them; they are business records the removal keeps (SA-94, W-21.4). **Place of
   supply:** the GSTIN's state, else the billing state; CGST and SGST when it is the supplier's,
   IGST otherwise, and always IGST for an SEZ unit or developer, with the endorsement (SA-107).
@@ -4427,7 +4427,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   `TAX_DOCUMENT_ALREADY_SIGNED`), queues its email and audits `tax_document.signed`. A document
   waiting more than 2 days is Overdue (`SIGNING_OVERDUE_DAYS`) on To sign, Home and the digest;
   Rule 47's 30 days is the outer limit. Before payments open the director rehearses on staging
-  with the real tool and token, and the RUNBOOK keeps the settings that worked (VPS-164).
+  with the real tool and token, and the RUNBOOK keeps the settings that worked (VPS-164). The
+  company's CA confirmed on 2026-12-10 that the director's own DSC may sign them.
 - **SA-109 · Email from an outbox:** `tax_document_emails` holds one email a document (pending,
   sent, refused, failed or no recipient), added when the copy the restaurant receives is stored:
   the signed one, or the unsigned one where nothing signs. The minute job's fourth kind,
