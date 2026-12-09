@@ -559,21 +559,22 @@ created. A team account that is also a restaurant login can't start sessions.
 ## GST invoices
 
 MenuMesh issues a GST tax invoice for every payment a restaurant makes and a credit note for every
-refund (docs/DECISIONS.md SA-101 to SA-112): numbered `MM/2026-27/00001` and `CN/2026-27/00001`,
-drawn as a PDF, signed on the PC, then emailed to the restaurant and downloadable on its
+refund (docs/DECISIONS.md SA-101 to SA-113): numbered `MM/2026-27/00001` and `CN/2026-27/00001`,
+drawn as a PDF with the director's signature image in its signature box (or, if PC batches are
+ever chosen again, signed on the PC), then emailed to the restaurant and downloadable on its
 Subscription page. Admin and Finance see the pages below (money.view); signing, recording and
 sending need money.record, which both have; Sales and Support see none of them.
 
 - Money → **GST register** (`/super/money/register`): every document by month, with its status,
   email and flags, and the files for the CA.
-- Money → **To sign** (`/super/money/signing`): the signing batch.
+- Money → **To sign** (`/super/money/signing`): the signing batch, used only with PC batches.
 - Money → **Pending and held** (`/super/money/pending`): what isn't issued yet, and why.
 - Money → **Razorpay check** (`/super/money/razorpay`): money Razorpay took or gave back that
   MenuMesh didn't record.
 - A restaurant's **Billing** tab: its billing details, each invoice's downloads, email and
   **Manage** menu, and its credit notes.
-- Platform settings → **Invoices** (Admin): MenuMesh's particulars as printed, the two SACs and how
-  documents are signed.
+- Platform settings → **Invoices** (Admin): MenuMesh's particulars as printed, the two SACs, how
+  documents are signed and the director's signature image.
 
 Home's Needs attention (Razorpay money not recorded; GST invoices and credit notes; Invoices and
 credit notes not issued; Invoices made out without billing details) and the daily digest say what
@@ -584,7 +585,9 @@ once.
 
 ### Signing in PC batches
 
-Each day something waits (Home's "Invoices and credit notes to sign"), on the owner's PC, with the
+The fallback (docs/DECISIONS.md SA-113): production signs with the director's signature image
+(Signing modes, below), so nothing waits here. Only if signing is ever set back to PC batches, each
+day something waits (Home's "Invoices and credit notes to sign"), on the owner's PC, with the
 director's USB-token DSC:
 
 1. Money → **To sign** → **Download batch**: the oldest 50 waiting, as a ZIP of their unsigned PDFs
@@ -627,22 +630,47 @@ email waits. A refused file's line says why:
 
 ### The signing rehearsal
 
-On staging, before the release (Razorpay live switch, step 2), the director signs a batch with the
-real tool and token as above and uploads it until every file is stored, one with a visible
-signature at least. The settings that worked are then written here: the tool and its version, the
-name of its append or incremental mode, where the visible signature goes, any timestamp server,
-and what was turned off after signing. Not done yet: until then any tool must meet the rules above.
+Production signs with the director's signature image (Signing modes, below), so there is no DSC
+rehearsal before the release: staging checks the image instead (Razorpay live switch, step 2). The
+DSC route and this rehearsal apply only if PC batches are ever chosen: then, on staging first, the
+director signs a batch with the real tool and token as above and uploads it until every file is
+stored, one with a visible signature at least. The settings that worked are then written here: the
+tool and its version, the name of its append or incremental mode, where the visible signature goes,
+any timestamp server, and what was turned off after signing. Not done: until then any tool must
+meet the rules above.
 
 ### Signing modes
 
 Platform settings → **Invoices** → how documents are signed:
 
-- **Signed in daily batches on the PC, with the director's DSC**: production's, as above.
+- **Signed with the director's signature image (no DSC)**: production's (docs/DECISIONS.md
+  SA-113). Each tax invoice's and credit note's PDF is drawn with the image in the signature box,
+  above "Authorised signatory", and is final at once: its email goes as soon as it is drawn,
+  nothing waits on To sign, and its restaurant never sees "Being signed". The PDF carries a picture
+  of the signature, not a digital signature. It can be chosen only once an image is uploaded.
+- **Signed in daily batches on the PC, with the director's DSC**: the fallback, as above.
 - **Signed by a signing service**: listed but off, as none is set up (docs/DECISIONS.md SA-108).
 - **Not signed (local testing only)**: offered only on local and CI databases.
 
 Each document keeps the mode it was issued with: after a change, To sign still lists, and takes,
 the documents issued for PC batches before it.
+
+**The signature image** (Admin): Platform settings → **Invoices** → Signature image → **Upload
+image**, or **Replace image** once there is one.
+
+- A PNG of the director's handwritten signature: dark ink on white paper (or a transparent
+  background), scanned or photographed flat and cropped close, at most 300 KB, 200 to 3,000 pixels
+  wide and 50 to 1,500 high (a signature scanned at 300 dpi and cropped is about 600 x 200). Save
+  it as PNG from the scanning app or an image editor; renaming a JPEG to `.png` is refused.
+- Work on the file in a folder directly under the user folder, never in Desktop, Documents or any
+  OneDrive folder, which sync to the cloud, and delete it from the PC once uploaded: the database
+  keeps it (never git or a storage bucket), and a new scan can replace it.
+- After the upload, check the preview: the signature whole, the right way up, nothing else in it.
+  A refusal says why in words: not a PNG, damaged, too small, too big, over 300 KB, or one the PDF
+  can't draw (save it again as a plain PNG).
+- Each upload is a new version, audited as "Signature image uploaded" (its SHA-256, size and
+  pixels, never the image). Documents issued after it are drawn with it; those issued before keep
+  theirs, even when drawn again. No version a document uses is ever deleted.
 
 ### Refunds and credit notes
 
@@ -666,12 +694,13 @@ the documents issued for PC batches before it.
 
 ### Email failures and Send again
 
-A document's email goes once the copy the restaurant receives is stored (for PC batches, at the
-upload), to the restaurant's active owners and its email in Settings, with the PDF attached and
-replies going to the support email (Platform settings). It is tried again 1 minute, 5 minutes, 30
-minutes, 2 hours, 6 hours and 20 hours after its first try, then given up: Failed, "Not sent within
-23 hours of its first try. Last error: …". Home's "Invoice and credit note emails not delivered"
-and the GST register's **Only documents whose email failed** list them:
+A document's email goes once the copy the restaurant receives is stored (with the signature image,
+as soon as its PDF is drawn; for PC batches, at the upload), to the restaurant's active owners and
+its email in Settings, with the PDF attached and replies going to the support email (Platform
+settings). It is tried again 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours and 20 hours after
+its first try, then given up: Failed, "Not sent within 23 hours of its first try. Last error: …".
+Home's "Invoice and credit note emails not delivered" and the GST register's **Only documents whose
+email failed** list them:
 
 - **Refused** (Resend refused it; three in a row pause the emails 30 minutes, as a wrong
   `EMAIL_FROM` or sending domain would): fix the cause, then **Send again**.
@@ -3884,12 +3913,14 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
 2. **Staging, in Razorpay's Test Mode**, before the release. Razorpay's test-mode webhook for
    staging (the Razorpay dashboard in Test Mode → Webhooks → the staging endpoint) gets
    `refund.processed` and `refund.failed` too, then:
-   - the signing rehearsal with the director's own tool and token (GST invoices, The signing
-     rehearsal), whose settings are then written there;
+   - the signature image (GST invoices, Signing modes): a made-up test image, never the
+     director's own signature, uploaded in Platform settings → **Invoices** and checked in its
+     preview, and signing set to "Signed with the director's signature image (no DSC)";
    - a test card checkout (`subscription.charged` and its tax invoice), a refund of it in the
      dashboard (`refund.processed` and its credit note), a setup-fee link with the launch discount
-     (the invoice's gross and discount lines) and a payment recorded by hand, each signed in a
-     batch, emailed with its PDF and downloaded by the owner on Subscription;
+     (the invoice's gross and discount lines) and a payment recorded by hand, each drawn with the
+     test image in its signature box and no "Being signed" on the way, emailed at once with that
+     PDF and downloaded by the owner on Subscription;
    - what the code could not check offline (docs/DECISIONS.md SA-111): Razorpay's `GET /refunds`
      and `GET /payments/:id/refunds` answer in the shapes the nightly check and Record from
      Razorpay read (the daily run's `razorpay check` step and Money → **Razorpay check** run
@@ -3907,8 +3938,10 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
    step 7 fails (Incidents, Create … plan in Razorpay says `401`). Way back: still open; the
    build and the database it goes back to hold no invoice to lose.
 4. **The invoice settings**, `/super` → Platform settings → **Invoices**: the supplier's particulars
-   as on the GST registration certificate, both SACs 998313, and signing "Signed in daily batches
-   on the PC, with the director's DSC". Way back: still open.
+   as on the GST registration certificate, and both SACs 998313. Then the signature: first
+   **Upload image** with the director's own (GST invoices, Signing modes) and check its preview,
+   then signing "Signed with the director's signature image (no DSC)" and **Save invoice
+   settings**. Way back: still open.
 5. **The Live webhook**, by the owner, in a deploy window: the Razorpay Dashboard in Live Mode →
    Accounts & Settings → Website and app settings → Webhooks → **+ Add New Webhook**:
    - **Webhook URL** `https://menumesh.in/api/webhooks/razorpay`.
@@ -3950,10 +3983,10 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
 8. **The first real payment** is the point of no return (part 5): going back would lose it and its
    invoice.
 9. **After it:** Razorpay's webhook page shows the delivery answered 200; `/super` → **Webhooks**
-   shows the event Processed; its tax invoice is in Money → **GST register**; the batch with it is
-   signed and uploaded (Money → **To sign**); System health's email log lists its email (Tax
-   invoices); the owner downloads the PDF on Subscription; and the month's export for the CA holds
-   it.
+   shows the event Processed; its tax invoice is in Money → **GST register**, Signed, its PDF with
+   the director's signature in the box, and nothing waits on Money → **To sign**; System health's
+   email log lists its email (Tax invoices); the owner downloads the PDF on Subscription; and the
+   month's export for the CA holds it.
 
 The old step 7, subscribing a real test restaurant and cancelling it, is dropped: it would issue
 the real invoice `MM/2026-27/00001` for a sale that isn't one, then need a refund and a credit
