@@ -32,6 +32,7 @@ export default defineConfig({
         /customer-.*\.spec\.ts/,
         /super-settings\.spec\.ts/,
         /super-support-email\.spec\.ts/,
+        /super-invoice-signature\.spec\.ts/,
       ],
     },
     // The public website, the admin menu sheet and colour contrast are checked on a tablet
@@ -49,7 +50,7 @@ export default defineConfig({
       use: { ...devices['Pixel 7'] },
       testIgnore: [
         /admin-(menu|tables|staff-waiters|settings|read-only)\.spec\.ts/,
-        /(live-orders|offline-queue|new-version|staff-board|staff-hindi|billing|reports|super-admin|super-home|super-money|super-gst|super-restaurant-page|super-restaurants|super-settings|super-support|super-support-email|super-support-session|super-growth|super-usage|super-revenue|super-team|super-offers|super-announcements|super-standees|super-system|super-close-account|menu-import|subscription|razorpay-admin|table-service|menu-addons|security-headers|site-leads|panels-responsive)\.spec\.ts/,
+        /(live-orders|offline-queue|new-version|staff-board|staff-hindi|billing|reports|super-admin|super-home|super-money|super-gst|super-invoice-signature|super-restaurant-page|super-restaurants|super-settings|super-support|super-support-email|super-support-session|super-growth|super-usage|super-revenue|super-team|super-offers|super-announcements|super-standees|super-system|super-close-account|menu-import|subscription|razorpay-admin|table-service|menu-addons|security-headers|site-leads|panels-responsive)\.spec\.ts/,
       ],
     },
     // It changes the platform settings that the pricing and payment-link specs read,
@@ -66,6 +67,14 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: /super-support-email\.spec\.ts/,
       dependencies: ['platform-settings'],
+    },
+    // It switches how invoices are signed (to the signature image), which every spec that issues
+    // an invoice reads, so it runs last, on its own (docs/DECISIONS.md SA-113).
+    {
+      name: 'invoice-signature',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /super-invoice-signature\.spec\.ts/,
+      dependencies: ['support-email'],
     },
   ],
   webServer: [

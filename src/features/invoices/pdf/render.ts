@@ -5,8 +5,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import * as fontkitModule from '@pdf-lib/fontkit';
-import { PDFDocument, rgb, type PDFFont } from 'pdf-lib';
+import { PDFDocument, rgb, type PDFFont, type PDFImage } from 'pdf-lib';
 
+import { readSignaturePng } from '../signature-png';
 import {
   CREATOR,
   layoutTaxDocument,
@@ -24,12 +25,14 @@ import type { TaxDocumentSnapshot } from './snapshot';
 /**
  * Draws a tax invoice or credit note as a one-page A4 PDF (docs/DECISIONS.md SA-107), from the
  * copy the document kept (snapshot.ts) and its layout (layout.ts), with Noto Sans Regular and Bold
- * (src/features/invoices/fonts, SIL Open Font License 1.1) embedded as subsets. The bytes depend
- * on nothing else: no clock (the dates are the document's issue time), no random names, the
- * pinned pdf-lib and fontkit (package.json), so the same copy always gives the same file, which
- * the database can compare with the one it stored. Saved with a classic cross-reference table
- * (useObjectStreams false), which the PC signing tools append a signature to cleanly, and ended
- * with a line feed after %%EOF (endWithLineFeed).
+ * (src/features/invoices/fonts, SIL Open Font License 1.1) embedded as subsets, and for a document
+ * signed with the director's signature image (SA-113) the version of it the document names. The
+ * bytes depend on nothing else: no clock (the dates are the document's issue time), no random
+ * names, the pinned pdf-lib and fontkit (package.json), so the same copy always gives the same
+ * file, which the database can compare with the one it stored. Saved with a classic
+ * cross-reference table (useObjectStreams false), which the PC signing tools append a signature to
+ * cleanly, and ended with a line feed after %%EOF (endWithLineFeed). The PDF itself is never
+ * digitally signed here.
  */
 
 // The fontkit bundle is CommonJS: a bundler's default import or Node's, depending on who loads it.
@@ -96,6 +99,53 @@ export class PdfTextError extends Error {
         .padStart(4, '0')})`,
     );
     this.name = 'PdfTextError';
+  }
+}
+
+/** The director's signature image a document is drawn with: a version, by its id, and its PNG. */
+export type SignatureImage = { id: string; png: Uint8Array };
+
+/**
+ * A document signed with the signature image that can't be drawn with it: none given, another
+ * version than the one it names, or a PNG that isn't whole (signature-png.ts). Never drawn without.
+ */
+export class PdfSignatureError extends Error {
+  readonly code = 'SIGNATURE_IMAGE';
+
+  constructor(
+    readonly number: string,
+    reason: string,
+  ) {
+    super(`${number} can't be drawn with its signature image: ${reason}`);
+    this.name = 'PdfSignatureError';
+  }
+}
+
+/** The PNG a document signed with the image is drawn with, checked whole; null for any other. */
+function signatureFor(doc: TaxDocumentSnapshot, signature: SignatureImage | null) {
+  if (doc.signingMode !== 'image') return null;
+  if (!signature) throw new PdfSignatureError(doc.number, 'none was given');
+  if (signature.id !== doc.signatureImageId) {
+    throw new PdfSignatureError(doc.number, 'it names another version');
+  }
+  const png = readSignaturePng(signature.png);
+  if (!png.ok) throw new PdfSignatureError(doc.number, `its PNG is ${png.problem}`);
+  return { png: signature.png, width: png.width, height: png.height };
+}
+
+/**
+ * Whether pdf-lib draws this PNG into a PDF, as the documents will be drawn: the upload's last
+ * check (only for a PNG readSignaturePng has read whole). The drawing is thrown away.
+ */
+export async function signatureEmbeds(png: Uint8Array): Promise<boolean> {
+  try {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const image = await pdf.embedPng(png);
+    pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]).drawImage(image, { x: 0, y: 0, width: 180, height: 60 });
+    await pdf.save({ useObjectStreams: false });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -188,11 +238,18 @@ function subsetName(font: fontkitModule.Font, characters: Set<number>): string {
   return `${tag}+${font.postscriptName}`;
 }
 
-/** The document's PDF: one A4 page, the same bytes for the same copy. */
-export async function renderTaxDocumentPdf(doc: TaxDocumentSnapshot): Promise<Uint8Array> {
+/**
+ * The document's PDF: one A4 page, the same bytes for the same copy. `signature`: the version of
+ * the signature image a document signed with it names (it is refused without), else nothing.
+ */
+export async function renderTaxDocumentPdf(
+  doc: TaxDocumentSnapshot,
+  signature: SignatureImage | null = null,
+): Promise<Uint8Array> {
   const fonts = await loadFonts();
   for (const [field, value] of textFields(doc)) assertDrawable(fonts, field, value);
-  const { ops } = layoutTaxDocument(doc, measureWith(fonts));
+  const image = signatureFor(doc, signature);
+  const { ops } = layoutTaxDocument(doc, measureWith(fonts), image);
   const texts = ops.filter((op): op is TextOp => op.kind === 'text');
   // The fixed wording, the amounts and the dates are checked too, before anything is drawn.
   for (const op of texts) assertDrawable(fonts, 'layout', op.text);
@@ -216,6 +273,9 @@ export async function renderTaxDocumentPdf(doc: TaxDocumentSnapshot): Promise<Ui
       features: FEATURES,
     }),
   };
+  // Only its pixels go in: pdf-lib decodes the PNG and writes them again, so nothing else the file
+  // holds (text chunks, a colour profile) reaches the PDF.
+  const picture: PDFImage | null = image ? await pdf.embedPng(image.png) : null;
   const issued = new Date(doc.issuedAt);
   pdf.setTitle(doc.number);
   pdf.setProducer(PRODUCER);
@@ -241,6 +301,11 @@ export async function renderTaxDocumentPdf(doc: TaxDocumentSnapshot): Promise<Ui
         thickness: RULE_WIDTH,
         color: black,
       });
+    } else if (op.kind === 'image') {
+      // The layout places one only where the document is signed with the image.
+      if (picture) {
+        page.drawImage(picture, { x: op.x, y: op.y, width: op.width, height: op.height });
+      }
     } else {
       page.drawRectangle({
         x: op.x,

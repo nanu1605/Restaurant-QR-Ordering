@@ -436,6 +436,7 @@ const TEAM_ACTIONS: Record<string, string> = {
   'razorpay_check.dismissed': 'Razorpay check finding dismissed',
   'tax_document.signed': 'Signed PDF uploaded',
   'tax_document.email_sent_again': 'Invoice or credit note emailed again',
+  'invoice_signature.uploaded': 'Signature image uploaded',
 };
 
 export type ActivityLine = {

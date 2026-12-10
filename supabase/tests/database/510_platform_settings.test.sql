@@ -41,15 +41,16 @@ set trial_days = 14, grace_days = 7, setup_fee_paise = 99900, setup_fee_discount
     supplier_phone = '+91 92441 17127', supplier_email = 'support@menumesh.in',
     supplier_website = 'menumesh.in', invoice_sac_subscription = '998313',
     invoice_sac_setup_fee = '998313', invoice_signing = 'pc_batch',
-    invoice_signing_none_allowed = false
+    invoice_signing_none_allowed = false, invoice_signature_image_id = null
 where id = 1;
--- What the invoice settings add to the row (14a), left out where a check is about the others,
--- as is when tax invoices began (tax_invoices_from, set once by its migration).
+-- What the invoice settings add to the row (14a, and the signature image, SA-113), left out where
+-- a check is about the others, as is when tax invoices began (tax_invoices_from, set once by its
+-- migration).
 select array['supplier_legal_name', 'supplier_trade_name', 'supplier_address_line1',
   'supplier_address_line2', 'supplier_city', 'supplier_pincode', 'supplier_state_code',
   'supplier_gstin', 'supplier_cin', 'supplier_phone', 'supplier_email', 'supplier_website',
   'invoice_sac_subscription', 'invoice_sac_setup_fee', 'invoice_signing',
-  'invoice_signing_none_allowed']::text[] as invoice_keys \gset
+  'invoice_signing_none_allowed', 'invoice_signature_image_id']::text[] as invoice_keys \gset
 
 -- ─── Updating ───────────────────────────────────────────────────────────────
 select tests.authenticate_as_platform_admin(:'admin');
@@ -193,7 +194,7 @@ select is(
     "supplier_phone": "+91 92441 17127", "supplier_email": "support@menumesh.in",
     "supplier_website": "menumesh.in", "invoice_sac_subscription": "998314",
     "invoice_sac_setup_fee": "998313", "invoice_signing": "pc_batch",
-    "invoice_signing_none_allowed": false}'::jsonb,
+    "invoice_signing_none_allowed": false, "invoice_signature_image_id": null}'::jsonb,
   'the invoice settings save, tidied: spaces, GSTIN and CIN upper case, the website lower case'
 );
 select is(

@@ -51,8 +51,9 @@ Before the first pilot:
 - [x] Production: a Supabase project (Mumbai; free plan to start, with nightly encrypted
       backups), the Vercel `menumesh` project and the `PRODUCTION_` GitHub secrets, with separate
       keys everywhere (`docs/RUNBOOK.md` → One-time setup).
-- [ ] Move production to Supabase Pro before charging the first restaurant (daily backups, no
-      pausing).
+- [x] Production's database: self-hosted on the shared server since 2 December 2026, with nightly
+      encrypted backups and WAL archiving (docs/RUNBOOK.md, The shared server (VPS)), instead of
+      Supabase Pro.
 - [x] An uptime monitor on `/api/health` for staging and production (Resend comes before charging,
       below).
 - [ ] Buy or borrow an 80 mm and a 58 mm thermal printer and print a test bill from the browser.
@@ -71,10 +72,11 @@ Before the first pilot:
 - [ ] Read the Hindi WhatsApp messages on `/super` → Dues (WhatsApp, then हिन्दी, on a
       restaurant in each tab) and send corrections; they are in
       `src/features/platform/dues-messages.ts`.
-- [ ] For menu import from photos: create a Command Code API key (Command Code Studio) and,
-      as the fallback, an OpenRouter key, each with a monthly spend limit, and set them in Vercel
-      (`MENU_IMPORT_API_KEY`, `MENU_IMPORT_FALLBACK_API_KEY`). Set `CRON_SECRET` (a long random
-      string) so the daily photo cleanup runs. Without the keys, menus import from CSV only.
+- [ ] For menu import from photos: an OpenRouter API key with a monthly spend limit, as
+      `MENU_IMPORT_FALLBACK_API_KEY` in `web.env` and `web-staging.env`, with
+      `MENU_IMPORT_API_KEY` (Command Code) left empty (docs/DECISIONS.md W-22). Set `CRON_SECRET`
+      (a long random string) so the daily photo cleanup runs. Without a key, menus import from
+      CSV only.
 - [x] Make yourself a platform admin on production (a login, then one row in `platform_admins`, in
       the Supabase SQL editor) and enrol an authenticator app on the first visit to `/super`.
 
@@ -90,19 +92,20 @@ Before charging anyone (Phase 8):
       shown.
 - [ ] Register the webhook `https://menumesh.in/api/webhooks/razorpay` for the `subscription.*`
       and `payment_link.paid` events, and set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
-      `RAZORPAY_WEBHOOK_SECRET` in Vercel (test keys on staging, live keys on production).
-      Staging done 2026-10-13.
+      `RAZORPAY_WEBHOOK_SECRET` (test keys in `web-staging.env`, live keys in `web.env`).
+      Staging done 2026-10-13; production is docs/RUNBOOK.md "Razorpay live switch", steps 5-6.
 - [ ] Ask Razorpay whether yearly Pro (₹17,990, above the ₹15,000 e-mandate limit) renews
       without asking the owner to approve it each year; test mode can't show a renewal.
 - [x] Decide the setup fee: ₹999 with ₹500 off for now (2026-10-13, DECISIONS P11-19), set by
       the release. To end the offer, set the discount to 0 or give the offer a last day in
       `/super` → Platform settings (DECISIONS SA-5).
 - [ ] Verify `menumesh.in` as a Resend sending domain and set `RESEND_API_KEY` and `EMAIL_FROM`
-      (e.g. `MenuMesh <billing@menumesh.in>`) in Vercel, with `CRON_SECRET`, so reminder emails go
-      out from the daily cron.
+      (e.g. `MenuMesh <billing@menumesh.in>`) in `web.env` and `web-staging.env`, with
+      `CRON_SECRET`, so reminder emails go out from the daily run.
 - [ ] Create a Cloudflare Turnstile widget for `menumesh.in` (and `staging.menumesh.in`) and set
-      `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel, so the website's "Book a demo"
-      form appears; set the support email in `/super` → Platform settings to receive each request.
+      `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in each env file, so the website's "Book a
+      demo" form appears; set the support email in `/super` → Platform settings to receive each
+      request.
 - [ ] With Turnstile and Resend both set, self-serve signup opens on the website: on staging, sign
       up once with a real address, check the code and welcome emails arrive, and suspend the test
       restaurant from `/super` afterwards.

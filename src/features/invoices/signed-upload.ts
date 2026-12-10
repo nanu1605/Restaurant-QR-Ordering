@@ -7,7 +7,7 @@ import { actionOk, fromDbError, type ActionResult } from '@/lib/action-result';
 import type { Database } from '@/types/database';
 
 import { storeSignedPdf, TAX_DOCUMENT_KINDS } from './documents';
-import type { TaxDocumentKind } from './pdf/snapshot';
+import { SIGNING_MODES, type SigningMode, type TaxDocumentKind } from './pdf/snapshot';
 import {
   appendsTo,
   sha256Hex,
@@ -34,7 +34,7 @@ export type SigningState = {
   kind: TaxDocumentKind;
   id: string;
   number: string;
-  signingMode: 'pc_batch' | 'remote' | 'none';
+  signingMode: SigningMode;
   /** The unsigned PDF as stored, or null before it is drawn. */
   unsigned: UnsignedPdf | null;
   /** The signed copy's SHA-256, once there is one. */
@@ -46,7 +46,7 @@ const signingStateSchema = z.object({
   kind: z.enum(TAX_DOCUMENT_KINDS),
   id: z.uuid(),
   number: z.string().regex(/^(MM|CN)\/[0-9]{4}-[0-9]{2}\/[0-9]{5}$/),
-  signing_mode: z.enum(['pc_batch', 'remote', 'none']),
+  signing_mode: z.enum(SIGNING_MODES),
   unsigned_size: z.number().int().positive().nullable(),
   unsigned_sha256: sha256.nullable(),
   signed_sha256: sha256.nullable(),

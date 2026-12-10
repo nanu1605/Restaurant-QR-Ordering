@@ -5,7 +5,13 @@ import { csvDateTime, paiseToRupees, toCsv, type CsvTable } from '@/features/rep
 import { APP_NAME, DEFAULT_TIMEZONE } from '@/lib/config';
 
 import { CREDIT_REASON_TEXT, paymentLabel } from './pdf/layout';
-import { taxDocumentFilename, type SigningMode, type TaxDocumentKind } from './pdf/snapshot';
+import {
+  drawnCopyIsFinal,
+  SIGNING_MODES,
+  taxDocumentFilename,
+  type SigningMode,
+  type TaxDocumentKind,
+} from './pdf/snapshot';
 import { deliverableVariant } from './restaurant-documents';
 
 /**
@@ -107,7 +113,7 @@ const baseRow = {
   sgst_paise: paise,
   igst_paise: paise,
   total_paise: paise,
-  signing_mode: z.enum(['pc_batch', 'remote', 'none']),
+  signing_mode: z.enum(SIGNING_MODES),
   review_reasons: z.array(z.string()),
   unsigned_size: size,
   signed_size: size,
@@ -295,7 +301,8 @@ export function financialYearOfDay(date: string): string {
 // ─── What each document is ───────────────────────────────────────────────────
 
 // The copy of a document its restaurant receives (public.tax_document_pdf): the signed one, or
-// the unsigned one for a document that isn't signed. Shared with the screens that list them.
+// the one as drawn for a document signed with the signature image or not signed. Shared with the
+// screens that list them.
 export { deliverableVariant };
 
 /** The size of that copy when it is stored; null while it is being signed or drawn. */
@@ -306,12 +313,18 @@ export function deliverableSize(doc: RegisterDocument): number | null {
 /** A document as its restaurant sees it: its PDF ready, being signed, or about to be drawn. */
 export function restaurantStatus(doc: RegisterDocument): string {
   if (deliverableSize(doc) !== null) return 'Issued';
-  return doc.signingMode === 'none' ? 'Being prepared' : 'Being signed';
+  return drawnCopyIsFinal(doc.signingMode) ? 'Being prepared' : 'Being signed';
 }
 
-/** A document as the register shows it: signed, waiting to be signed, or not signed at all. */
+/**
+ * A document as the register shows it: signed (with the DSC, or with the signature image as its
+ * PDF was drawn), waiting to be signed, or not signed at all.
+ */
 export function registerStatus(doc: RegisterDocument): string {
   if (doc.signedSize !== null) return 'Signed';
+  if (doc.signingMode === 'image') {
+    return doc.unsignedSize !== null ? 'Signed' : 'PDF not drawn yet';
+  }
   if (doc.signingMode !== 'none') return 'Being signed';
   return doc.unsignedSize !== null ? 'Unsigned (signing off)' : 'PDF not drawn yet';
 }

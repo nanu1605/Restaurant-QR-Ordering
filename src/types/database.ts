@@ -595,6 +595,39 @@ export type Database = {
           },
         ]
       }
+      invoice_signature_images: {
+        Row: {
+          byte_size: number
+          bytes: string
+          height: number
+          id: string
+          sha256: string
+          uploaded_at: string
+          uploaded_by: string | null
+          width: number
+        }
+        Insert: {
+          byte_size?: number
+          bytes: string
+          height: number
+          id?: string
+          sha256?: string
+          uploaded_at?: string
+          uploaded_by?: string | null
+          width: number
+        }
+        Update: {
+          byte_size?: number
+          bytes?: string
+          height?: number
+          id?: string
+          sha256?: string
+          uploaded_at?: string
+          uploaded_by?: string | null
+          width?: number
+        }
+        Relationships: []
+      }
       lead_events: {
         Row: {
           actor_id: string | null
@@ -1657,6 +1690,7 @@ export type Database = {
           id: number
           invoice_sac_setup_fee: string
           invoice_sac_subscription: string
+          invoice_signature_image_id: string | null
           invoice_signing: string
           invoice_signing_none_allowed: boolean
           setup_fee_discount_ends_at: string | null
@@ -1692,6 +1726,7 @@ export type Database = {
           id?: number
           invoice_sac_setup_fee?: string
           invoice_sac_subscription?: string
+          invoice_signature_image_id?: string | null
           invoice_signing?: string
           invoice_signing_none_allowed?: boolean
           setup_fee_discount_ends_at?: string | null
@@ -1727,6 +1762,7 @@ export type Database = {
           id?: number
           invoice_sac_setup_fee?: string
           invoice_sac_subscription?: string
+          invoice_signature_image_id?: string | null
           invoice_signing?: string
           invoice_signing_none_allowed?: boolean
           setup_fee_discount_ends_at?: string | null
@@ -1752,6 +1788,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "platform_settings_invoice_signature_image_id_fkey"
+            columns: ["invoice_signature_image_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_signature_images"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "platform_settings_supplier_state_code_fkey"
             columns: ["supplier_state_code"]
@@ -3481,6 +3524,7 @@ export type Database = {
           sac: string
           seq: number
           sgst_paise: number
+          signature_image_id: string | null
           signing_mode: string
           supplier_address_line1: string
           supplier_address_line2: string | null
@@ -3546,6 +3590,7 @@ export type Database = {
           sac: string
           seq: number
           sgst_paise: number
+          signature_image_id?: string | null
           signing_mode: string
           supplier_address_line1: string
           supplier_address_line2?: string | null
@@ -3611,6 +3656,7 @@ export type Database = {
           sac?: string
           seq?: number
           sgst_paise?: number
+          signature_image_id?: string | null
           signing_mode?: string
           supplier_address_line1?: string
           supplier_address_line2?: string | null
@@ -3670,6 +3716,13 @@ export type Database = {
             columns: ["restaurant_id"]
             isOneToOne: false
             referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_credit_notes_signature_image_id_fkey"
+            columns: ["signature_image_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_signature_images"
             referencedColumns: ["id"]
           },
           {
@@ -3952,6 +4005,7 @@ export type Database = {
           sac: string
           seq: number
           sgst_paise: number
+          signature_image_id: string | null
           signing_mode: string
           supplier_address_line1: string
           supplier_address_line2: string | null
@@ -4017,6 +4071,7 @@ export type Database = {
           sac: string
           seq: number
           sgst_paise: number
+          signature_image_id?: string | null
           signing_mode: string
           supplier_address_line1: string
           supplier_address_line2?: string | null
@@ -4082,6 +4137,7 @@ export type Database = {
           sac?: string
           seq?: number
           sgst_paise?: number
+          signature_image_id?: string | null
           signing_mode?: string
           supplier_address_line1?: string
           supplier_address_line2?: string | null
@@ -4134,6 +4190,13 @@ export type Database = {
             columns: ["restaurant_id"]
             isOneToOne: false
             referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tax_invoices_signature_image_id_fkey"
+            columns: ["signature_image_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_signature_images"
             referencedColumns: ["id"]
           },
           {
@@ -4537,6 +4600,7 @@ export type Database = {
         Returns: boolean
       }
       health_check: { Args: never; Returns: string }
+      invoice_signature_image: { Args: { p_id: string }; Returns: Json }
       is_platform_admin: { Args: never; Returns: boolean }
       jobs_waiting: { Args: never; Returns: Json }
       member_announcements: {
@@ -4720,6 +4784,7 @@ export type Database = {
         }
         Returns: Json
       }
+      platform_invoice_signature: { Args: { p_png?: boolean }; Returns: Json }
       platform_lead_matches: { Args: { p_phone: string }; Returns: Json }
       platform_list_announcements: { Args: never; Returns: Json }
       platform_list_audit: { Args: { p_filters: Json }; Returns: Json }
@@ -4948,6 +5013,10 @@ export type Database = {
         Returns: undefined
       }
       platform_upgrade_opportunities: { Args: never; Returns: Json }
+      platform_upload_invoice_signature: {
+        Args: { p_png: string }
+        Returns: Json
+      }
       platform_usage_report: {
         Args: { p_compare?: boolean; p_from: string; p_to: string }
         Returns: Json

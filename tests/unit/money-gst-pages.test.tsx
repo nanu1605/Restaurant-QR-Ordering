@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -172,6 +172,27 @@ describe('To sign', () => {
     expect(screen.getByText(/to be signed by a signing service, but none is set up/)).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Sign a batch' })).toBeNull();
     expect(screen.queryByRole('form', { name: 'Upload signed PDFs' })).toBeNull();
+  });
+
+  it('says nothing waits with the signature image, and still signs what PC batches left', async () => {
+    signing('image');
+    await toSign(NONE_WAITING);
+    expect(screen.getByText('Signed with the director’s signature image (no DSC).')).toBeVisible();
+    expect(
+      screen.getByText(
+        /New documents are signed with the director’s signature image as their PDFs are drawn, and go to their restaurants at once: none waits here\./,
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Nothing to sign')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign a batch' })).toBeNull();
+    cleanup();
+
+    signing('image');
+    await toSign(WAITING);
+    expect(
+      screen.getByText(/Documents issued while PC batches were chosen still wait/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download batch' })).toBeInTheDocument();
   });
 });
 

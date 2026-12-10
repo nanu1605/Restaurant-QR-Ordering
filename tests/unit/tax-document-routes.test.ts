@@ -73,6 +73,7 @@ function invoiceRow() {
     issued_at: doc.issuedAt,
     issue_date: doc.issueDate,
     signing_mode: doc.signingMode,
+    signature_image_id: doc.signatureImageId,
     layout_version: doc.layoutVersion,
     supplier_legal_name: s.legalName,
     supplier_trade_name: s.tradeName,

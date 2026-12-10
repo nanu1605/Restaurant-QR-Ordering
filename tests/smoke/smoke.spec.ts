@@ -90,9 +90,13 @@ test('the website counts visits without cookies or storage, and diners never loa
     [],
   );
 
+  // PostHog's start-up requests from the website page can still be on their way: close it first,
+  // so none of them counts against the diner page, which opens in the same context.
+  await page.close();
   sent.length = 0;
-  await page.goto('/t/ZZZZZZZZZZZZZZZZ');
-  await page.waitForTimeout(5_000);
+  const diner = await context.newPage();
+  await diner.goto('/t/ZZZZZZZZZZZZZZZZ');
+  await diner.waitForTimeout(5_000);
   expect(sent).toEqual([]);
 });
 

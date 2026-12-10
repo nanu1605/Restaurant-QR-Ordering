@@ -40,6 +40,8 @@ const days = (n: number) => (n === 0 ? 'Under a day' : `${n} ${n === 1 ? 'day' :
 const MODE_TEXT: Record<InvoiceSigningMode, string> = {
   pc_batch:
     'New documents wait here until the director signs them on the PC with the DSC on its USB token. Each goes to its restaurant, and its email is sent, once its signed PDF is uploaded.',
+  image:
+    'New documents are signed with the director’s signature image as their PDFs are drawn, and go to their restaurants at once: none waits here.',
   remote:
     'New documents are to be signed by a signing service, but none is set up yet: they wait unsigned, and their emails don’t go. Choose PC batches in Platform settings.',
   none: 'Signing is off: each document’s unsigned PDF is the copy its restaurant receives, emailed once it is drawn. This is for local testing only.',

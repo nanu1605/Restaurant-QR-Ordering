@@ -4,7 +4,8 @@ import type { CreditNoteSnapshot, InvoiceSnapshot, TaxDocumentSnapshot } from '.
 
 /**
  * Where everything on a tax invoice's or credit note's page goes (docs/DECISIONS.md SA-107),
- * layout 1: one A4 page, black text, thin rules, a very light grey table head, no images. Pure: it
+ * layout 1: one A4 page, black text, thin rules, a very light grey table head, no images but the
+ * director's signature image in the signature box of a document signed with it (SA-113). Pure: it
  * measures text through a TextMeasure (the fonts' own advance widths) and returns what to draw;
  * render.ts draws it with pdf-lib. A document always draws with the layout it was issued with
  * (layout_version), so a layout that changes what a page shows is a new version, never an edit.
@@ -23,13 +24,17 @@ export const PAGE_WIDTH = 595.28;
 export const PAGE_HEIGHT = 841.89;
 
 /**
- * The empty box on page 1 where the visible digital signature goes (signing pc_batch and remote):
- * PDF points with the origin at the page's bottom-left corner, as lower-left x, lower-left y,
- * upper-right x, upper-right y (180 x 60 points, bottom right, above the footer). The PC signing
- * tool is told to put the signature exactly here (docs/RUNBOOK.md, GST invoices); nothing else is
- * ever drawn inside it.
+ * The box on page 1 where the signature goes: PDF points with the origin at the page's bottom-left
+ * corner, as lower-left x, lower-left y, upper-right x, upper-right y (180 x 60 points, bottom
+ * right, above the footer). Signed on the PC or by a service (pc_batch, remote), it is drawn empty
+ * and the visible digital signature goes there: the PC signing tool is told to put it exactly here
+ * (docs/RUNBOOK.md, GST invoices). Signed with the director's signature image (image, SA-113), the
+ * image is drawn inside it (signatureImagePlacement). Nothing else is ever drawn inside it.
  */
 export const SIGNATURE_BOX = { llx: 375, lly: 56, urx: 555, ury: 116 } as const;
+
+/** The space left between the signature image and the box's border, in points. */
+export const SIGNATURE_IMAGE_PADDING = 4;
 
 /** Text sizes shrink by these steps, together, until a document fits one page. */
 export const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.66, 0.62, 0.58, 0.55] as const;
@@ -93,19 +98,48 @@ export type BoxOp = {
   fill: 'grey' | null;
   border: boolean;
 };
-export type DrawOp = TextOp | LineOp | BoxOp;
+/** The signature image, drawn to this rectangle (its lower-left corner and size). */
+export type ImageOp = { kind: 'image'; x: number; y: number; width: number; height: number };
+export type DrawOp = TextOp | LineOp | BoxOp | ImageOp;
 
 export type PageLayout = { ops: DrawOp[]; scale: number };
 
-/** Why a document has no layout: one this code doesn't know, or text that never fits a page. */
+/** A signature image's size in pixels: only its aspect ratio matters on the page. */
+export type SignatureImageSize = { width: number; height: number };
+
+/**
+ * Why a document has no layout: one this code doesn't know, text that never fits a page, or a
+ * signature image given for a document not signed with one, or none for one that is.
+ */
 export class PdfLayoutError extends Error {
   constructor(
-    readonly code: 'LAYOUT_UNKNOWN' | 'DOES_NOT_FIT',
+    readonly code: 'LAYOUT_UNKNOWN' | 'DOES_NOT_FIT' | 'SIGNATURE_IMAGE',
     message: string,
   ) {
     super(message);
     this.name = 'PdfLayoutError';
   }
+}
+
+/**
+ * Where the signature image goes: as large as fits the signature box less its padding, at its own
+ * aspect ratio, centred both ways.
+ */
+export function signatureImagePlacement(size: SignatureImageSize): Omit<ImageOp, 'kind'> {
+  const box = SIGNATURE_BOX;
+  const room = {
+    width: box.urx - box.llx - 2 * SIGNATURE_IMAGE_PADDING,
+    height: box.ury - box.lly - 2 * SIGNATURE_IMAGE_PADDING,
+  };
+  const scale = Math.min(room.width / size.width, room.height / size.height);
+  const width = size.width * scale;
+  const height = size.height * scale;
+  return {
+    x: box.llx + (box.urx - box.llx - width) / 2,
+    y: box.lly + (box.ury - box.lly - height) / 2,
+    width,
+    height,
+  };
 }
 
 // ─── What the page says ──────────────────────────────────────────────────────
@@ -460,7 +494,13 @@ function labelColumn(page: Page, rows: readonly Row[], max: number): number {
   return Math.min(max, widest + 8);
 }
 
-function place(doc: TaxDocumentSnapshot, text: DocumentText, m: TextMeasure, scale: number) {
+function place(
+  doc: TaxDocumentSnapshot,
+  text: DocumentText,
+  m: TextMeasure,
+  scale: number,
+  signature: SignatureImageSize | null,
+) {
   const page = new Page(m, scale);
   const gap = page.size(8);
   const body = page.size(BASE.body);
@@ -625,6 +665,8 @@ function place(doc: TaxDocumentSnapshot, text: DocumentText, m: TextMeasure, sca
       fill: null,
       border: true,
     });
+    // Signed with the director's signature image: drawn inside the box, over nothing.
+    if (signature) page.ops.push({ kind: 'image', ...signatureImagePlacement(signature) });
     const signatorySize = page.size(BASE.heading);
     page.text(
       'Authorised signatory',
@@ -660,16 +702,30 @@ function place(doc: TaxDocumentSnapshot, text: DocumentText, m: TextMeasure, sca
 }
 
 /**
- * Where everything on the document's one page goes, at the largest text size that fits it all.
- * Throws PdfLayoutError for a layout version this code doesn't know, or text that never fits.
+ * Where everything on the document's one page goes, at the largest text size that fits it all;
+ * `signature`, the size of the signature image a document signed with one is drawn with (and only
+ * such a document). Throws PdfLayoutError for a layout version this code doesn't know, text that
+ * never fits, or a signature image where there should be none, or none where there should be one.
  */
-export function layoutTaxDocument(doc: TaxDocumentSnapshot, m: TextMeasure): PageLayout {
+export function layoutTaxDocument(
+  doc: TaxDocumentSnapshot,
+  m: TextMeasure,
+  signature: SignatureImageSize | null = null,
+): PageLayout {
   if (doc.layoutVersion !== LAYOUT_VERSION) {
     throw new PdfLayoutError('LAYOUT_UNKNOWN', `Layout ${doc.layoutVersion} is not known here`);
   }
+  if ((doc.signingMode === 'image') !== (signature !== null)) {
+    throw new PdfLayoutError(
+      'SIGNATURE_IMAGE',
+      signature
+        ? `${doc.number} is signed ${doc.signingMode}, not with the signature image`
+        : `${doc.number} is signed with the signature image, which is missing`,
+    );
+  }
   const text = documentText(doc);
   for (const scale of SCALES) {
-    const layout = place(doc, text, m, scale);
+    const layout = place(doc, text, m, scale, signature);
     if (layout) return layout;
   }
   throw new PdfLayoutError('DOES_NOT_FIT', `${doc.number} does not fit one page`);

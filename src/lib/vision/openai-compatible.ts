@@ -60,13 +60,19 @@ export type JsonSchemaFormat = { name: string; schema: Record<string, unknown> }
 
 const MAX_ERROR_TEXT = 300;
 
+/** Whether the provider's API is served from `domain` or one of its subdomains. */
+function servedFrom(provider: VisionProvider, domain: string): boolean {
+  const host = new URL(provider.baseUrl).hostname;
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
 function providerHeaders(provider: VisionProvider): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${provider.apiKey}`,
     'Content-Type': 'application/json',
   };
   // Command Code: zero data retention and no training on these photos.
-  if (new URL(provider.baseUrl).hostname.endsWith('commandcode.ai')) headers['x-cmd-zdr'] = '1';
+  if (servedFrom(provider, 'commandcode.ai')) headers['x-cmd-zdr'] = '1';
   return headers;
 }
 
@@ -159,6 +165,9 @@ export async function chatCompletion({
       json_schema: { name: jsonSchema.name, strict: true, schema: jsonSchema.schema },
     };
   }
+  // OpenRouter: only its zero-data-retention endpoints, whatever the account's own setting
+  // (docs/DECISIONS.md W-22).
+  if (servedFrom(provider, 'openrouter.ai')) body.provider = { zdr: true };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

@@ -63,6 +63,32 @@ function signedPdfMessage(problem: string): string {
     : 'This signed PDF can’t be used. Sign the batch’s file again.';
 }
 
+/**
+ * Why a signature image was refused (SIGNATURE_IMAGE_INVALID's DETAIL:
+ * src/features/invoices/signature-image.ts SIGNATURE_IMAGE_PROBLEMS, the database's
+ * public.platform_upload_invoice_signature).
+ */
+export const SIGNATURE_IMAGE_MESSAGES: Record<string, string> = {
+  too_large:
+    'A signature image is at most 300 KB. Crop it close to the signature, or save it smaller, then upload it again.',
+  not_png:
+    'This file isn’t a PNG image. Save the signature as a PNG (a .png file), then upload that.',
+  damaged:
+    'This PNG is damaged or cut short. Save the signature as a PNG again, then upload the new file.',
+  too_small:
+    'This image is too small: it must be at least 200 pixels wide and 50 pixels high. Scan or photograph the signature at a higher resolution.',
+  too_big:
+    'This image is too big: it may be at most 3,000 pixels wide and 1,500 pixels high. Crop it close to the signature, or save it smaller.',
+  unreadable:
+    'This PNG can’t be drawn into an invoice’s PDF (an animated PNG, say). Open it in an image editor, save it again as a plain PNG, and upload that.',
+};
+
+function signatureImageMessage(problem: string): string {
+  return Object.hasOwn(SIGNATURE_IMAGE_MESSAGES, problem)
+    ? SIGNATURE_IMAGE_MESSAGES[problem]!
+    : 'This image can’t be used. Save the signature as a PNG again, then upload it.';
+}
+
 const MESSAGES: Record<string, Message> = {
   FORBIDDEN: "You don't have permission to do that.",
   NOT_FOUND: 'That no longer exists. Refresh the page and try again.',
@@ -153,6 +179,10 @@ const MESSAGES: Record<string, Message> = {
     mode === 'none'
       ? 'Unsigned invoices are for local testing only. Keep the daily PC batches.'
       : 'No signing service is set up yet. Keep the daily PC batches.',
+  // The director's signature image (docs/DECISIONS.md SA-113)
+  SIGNATURE_IMAGE_MISSING:
+    'Upload the director’s signature image first: documents signed with it are drawn with it.',
+  SIGNATURE_IMAGE_INVALID: signatureImageMessage,
   PAYMENT_ALREADY_RECORDED: 'This payment is recorded already. Refresh the page to see it.',
   RECEIVED_BEFORE_TAX_INVOICES: (day) =>
     `Money received before ${day ? dayText(day) : 'GST invoices began'} was invoiced by hand (the MMH series). Record it as invoiced by hand.`,
@@ -201,9 +231,11 @@ const MESSAGES: Record<string, Message> = {
   SIGNING_MODE_MISMATCH: (mode) =>
     mode === 'none'
       ? 'This document isn’t signed: its unsigned PDF is the one the restaurant receives.'
-      : mode === 'remote'
-        ? 'This document is signed by the signing service, not on the PC.'
-        : 'This document is signed on the PC: upload its signed PDF from the batch.',
+      : mode === 'image'
+        ? 'This document is signed with the director’s signature image as its PDF is drawn: there is nothing to sign on the PC.'
+        : mode === 'remote'
+          ? 'This document is signed by the signing service, not on the PC.'
+          : 'This document is signed on the PC: upload its signed PDF from the batch.',
   TAX_DOCUMENT_ALREADY_SIGNED: (number) =>
     `${number || 'This document'} is signed already, with another file, and that copy stays. Check which batch you are uploading.`,
   UNSIGNED_PDF_MISSING: (number) =>

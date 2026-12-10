@@ -5,20 +5,32 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { updateInvoiceSettings } from '@/features/invoices/actions';
+import { updateInvoiceSettings, uploadInvoiceSignature } from '@/features/invoices/actions';
 import {
   InvoiceSettingsSection,
   SIGNING_HINTS,
 } from '@/features/invoices/components/invoice-settings-form';
+import { SIGNATURE_UPLOAD_LOST } from '@/features/invoices/components/signature-image-field';
+import {
+  NO_SIGNATURE_IMAGE_FILE,
+  SIGNATURE_IMAGE_HINT,
+  SIGNATURE_IMAGE_MAX_BYTES,
+  type SignatureImageInfo,
+} from '@/features/invoices/signature-image';
 import { parseInvoiceSettings, type InvoiceSettings } from '@/features/invoices/supplier';
 import { formatDateTime } from '@/features/platform/platform';
 import { actionError, actionOk } from '@/lib/action-result';
+import { refusalMessage } from '@/lib/db-errors';
 
-// The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108): MenuMesh as the
-// supplier its GST invoices print, the SACs and the signing mode, saved through the existing
-// audited settings function; when GST invoices began, shown and never edited.
+// The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108, SA-113): MenuMesh
+// as the supplier its GST invoices print, the SACs and the signing mode, saved through the
+// existing audited settings function; the director's signature image, uploaded on its own; when
+// GST invoices began, shown and never edited.
 
-vi.mock('@/features/invoices/actions', () => ({ updateInvoiceSettings: vi.fn() }));
+vi.mock('@/features/invoices/actions', () => ({
+  updateInvoiceSettings: vi.fn(),
+  uploadInvoiceSignature: vi.fn(),
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 // The supplier as the migration seeds it (tests/unit/invoice-settings.test.ts holds it to the
@@ -51,14 +63,33 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(field(label), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save invoice settings' }));
 
+/** A signature image as the database describes the current one. */
+const IMAGE: SignatureImageInfo = {
+  id: '9b1f3c2d-4e5a-4b6c-8d7e-0f1a2b3c4d5e',
+  sha256: 'a'.repeat(64),
+  byteSize: 12_800,
+  width: 600,
+  height: 200,
+  uploadedAt: '2026-12-10T05:30:00.000Z',
+};
+
+const png = (size = 2048) => new File([new Uint8Array(size)], 'signature.png');
+
 beforeEach(() => {
   vi.mocked(updateInvoiceSettings).mockReset().mockResolvedValue(actionOk());
+  vi.mocked(uploadInvoiceSignature).mockReset();
   vi.mocked(toast.success).mockClear();
 });
 
 describe('the Invoices section', () => {
   it('shows the supplier as saved, when GST invoices began, and how documents are signed', () => {
-    render(<InvoiceSettingsSection settings={settings()} taxInvoicesFrom={BEGAN} />);
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
     expect(within(section()).getByRole('heading', { name: 'Invoices' })).toBeInTheDocument();
     expect(
       within(section()).getByText(
@@ -96,9 +127,13 @@ describe('the Invoices section', () => {
     expect(screen.queryByText('No changes to save.')).toBeNull();
   });
 
-  it('offers PC batches, lists a signing service it can’t choose yet, and unsigned only where allowed', () => {
+  it('offers PC batches, lists the signature image and a signing service it can’t choose yet, and unsigned only where allowed', () => {
     const { unmount } = render(
-      <InvoiceSettingsSection settings={settings()} taxInvoicesFrom={BEGAN} />,
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
     );
     const signing = field('How documents are signed');
     expect(signing).toHaveValue('pc_batch');
@@ -106,6 +141,11 @@ describe('the Invoices section', () => {
     const options = within(signing).getAllByRole('option') as HTMLOptionElement[];
     expect(options.map((option) => [option.value, option.textContent, option.disabled])).toEqual([
       ['pc_batch', 'Signed in daily batches on the PC, with the director’s DSC', false],
+      [
+        'image',
+        'Signed with the director’s signature image (no DSC) (upload the image first)',
+        true,
+      ],
       ['remote', 'Signed by a signing service (none is set up yet)', true],
     ]);
     unmount();
@@ -114,6 +154,7 @@ describe('the Invoices section', () => {
       <InvoiceSettingsSection
         settings={settings({ invoice_signing_none_allowed: true })}
         taxInvoicesFrom={BEGAN}
+        signatureImage={null}
       />,
     );
     const local = field('How documents are signed');
@@ -124,7 +165,13 @@ describe('the Invoices section', () => {
   });
 
   it('checks what an invoice prints before saving, in words, and sends nothing', async () => {
-    render(<InvoiceSettingsSection settings={settings()} taxInvoicesFrom={BEGAN} />);
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
     type('Legal name', ' ');
     type('SAC for the setup fee', '12345');
     type('City', 'इंदौर');
@@ -141,7 +188,13 @@ describe('the Invoices section', () => {
   });
 
   it('sets the state from a GSTIN typed in any case', async () => {
-    render(<InvoiceSettingsSection settings={settings()} taxInvoicesFrom={BEGAN} />);
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
     type('GSTIN', '27aapfu0939f1zv');
     expect(field('GSTIN')).toHaveValue('27AAPFU0939F1ZV');
     expect(field('State')).toHaveValue('27');
@@ -156,7 +209,11 @@ describe('the Invoices section', () => {
 
   it('saves every field, tidied as the invoice prints it, and says so', async () => {
     const { rerender } = render(
-      <InvoiceSettingsSection settings={settings()} taxInvoicesFrom={BEGAN} />,
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
     );
     type('SAC for the setup fee', ' 998314 ');
     type('Website', 'https://MenuMesh.in/');
@@ -189,6 +246,7 @@ describe('the Invoices section', () => {
       <InvoiceSettingsSection
         settings={settings({ supplier_website: 'menumesh.in', invoice_sac_setup_fee: '998314' })}
         taxInvoicesFrom={BEGAN}
+        signatureImage={null}
       />,
     );
     await waitFor(() => expect(field('Website')).toHaveValue('menumesh.in'));
@@ -202,7 +260,13 @@ describe('the Invoices section', () => {
         signing: 'No signing service is set up yet. Keep the daily PC batches.',
       }),
     );
-    render(<InvoiceSettingsSection settings={settings()} taxInvoicesFrom={BEGAN} />);
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
     type('SAC for subscriptions', '998314');
     save();
     expect(
@@ -226,6 +290,7 @@ describe('the Invoices section', () => {
       <InvoiceSettingsSection
         settings={settings({ invoice_signing: 'remote' })}
         taxInvoicesFrom={BEGAN}
+        signatureImage={null}
       />,
     );
     expect(field('How documents are signed')).toHaveValue('remote');
@@ -236,5 +301,162 @@ describe('the Invoices section', () => {
       await screen.findByText('No signing service is set up yet. Keep the daily PC batches.'),
     ).toBeInTheDocument();
     expect(updateInvoiceSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('signing with the director’s signature image', () => {
+  it('can be chosen once an image is uploaded, says what it means, and saves', async () => {
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={IMAGE}
+      />,
+    );
+    const signing = field('How documents are signed');
+    const image = within(signing).getByRole('option', {
+      name: 'Signed with the director’s signature image (no DSC)',
+    });
+    expect(image).not.toBeDisabled();
+    fireEvent.change(signing, { target: { value: 'image' } });
+    expect(signing).toHaveAccessibleDescription(SIGNING_HINTS.image);
+    save();
+    await waitFor(() => expect(updateInvoiceSettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateInvoiceSettings).mock.calls[0]![0]).toMatchObject({ signing: 'image' });
+  });
+
+  it('is refused without an image, in the database’s words, and nothing is sent', async () => {
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
+    // Listed but not choosable; chosen all the same, saving says why not.
+    fireEvent.change(field('How documents are signed'), { target: { value: 'image' } });
+    save();
+    expect(await screen.findByText(refusalMessage('SIGNATURE_IMAGE_MISSING'))).toBeInTheDocument();
+    expect(field('How documents are signed')).toHaveAttribute('aria-invalid', 'true');
+    expect(updateInvoiceSettings).not.toHaveBeenCalled();
+    expect(refusalMessage('SIGNATURE_IMAGE_MISSING')).toBe(
+      'Upload the director’s signature image first: documents signed with it are drawn with it.',
+    );
+  });
+
+  it('shows the database’s refusal on the signing choice too', async () => {
+    vi.mocked(updateInvoiceSettings).mockResolvedValueOnce(
+      actionError(refusalMessage('SIGNATURE_IMAGE_MISSING'), {
+        signing: refusalMessage('SIGNATURE_IMAGE_MISSING'),
+      }),
+    );
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={IMAGE}
+      />,
+    );
+    fireEvent.change(field('How documents are signed'), { target: { value: 'image' } });
+    save();
+    expect(await screen.findByText(refusalMessage('SIGNATURE_IMAGE_MISSING'))).toBeInTheDocument();
+    expect(field('How documents are signed')).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('the signature image field', () => {
+  const file = () => within(section()).getByLabelText('Signature image') as HTMLInputElement;
+  const choose = (chosen: File) => fireEvent.change(file(), { target: { files: [chosen] } });
+
+  it('says none is uploaded, what to upload, and uploads it on its own button', () => {
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
+    expect(within(section()).getByText('None uploaded')).toBeInTheDocument();
+    expect(within(section()).queryByRole('img')).toBeNull();
+    expect(file()).toHaveAttribute('type', 'file');
+    expect(file()).toHaveAttribute('accept', '.png,image/png');
+    expect(file()).toHaveAccessibleDescription(`None uploaded ${SIGNATURE_IMAGE_HINT}`);
+    const upload = within(section()).getByRole('button', { name: 'Upload image' });
+    // Its own button: never the settings' Save.
+    expect(upload).toHaveAttribute('type', 'button');
+  });
+
+  it('shows the current image as the route serves it, with its size, and offers to replace it', () => {
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={IMAGE}
+      />,
+    );
+    const preview = within(section()).getByRole('img', {
+      name: 'The director’s signature image, as uploaded',
+    });
+    expect(preview).toHaveAttribute('src', `/super/settings/invoice-signature?v=${IMAGE.id}`);
+    expect(
+      within(section()).getByText(
+        `600 × 200 pixels, 13 KB, uploaded ${formatDateTime(IMAGE.uploadedAt)}`,
+      ),
+    ).toBeInTheDocument();
+    expect(within(section()).getByRole('button', { name: 'Replace image' })).toBeInTheDocument();
+  });
+
+  it('sends the chosen file, says it is stored, and empties the input', async () => {
+    vi.mocked(uploadInvoiceSignature).mockResolvedValueOnce(actionOk({ ...IMAGE, stored: true }));
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={null}
+      />,
+    );
+    const chosen = png();
+    choose(chosen);
+    fireEvent.click(within(section()).getByRole('button', { name: 'Upload image' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Signature image uploaded'));
+    const sent = vi.mocked(uploadInvoiceSignature).mock.calls[0]![0];
+    expect(sent.get('file')).toBe(chosen);
+    // Only the image went: the settings form wasn't saved.
+    expect(updateInvoiceSettings).not.toHaveBeenCalled();
+  });
+
+  it('says why an image was refused, and what the browser can see without sending it', async () => {
+    render(
+      <InvoiceSettingsSection
+        settings={settings()}
+        taxInvoicesFrom={BEGAN}
+        signatureImage={IMAGE}
+      />,
+    );
+    const replace = within(section()).getByRole('button', { name: 'Replace image' });
+
+    fireEvent.click(replace);
+    expect(await within(section()).findByText(NO_SIGNATURE_IMAGE_FILE)).toBeInTheDocument();
+    choose(png(SIGNATURE_IMAGE_MAX_BYTES + 1));
+    fireEvent.click(replace);
+    expect(
+      await within(section()).findByText(refusalMessage('SIGNATURE_IMAGE_INVALID', 'too_large')),
+    ).toBeInTheDocument();
+    expect(file()).toHaveAttribute('aria-invalid', 'true');
+    expect(uploadInvoiceSignature).not.toHaveBeenCalled();
+
+    vi.mocked(uploadInvoiceSignature).mockResolvedValueOnce(
+      actionError(refusalMessage('SIGNATURE_IMAGE_INVALID', 'not_png')),
+    );
+    choose(png());
+    fireEvent.click(replace);
+    expect(
+      await within(section()).findByText(refusalMessage('SIGNATURE_IMAGE_INVALID', 'not_png')),
+    ).toBeInTheDocument();
+
+    vi.mocked(uploadInvoiceSignature).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.click(replace);
+    expect(await within(section()).findByText(SIGNATURE_UPLOAD_LOST)).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

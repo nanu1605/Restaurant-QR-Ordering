@@ -35,6 +35,8 @@ import {
 } from './credit-notes';
 import { startTaxDocumentJobs } from './document-jobs';
 import { parseEmailQueuedAgain, type EmailQueuedAgain } from './email';
+import { NO_SIGNATURE_IMAGE_FILE } from './signature-image';
+import { uploadSignatureImage, type UploadedSignature } from './signature-upload';
 import { uploadSignedPdf, type SignedUpload } from './signed-upload';
 import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput } from './supplier';
 
@@ -45,9 +47,10 @@ import { invoiceSettingsPatch, invoiceSettingsSchema, type InvoiceSettingsInput 
  * rules, refuses the owner's save for a closed account (the team's goes on: money can still
  * arrive, SA-94), and audits what changed. Refunds recorded by hand, and invoices corrected and
  * reissued or credited as issued in error (SA-110; money.record).
- * Signed PDFs uploaded from the PC (SA-108; money.record). A document's email sent again (SA-109;
- * money.record). Each action that issues a document or queues an email starts the tax documents
- * job once it has answered, to draw and send what it can at once (SA-109).
+ * Signed PDFs uploaded from the PC (SA-108; money.record). The director's signature image (SA-113;
+ * settings.manage). A document's email sent again (SA-109; money.record). Each action that issues a
+ * document or queues an email starts the tax documents job once it has answered, to draw and send
+ * what it can at once (SA-109).
  */
 
 /** The error with its message on the form field the database names (its DETAIL, or its code). */
@@ -125,11 +128,13 @@ const INVOICE_SETTINGS_FIELDS: Record<string, string> = {
   invoice_sac_setup_fee: 'sacSetupFee',
   invoice_signing: 'signing',
   SIGNING_MODE_UNAVAILABLE: 'signing',
+  SIGNATURE_IMAGE_MISSING: 'signing',
 };
 
 /**
  * Saves the supplier's particulars, the SACs and the signing mode; the database audits what
- * changed. Unsigned invoices are refused there except on local and CI databases (SA-108).
+ * changed. Unsigned invoices are refused there except on local and CI databases (SA-108), and the
+ * signature image until one is uploaded (SA-113).
  */
 export async function updateInvoiceSettings(input: InvoiceSettingsInput): Promise<ActionResult> {
   await requirePlatformPermission('settings.manage');
@@ -143,6 +148,27 @@ export async function updateInvoiceSettings(input: InvoiceSettingsInput): Promis
   if (error) return onField(error, 'platform_update_settings', INVOICE_SETTINGS_FIELDS);
   refresh();
   return actionOk();
+}
+
+/**
+ * Uploads a PNG of the director's handwritten signature (form field `file`) as the image the
+ * documents issued from now on are drawn with (SA-113). Read by its bytes, never its name or the
+ * type the browser claims; drawn once with pdf-lib; then stored as a new version, made current and
+ * audited (the database checks it again). The same image again changes nothing. Issued documents
+ * keep theirs.
+ */
+export async function uploadInvoiceSignature(
+  formData: FormData,
+): Promise<ActionResult<UploadedSignature>> {
+  await requirePlatformPermission('settings.manage');
+  const file = formData.get('file');
+  if (!(file instanceof File) || file.size === 0) return actionError(NO_SIGNATURE_IMAGE_FILE);
+  const result = await uploadSignatureImage(
+    await createClient(),
+    new Uint8Array(await file.arrayBuffer()),
+  );
+  if (result.ok) refresh();
+  return result;
 }
 
 // ─── Refunds and credit notes ───────────────────────────────────────────────

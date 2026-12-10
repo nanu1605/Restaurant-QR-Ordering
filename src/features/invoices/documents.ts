@@ -9,7 +9,7 @@ import { dbErrorCode, type DbErrorLike } from '@/lib/db-errors';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database';
 
-import { renderTaxDocumentPdf } from './pdf/render';
+import { renderTaxDocumentPdf, type SignatureImage } from './pdf/render';
 import {
   parseCreditNoteSnapshot,
   parseInvoiceSnapshot,
@@ -24,9 +24,10 @@ import {
  * the database (public.tax_document_files): the copy a caller may download, through
  * public.tax_document_pdf, which decides who gets which copy (the restaurant's owner the copy it
  * receives, and nothing while it is being signed; money.view either); for a document with no PDF
- * yet, the unsigned copy drawn from the document's own copy and stored, once, by the server; and
- * the signed copy, from the PC or a signing service (SA-108), stored once after the database's
- * checks.
+ * yet, the copy drawn from the document's own copy (the "unsigned" one, which for a document
+ * signed with the director's signature image carries that image, SA-113) and stored, once, by the
+ * server; and the signed copy, from the PC or a signing service (SA-108), stored once after the
+ * database's checks.
  */
 
 export const TAX_DOCUMENT_KINDS = ['invoice', 'credit_note'] as const;
@@ -144,18 +145,45 @@ export class TaxDocumentPdfMismatchError extends Error {
   }
 }
 
+const storedSignatureSchema = z.object({
+  id: z.uuid(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  png: z.string().min(1),
+});
+
 /**
- * Draws a document's unsigned PDF from its copy and stores it, with the service role (the caller
- * has checked who asked): once, so drawing it again changes nothing. For a document that isn't
- * signed this is the copy the restaurant receives, and its email waits from now
- * (public.store_unsigned_tax_document). Returns the PDF. `admin`: the service role's client, when
- * the caller has one (the job).
+ * The version of the signature image a document names (SA-113), as stored, read with the service
+ * role (public.invoice_signature_image) and checked whole against its SHA-256.
+ */
+export async function loadSignatureImage(admin: Client, id: string): Promise<SignatureImage> {
+  const { data, error } = await admin.rpc('invoice_signature_image', { p_id: id });
+  if (error) throw new Error(`Could not load the signature image: ${error.message}`);
+  if (data === null) throw new Error(`The signature image ${id} is not stored`);
+  const stored = storedSignatureSchema.parse(data);
+  const png = new Uint8Array(Buffer.from(stored.png, 'base64'));
+  if (stored.id !== id || sha256(png) !== stored.sha256) {
+    throw new Error(`The signature image ${id} did not arrive whole`);
+  }
+  return { id, png };
+}
+
+/**
+ * Draws a document's PDF from its copy and stores it as its "unsigned" copy (as drawn), with the
+ * service role (the caller has checked who asked): once, so drawing it again changes nothing. A
+ * document signed with the signature image is drawn with the version it names. For one that isn't
+ * signed afterwards (none, image) this is the copy the restaurant receives, and its email waits
+ * from now (public.store_unsigned_tax_document). Returns the PDF. `admin`: the service role's
+ * client, when the caller has one (the job).
  */
 export async function drawAndStoreUnsignedPdf(
   doc: TaxDocumentSnapshot,
   admin: Client = createAdminClient(),
 ): Promise<Uint8Array> {
-  const bytes = await renderTaxDocumentPdf(doc);
+  const signature =
+    doc.signingMode === 'image' && doc.signatureImageId
+      ? await loadSignatureImage(admin, doc.signatureImageId)
+      : null;
+  const bytes = await renderTaxDocumentPdf(doc, signature);
   const { error } = await admin.rpc('store_unsigned_tax_document', {
     p_kind: doc.kind,
     p_id: doc.id,

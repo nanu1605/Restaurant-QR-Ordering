@@ -2658,6 +2658,24 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   `legal.spec.ts` checks the effective date and that no placeholder is left on the four
   policies, and the contact details in both languages.
 
+- **W-22 · Menu reading through OpenRouter alone, with zero data retention:** on 2 December 2026
+  the owner dropped Command Code, whose key had expired. `MENU_IMPORT_API_KEY` is left empty in
+  both env files, so photo import and the Hindi names use the OpenRouter key alone
+  (`MENU_IMPORT_FALLBACK_API_KEY`, `src/features/menu-import/providers.ts`). Every request to
+  `openrouter.ai` asks for `provider: { zdr: true }` (`src/lib/vision/openai-compatible.ts`), which
+  OpenRouter enforces when either the request or the account's own setting asks
+  (https://openrouter.ai/docs/guides/features/zdr, read 2026-12-07). `data_collection: "deny"` is
+  not sent: the docs don't say whether it admits Safety Retention endpoints, and a zero-retention
+  endpoint doesn't train on the data anyway.
+
+  On 2026-12-07 every zero-retention endpoint of `google/gemini-3.8-flash` was Google Vertex's, all
+  with Safety Retention (`GET https://openrouter.ai/api/v1/endpoints/zdr`): OpenRouter or Google
+  may keep a request only to detect and prevent abuse, and Google keeps one it flags up to 90 days.
+  So the account must not be set to "ZDR only" for Google's models: the model would have no
+  endpoint left, and every page would fail. Another model needs that list checked first. Privacy
+  6.2 says what this means for the data. Command Code's `x-cmd-zdr` stays in the code, but a key
+  set for it again needs the policy changed first.
+
 ## Brand refresh (after launch, from 2026-10-03)
 
 The owner finalized the logo: a white "M" in an orange hexagon (`#FF6606`), with a wordmark
@@ -4326,8 +4344,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   nothing writes nothing. The owner's form starts from the restaurant's profile, with only what
   passes the rules, and a valid GSTIN fills and locks the state. A change reaches the invoices
   issued after it, never one issued. The team may also add or correct a closed account's billing
-  details (the UI review, 2026-12-05, for the owner to confirm; the owner's save still refuses
-  `RESTAURANT_CLOSED`): money can arrive after closing, and a payment recorded by hand or a
+  details (the UI review, 2026-12-05, confirmed by the owner 2026-12-10; the owner's save still
+  refuses `RESTAURANT_CLOSED`): money can arrive after closing, and a payment recorded by hand or a
   correction needs them; they are business records the removal keeps (SA-94, W-21.4). **Place of
   supply:** the GSTIN's state, else the billing state; CGST and SGST when it is the supplier's,
   IGST otherwise, and always IGST for an SEZ unit or developer, with the endorsement (SA-107).
@@ -4409,7 +4427,9 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   `TAX_DOCUMENT_ALREADY_SIGNED`), queues its email and audits `tax_document.signed`. A document
   waiting more than 2 days is Overdue (`SIGNING_OVERDUE_DAYS`) on To sign, Home and the digest;
   Rule 47's 30 days is the outer limit. Before payments open the director rehearses on staging
-  with the real tool and token, and the RUNBOOK keeps the settings that worked (VPS-164).
+  with the real tool and token, and the RUNBOOK keeps the settings that worked (VPS-164). On
+  2026-12-10 the company's CA found the director's personal signature fine on them, with no DSC
+  needed: production signs with an image of it instead, and PC batches are the fallback (SA-113).
 - **SA-109 · Email from an outbox:** `tax_document_emails` holds one email a document (pending,
   sent, refused, failed or no recipient), added when the copy the restaurant receives is stored:
   the signed one, or the unsigned one where nothing signs. The minute job's fourth kind,
@@ -4523,6 +4543,50 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   `pdfs_missing.txt`; it draws nothing, checks every PDF's SHA-256 and holds at most 100 MiB of
   PDFs (about 1,500 signed documents), past which it answers 413 and names the month's archives.
   The CA's columns (question 8) may change these files.
+- **SA-113 · Signed with the director's signature image (2026-12-10):** the owner, the company's
+  director, wants no DSC, USB token, PIN or daily signing, and on 2026-12-10 the company's CA found
+  the director's personal signature fine on MenuMesh's invoices, with no DSC needed. So
+  `invoice_signing` gains `image`, "Signed with the director's signature image (no DSC)", which
+  production uses; `pc_batch` stays as the fallback (SA-108), `remote` is unchanged, and `none`
+  stays local and CI only (`invoice_signing_none_allowed`). Rule 46's proviso, which lets an
+  electronic invoice go unsigned, covers invoices; credit notes carry the image signature too, as
+  every document issued in `image` does. **The image:** a PNG of the director's handwritten
+  signature, kept in the database only, never in git or a bucket: `invoice_signature_images` (bytes,
+  SHA-256, size, width, height, who uploaded it and when), insert-only as the documents are
+  (`TAX_DOCUMENT_IMMUTABLE`), row level security on with no policy and no grant to any API role;
+  `platform_settings.invoice_signature_image_id` names the current one, set only by an upload. An
+  Admin uploads or replaces it in Platform settings → **Invoices** → Signature image
+  (settings.manage, the permission that saves invoice settings: the team has no owner or super-admin
+  role above Admin), and sees it through `GET /super/settings/invoice-signature` (settings.manage;
+  `image/png`, `private, no-store`, `nosniff`). The server reads the file by its bytes, never its
+  name or the type the browser gives (`src/features/invoices/signature-png.ts`): the PNG signature
+  and its IHDR, every chunk whole with its CRC, IEND last, no animation, and the pixels one zlib
+  stream that inflates to exactly the rows the header promises, at most 300 KB (KiB), 200 to 3,000
+  pixels wide and 50 to 1,500 high; then pdf-lib draws it once. pdf-lib's own PNG decoder never
+  returns on some broken streams, so no file reaches it unchecked, at the upload or before a
+  document is drawn. 16-bit and interlaced PNGs are taken: pdf-lib 1.17.1 decodes them to 8 bits.
+  The database checks the signature, header, size and dimensions again
+  (`platform_upload_invoice_signature`). Refusals are `SIGNATURE_IMAGE_INVALID` with `too_large`,
+  `not_png`, `damaged`, `too_small`, `too_big` or `unreadable` (pdf-lib can't draw it), each in
+  words. The current image again changes nothing; any other is a new version, audited
+  `invoice_signature.uploaded` with its SHA-256, size and dimensions, never its bytes. `image` is
+  refused until an image is uploaded (`SIGNATURE_IMAGE_MISSING`, by the settings' save, the form and
+  a check on the row). **Each document keeps its version:** `tax_invoices.signature_image_id` and
+  `tax_credit_notes.signature_image_id`, read with the mode from the settings row it is issued from
+  and set exactly when the mode is `image` (a check); a version a document names is never deleted
+  (foreign keys `restrict`), and a document drawn again takes its own version, never a newer one.
+  **The PDF:** the image fitted to its aspect ratio, centred inside SA-107's signature box 4 pt in
+  from its border, with `For <legal name>` above and "Authorised signatory" below as before, no
+  unsigned wording, and nothing else changed; it is a picture of the signature, not a digital
+  signature. Only the image's pixels go in: pdf-lib decodes the PNG and writes them again, so its
+  text chunks and colour profile never reach the PDF. **Final once drawn:** as for `none` (SA-109),
+  storing the drawn PDF queues its email, and that copy is the restaurant's for its download, the
+  account data export, the CA's monthly export and the archive (`private.tax_document_deliverable`).
+  Its restaurant sees "Being prepared" for the minute before it is drawn, never "Being signed"; it
+  is never on To sign, in a batch, or in Home's or the digest's to sign and Overdue counts; an
+  upload of a PDF signed on the PC for it is refused (`SIGNING_MODE_MISMATCH`); the register shows
+  it Signed once drawn. On staging a made-up test image, never the director's, stands in for the
+  signing rehearsal (VPS-164; docs/RUNBOOK.md, Razorpay live switch, steps 2 and 4).
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -4548,7 +4612,9 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   disabling the Live webhook, as the build and database it goes back to issue no invoices. The old
   last step, a real restaurant subscribing and cancelling, is dropped: it would issue
   `MM/2026-27/00001` for a sale that isn't one, then need a refund and a credit note; staging and
-  the probe take its place.
+  the probe take its place. _Superseded in part on 2026-12-10 by SA-113: staging checks the
+  signature image with a made-up test image in place of the signing rehearsal, and the invoice
+  settings take the director's image before the signature image is chosen._
 
 ### 14b · Offers, custom prices, overrides
 

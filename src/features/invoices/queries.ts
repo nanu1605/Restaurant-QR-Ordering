@@ -1,5 +1,9 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
+
+import { z } from 'zod';
+
 import { todayInIndia } from '@/features/platform/platform';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -33,6 +37,7 @@ import {
   restaurantTaxDocuments,
   type RestaurantTaxDocuments,
 } from './restaurant-documents';
+import { parseSignatureImageInfo, type SignatureImageInfo } from './signature-image';
 import {
   INVOICE_SETTINGS_COLUMNS,
   parseInvoiceSettings,
@@ -81,6 +86,37 @@ export async function getInvoiceSettings(): Promise<InvoiceSettings> {
     .single();
   if (error) throw new Error(`Could not load the invoice settings: ${error.message}`);
   return parseInvoiceSettings(data);
+}
+
+/**
+ * The director's signature image documents are drawn with now (docs/DECISIONS.md SA-113), as the
+ * Invoices section of Platform settings shows it, or null while none is uploaded: read as the
+ * signed-in team member (settings.manage; public.platform_invoice_signature checks it).
+ */
+export async function getSignatureImageInfo(): Promise<SignatureImageInfo | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_invoice_signature', {});
+  if (error) throw new Error(`Could not load the signature image: ${error.message}`);
+  return data === null ? null : parseSignatureImageInfo(data);
+}
+
+/**
+ * That image's PNG, as uploaded, for its preview (settings.manage), checked whole against its
+ * SHA-256; null while none is uploaded.
+ */
+export async function getSignatureImagePng(): Promise<Uint8Array | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('platform_invoice_signature', { p_png: true });
+  if (error) throw new Error(`Could not load the signature image: ${error.message}`);
+  if (data === null) return null;
+  const info = parseSignatureImageInfo(data);
+  const png = new Uint8Array(
+    Buffer.from(z.object({ png: z.string().min(1) }).parse(data).png, 'base64'),
+  );
+  if (createHash('sha256').update(png).digest('hex') !== info.sha256) {
+    throw new Error('The signature image did not arrive whole');
+  }
+  return png;
 }
 
 /**

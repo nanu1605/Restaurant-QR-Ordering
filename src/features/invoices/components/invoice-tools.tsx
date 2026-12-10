@@ -255,7 +255,10 @@ export function CreditNoteTools({
 }) {
   const sendAgain = useSendAgain();
   const send = canRecord && creditNote.email !== null;
-  if (!creditNote.ready && creditNote.signingMode === 'none' && !send) return null;
+  // Nothing to download yet where the drawn copy is the restaurant's own and isn't drawn yet.
+  if (!creditNote.ready && deliverableVariant(creditNote.signingMode) === 'unsigned' && !send) {
+    return null;
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
