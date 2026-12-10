@@ -245,6 +245,32 @@ test('a webhook that failed can be reprocessed from the webhooks page', async ({
   });
 });
 
+// A link made in the Razorpay Dashboard, or by another product on the account, names no restaurant
+// in its notes: its payment is ignored, never a failed webhook (docs/DECISIONS.md SA-114).
+test('a paid link that names no restaurant is ignored, not failed', async ({ request }) => {
+  const eventId = razorpayId('evt');
+  const paymentId = razorpayId('pay');
+  const paid = await sendWebhook(request, paymentLinkEvent({}, { id: paymentId, amount: 100 }), {
+    eventId,
+  });
+  expect(await paid.json()).toMatchObject({ ok: true, result: 'ignored' });
+  const db = adminClient();
+  const { data: event } = await db
+    .from('webhook_events')
+    .select('processed_at, processing_error')
+    .eq('event_id', eventId)
+    .single()
+    .throwOnError();
+  expect(event!.processing_error).toBeNull();
+  expect(event!.processed_at).not.toBeNull();
+  const { count } = await db
+    .from('subscription_payments')
+    .select('id', { count: 'exact', head: true })
+    .eq('razorpay_payment_id', paymentId)
+    .throwOnError();
+  expect(count).toBe(0);
+});
+
 test('the daily cron emails a trial reminder once', async ({ request }) => {
   const restaurant = await createTestRestaurant({ prefix: 'e2e-mail' });
   const email = `${restaurant.slug}@example.test`;
