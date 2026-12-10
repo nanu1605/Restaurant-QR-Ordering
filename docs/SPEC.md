@@ -1267,7 +1267,7 @@ Gate features in **both** UI (hide/disable with a short "Available on Growth" hi
 | `subscription.cancelled` | status `cancelled` |
 | `subscription.completed` | runs to the end of the paid period (`cancel_at_period_end`), and the owner is reminded to set up autopay again (docs/DECISIONS.md SA-78) |
 | `subscription.updated` / `paused` / `resumed` | update plan/status fields accordingly |
-| `payment_link.paid` | If `notes.restaurant_id` present: insert payment, extend period per notes (e.g. `notes.months`), status `active`, source `manual`/`payment_link`; the payment's tax invoice is issued |
+| `payment_link.paid` | If `notes.restaurant_id` present: insert payment, extend period per notes (e.g. `notes.months`), status `active`, source `manual`/`payment_link`; the payment's tax invoice is issued. Without that note the link isn't MenuMesh's (made in the Dashboard, or by another product on the account): the event is ignored (docs/DECISIONS.md SA-114) |
 | `refund.processed` | Insert `subscription_refunds` (unique `razorpay_refund_id`), matched to its payment by `razorpay_payment_id` (or kept until the payment is recorded), and its credit note is issued (docs/DECISIONS.md SA-110) |
 | `refund.failed` | Audited only: no money went back |
 

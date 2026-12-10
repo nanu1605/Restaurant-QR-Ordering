@@ -4587,6 +4587,32 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   upload of a PDF signed on the PC for it is refused (`SIGNING_MODE_MISMATCH`); the register shows
   it Signed once drawn. On staging a made-up test image, never the director's, stands in for the
   signing rehearsal (VPS-164; docs/RUNBOOK.md, Razorpay live switch, steps 2 and 4).
+- **SA-114 · Payment links that aren't MenuMesh's are ignored (2026-12-10):** the company's
+  Razorpay account also takes payments for another of its products, a link can be made by hand in
+  the Dashboard, and the Live webhook gets every `payment_link.paid` of the account. Such a link
+  has no MenuMesh notes, so `private.apply_razorpay_payment_link` refused it (`INVALID_INPUT`, on
+  `notes` for Razorpay's empty `[]`, else on `restaurant_id`), and the event stayed failed on
+  `/super` → **Webhooks** and on Home's Needs attention, which keeps a failed webhook with no time
+  limit, as a ₹1 test link made in the Dashboard did on 2026-12-10. Every link MenuMesh
+  sends names its restaurant in `notes.restaurant_id` (`src/features/platform/actions.ts`). So
+  `private.apply_razorpay_event` (`20261211100000_ignore_foreign_payment_links.sql`, the body of
+  `20261205100900` with seven lines added, checked by a diff) returns `ignored`, as for the events
+  MenuMesh doesn't use, for a `payment_link.paid` whose link has no `restaurant_id` key in its notes
+  (no notes, empty ones, a list, or other keys only), before it reads the payment or sets
+  anything: the event is marked processed, and no payment or invoice is recorded. The check is in
+  the router, not in `apply_razorpay_payment_link`, which stays as strict as it was: a link with
+  the key, whatever its value (null, not an id, no restaurant) or whatever else is missing, fails
+  where it can be seen, as does an event with no link at all; and the router skips the payment's
+  particulars it would have set and the update of a payment recorded already. No data changes:
+  an event stored as failed before the release is run again with **Reprocess** on
+  `/super` → **Webhooks**, which now says `Reprocessed: ignored`, marks it processed, and takes it
+  off Home's list. Record from Razorpay already refused such a payment (`RAZORPAY_PAYMENT_NOT_OURS`,
+  SA-111). Not changed: the other product's `subscription.*` events, should it start using
+  Subscriptions, still fail with `RESTAURANT_NOT_FOUND` (docs/RUNBOOK.md had them ignored, and now
+  says they fail). Ignoring those too is a decision of its own, as an autopay charge that comes
+  before its checkout is saved fails the same way and must stay reprocessable (P8-11). Tests:
+  pgTAP 707 (32, each case above, Home's count before and after a reprocess), and
+  `tests/e2e/razorpay-admin.spec.ts`, where the route answers `ignored` for a link with no notes.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in

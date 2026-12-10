@@ -3900,9 +3900,16 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
   matching no payment" (over ₹10 and a day old); dismiss each as not MenuMesh's. Record from
   Razorpay refuses that product's payments (not in rupees, or not from a MenuMesh subscription or
   link).
-- On 9 December it used neither Subscriptions nor payment links. If it starts, its subscription
-  events are ignored (no restaurant matches them), but its `payment_link.paid` events are stored
-  as failed on `/super` → **Webhooks** until MenuMesh's handler skips links that aren't its own.
+- On 9 December it used neither Subscriptions nor payment links. A payment link without a
+  `restaurant_id` note, which every link MenuMesh sends has, isn't MenuMesh's: one of that
+  product's, or one made by hand in the Dashboard. Its `payment_link.paid` event is stored on
+  `/super` → **Webhooks** as processed and ignored, with no payment and no invoice
+  (docs/DECISIONS.md SA-114). One stored as failed before that change was released
+  (`INVALID_INPUT`) is cleared with its **Reprocess**: the toast says `Reprocessed: ignored`, the
+  event shows Processed, and it leaves Home's Needs attention. That product's subscription events,
+  if it starts using Subscriptions, are still stored as failed (`RESTAURANT_NOT_FOUND`: no
+  MenuMesh autopay or restaurant matches them), on Home's Needs attention with only a snooze to
+  hide them (SA-114 says why).
 - Razorpay settles both products' money together; the CA's monthly export lists only MenuMesh's
   invoices.
 
