@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p>Effective date: 2 December 2026 · Last updated: 2 December 2026</p>
+      <p>Effective date: 2 December 2026 · Last updated: 11 December 2026</p>
 
       <section>
         <h2>1. Who we are and what this Policy covers</h2>
