@@ -4587,6 +4587,32 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   upload of a PDF signed on the PC for it is refused (`SIGNING_MODE_MISMATCH`); the register shows
   it Signed once drawn. On staging a made-up test image, never the director's, stands in for the
   signing rehearsal (VPS-164; docs/RUNBOOK.md, Razorpay live switch, steps 2 and 4).
+- **SA-114 · Payment links that aren't MenuMesh's are ignored (2026-12-10):** the company's
+  Razorpay account also takes payments for another of its products, a link can be made by hand in
+  the Dashboard, and the Live webhook gets every `payment_link.paid` of the account. Such a link
+  has no MenuMesh notes, so `private.apply_razorpay_payment_link` refused it (`INVALID_INPUT`, on
+  `notes` for Razorpay's empty `[]`, else on `restaurant_id`), and the event stayed failed on
+  `/super` → **Webhooks** and on Home's Needs attention, which keeps a failed webhook with no time
+  limit, as a ₹1 test link made in the Dashboard did on 2026-12-10. Every link MenuMesh
+  sends names its restaurant in `notes.restaurant_id` (`src/features/platform/actions.ts`). So
+  `private.apply_razorpay_event` (`20261211100000_ignore_foreign_payment_links.sql`, the body of
+  `20261205100900` with seven lines added, checked by a diff) returns `ignored`, as for the events
+  MenuMesh doesn't use, for a `payment_link.paid` whose link has no `restaurant_id` key in its notes
+  (no notes, empty ones, a list, or other keys only), before it reads the payment or sets
+  anything: the event is marked processed, and no payment or invoice is recorded. The check is in
+  the router, not in `apply_razorpay_payment_link`, which stays as strict as it was: a link with
+  the key, whatever its value (null, not an id, no restaurant) or whatever else is missing, fails
+  where it can be seen, as does an event with no link at all; and the router skips the payment's
+  particulars it would have set and the update of a payment recorded already. No data changes:
+  an event stored as failed before the release is run again with **Reprocess** on
+  `/super` → **Webhooks**, which now says `Reprocessed: ignored`, marks it processed, and takes it
+  off Home's list. Record from Razorpay already refused such a payment (`RAZORPAY_PAYMENT_NOT_OURS`,
+  SA-111). Not changed: the other product's `subscription.*` events, should it start using
+  Subscriptions, still fail with `RESTAURANT_NOT_FOUND` (docs/RUNBOOK.md had them ignored, and now
+  says they fail). Ignoring those too is a decision of its own, as an autopay charge that comes
+  before its checkout is saved fails the same way and must stay reprocessable (P8-11). Tests:
+  pgTAP 707 (32, each case above, Home's count before and after a reprocess), and
+  `tests/e2e/razorpay-admin.spec.ts`, where the route answers `ignored` for a link with no notes.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -14930,6 +14956,39 @@ entries below.
   `docs/SPEC.md` cite is now VPS-31 to VPS-163. The docs change ran nothing against the server;
   `pnpm format:check` clean; the unit tests 1,386 in 74 files (`vps-runbook` 84, three new;
   `vps-kit` 126).
+
+- **VPS-165 · The restore test and the drill wait only for a throttle flag the host didn't cause
+  (2026-12-10):** the server team changed hostwatch's throttle flag, by their word (UNVERIFIED
+  against their code here: no commit of theirs was given). Besides `/run/hostwatch/throttled` it
+  keeps a root-only copy, `/var/lib/hostwatch/throttled`, which survives a reboot (`/run` is
+  emptied at boot, so right after one only the copy may be there), and both hold one line,
+  `<since> steal=N% cause=host` or `… cause=credits`. `host` is CPU steal by other tenants of the
+  physical host, which doesn't stop a restore test or a drill; `credits` is this server's own load
+  above 55% of all its vCPUs, which does; a flag from before the change has no cause. `app-deploy`
+  now refuses a staging deploy only while a flag's cause isn't `host` (with `host`, staging goes
+  ahead with a warning), production deploys only warn, and hostwatch's alert for a `host` flag is
+  a warning, for `credits` still critical. The RUNBOOK's gate before each run,
+  `test -e /run/hostwatch/throttled && …`, missed the copy after a reboot and stopped for host
+  steal too. Before the restore test's run and the drill's (docs/RUNBOOK.md:2661, 2806) it is now
+  `sudo sh -c 'for f in /run/hostwatch/throttled /var/lib/hostwatch/throttled; do [ ! -e "$f" ] || grep -q " cause=host$" "$f" || exit 1; done' && echo 'not throttled' || echo 'throttled: stop'`,
+  which prints `not throttled` when neither file is there or each one's line ends in
+  ` cause=host`, and `throttled: stop` for any other flag (`credits`, no cause, an empty file, a
+  line with anything after `host`) and when `sudo` fails, so a doubt stops the sitting. Its logic
+  was run on eleven sets of sample files in Git Bash's `sh` (none; `host` in either file or both;
+  the copy alone, as after a reboot; `credits` in either; no cause; an empty copy; a trailing
+  space; `cause=hostile`; and `credits` beside `host`), each as above; the server's own `/bin/sh`
+  is UNVERIFIED here. The RUNBOOK's other changes, at its lines as this entry leaves them: the
+  restore test's opening (2587-2588), never while a flag gives a cause other than `host`; the
+  throttle's paragraph after the restore test's block (2676-2687), on both files, the line's
+  format and the causes; Deploys on the VPS's staging bullet (2279-2282), `app-deploy`'s refusal by
+  cause and production's warning; and part 2, step 2's hostwatch check (1805-1807), the alert's two
+  levels. In `tests/unit/vps-runbook.test.ts`, `THROTTLE_LINE` and the restore test's block take
+  the new line, so `sittingChecked` and `keyFolder` hold the RUNBOOK to it, and the old line before
+  either run is refused; the sitting's words gain the copy and which flags stop a sitting, each
+  with its removal test. The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is
+  now VPS-31 to VPS-165 (VPS-164, the Live webhook's, falls inside it). The docs change ran nothing
+  against the server; `pnpm format:check` clean; the unit tests 1,989 in 109 files (`vps-runbook`
+  84, none new; `vps-kit` 126).
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

@@ -1267,7 +1267,7 @@ Gate features in **both** UI (hide/disable with a short "Available on Growth" hi
 | `subscription.cancelled` | status `cancelled` |
 | `subscription.completed` | runs to the end of the paid period (`cancel_at_period_end`), and the owner is reminded to set up autopay again (docs/DECISIONS.md SA-78) |
 | `subscription.updated` / `paused` / `resumed` | update plan/status fields accordingly |
-| `payment_link.paid` | If `notes.restaurant_id` present: insert payment, extend period per notes (e.g. `notes.months`), status `active`, source `manual`/`payment_link`; the payment's tax invoice is issued |
+| `payment_link.paid` | If `notes.restaurant_id` present: insert payment, extend period per notes (e.g. `notes.months`), status `active`, source `manual`/`payment_link`; the payment's tax invoice is issued. Without that note the link isn't MenuMesh's (made in the Dashboard, or by another product on the account): the event is ignored (docs/DECISIONS.md SA-114) |
 | `refund.processed` | Insert `subscription_refunds` (unique `razorpay_refund_id`), matched to its payment by `razorpay_payment_id` (or kept until the payment is recorded), and its credit note is issued (docs/DECISIONS.md SA-110) |
 | `refund.failed` | Audited only: no money went back |
 
@@ -1612,7 +1612,7 @@ Acceptance:
 
 | Item | Choice |
 |---|---|
-| App hosting | Vercel (commercial use requires a paid team plan) today; after the move, a Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-163) |
+| App hosting | Vercel (commercial use requires a paid team plan) today; after the move, a Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-165) |
 | Database | Hosted Supabase today, a paid plan for production before charging (free projects can pause when inactive and have limited backups); after the move, production on self-hosted Supabase (release v0.8.4) on that VPS, with nightly encrypted backups, each sealed with a signature only the backup's key can make, the write-ahead log shipped to the bucket every minute so the database can be rewound to any minute of the last 14 days (a point-in-time recovery), and a monthly restore test and recovery drill (docs/DECISIONS.md VPS-1, VPS-34, VPS-40, VPS-43), and staging on its hosted Supabase project |
 | Region | Mumbai for Supabase; Vercel functions region closest to Mumbai; after the move, Mumbai for both the VPS and the hosted staging project, and the encrypted backups in Cloudflare R2's Asia-Pacific location, outside India (docs/DECISIONS.md VPS-156) |
 | Domains | `menumesh.in` for the app (not `app.<domain>`), `api.menumesh.in` for Supabase after the move, and `staging.menumesh.in` for staging; QR codes use `NEXT_PUBLIC_APP_URL` — print QR codes for real restaurants **only once production is live on `menumesh.in`** |

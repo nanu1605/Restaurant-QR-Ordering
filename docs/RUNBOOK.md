@@ -899,7 +899,7 @@ and restore (VPS).
 
 From the move, both web apps and production's Supabase run on one shared server, a Hostinger KVM 4
 in Mumbai, as the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and
-Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-163 for the kit). The server team's
+Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-165 for the kit). The server team's
 host scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays
@@ -1802,7 +1802,9 @@ public, and Vercel and hosted Supabase serve as before. Way back, for the whole 
      then `hostwatch check: 1 problem(s)`, is the steal of the check's own 2 seconds, the flag not
      set: only hostwatch's runs every 5 minutes set it, after 2 above 10%, and a set flag shows as
      `CRIT  throttled: …` (521411e:docker/host/hostwatch:47, 521, 577-600, 1459-1466). It passes
-     when the check, run again a minute later, ends `hostwatch check: clean`.
+     when the check, run again a minute later, ends `hostwatch check: clean`. Since the server team
+     gave the flag a cause (docs/DECISIONS.md VPS-165), hostwatch's alert for a flag set with
+     `cause=host` is a warning, and for one with `cause=credits` still critical.
    - `sudo app-compose menumesh ps --format '{{.Service}} {{.Status}}'`: every long-running service
      `Up … (healthy)` except `scheduler-staging`, which has no container until the staging night
      (First install, step 20).
@@ -2274,8 +2276,10 @@ its own, with pgTAP 440, 660 and 680 changed with it (VPS-25, VPS-121).
   deploy staging**): through the tunnel, `app-deploy` pulls them by digest, checks their labels,
   runs `migrate-staging` on hosted staging's database and swaps `web-staging`; then the smoke tests
   run against staging with its password. Inside the blackouts below the deploy job fails at once:
-  run it again after. `app-deploy` also refuses staging while hostwatch reports the server
-  CPU-throttled, and any deploy with under 5 GiB of disk free.
+  run it again after. `app-deploy` also refuses staging while hostwatch's throttle flag gives a
+  cause other than `host` (with `cause=host`, steal from the physical host's other tenants,
+  staging goes ahead with a warning, and production deploys only warn of a flag: docs/DECISIONS.md
+  VPS-165), and any deploy with under 5 GiB of disk free.
 - **Production**, by the owner:
   1. Actions → **VPS release** → Run workflow: the version (`vX.Y.Z`, never one used before),
      optionally a commit of `main` whose CI passed, and `production` in the confirm box. Its summary
@@ -2580,8 +2584,9 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   take the first (the first one before the first restaurant); outside 20:20 to 21:30 UTC (01:50 to
   03:00 IST), the shared server's backups, and outside the daily run's and the digest's minutes,
   02:55 to 03:30 and 08:40 to 08:50 IST, as deploys keep out of them (Deploys on the VPS, When to
-  deploy); never while hostwatch reports the server throttled; and never beside another one-off of
-  the server's, as `app-compose`'s memory rule refuses it beside the server team's restore test
+  deploy); never while hostwatch's throttle flag gives a cause other than `host` (the throttle's
+  line, below); and never beside another one-off of the server's, as `app-compose`'s memory rule
+  refuses it beside the server team's restore test
   (docs/DECISIONS.md VPS-132). First these checks, each read-only, before the key goes on:
 
   ```sh
@@ -2653,7 +2658,7 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   sudo chmod 600 /run/age-menumesh/identity.txt
   sudo grep -cxE 'AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}' /run/age-menumesh/identity.txt    # must print 1 (2 during a rotation)
   sudo age-keygen -y /run/age-menumesh/identity.txt | sudo grep -cFf - /etc/apps/menumesh.conf /srv/menumesh/.env    # must print each file with :1
-  test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'
+  sudo sh -c 'for f in /run/hostwatch/throttled /var/lib/hostwatch/throttled; do [ ! -e "$f" ] || grep -q " cause=host$" "$f" || exit 1; done' && echo 'not throttled' || echo 'throttled: stop'
   sudo app-compose menumesh --profile restore-test run --rm -v /run/age-menumesh:/run/age:ro restore-test
   sudo app-compose menumesh --profile restore-test rm -sf restore-db
   sudo rm -f /run/age-menumesh/identity.txt; sudo umount /run/age-menumesh
@@ -2668,11 +2673,18 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   `0` from the first means no whole key landed: the paste and its `printf` line once more (`tee`
   writes the file anew), and a `0` again ends the sitting with the closing lines. A `:0` means the
   key is not the one the backups were encrypted to: the closing lines, and the right key from the
-  password manager at another sitting. The throttle's line, hostwatch's flag, which needs no
-  `sudo`, must print `not throttled` right before each run: hostwatch sets the flag after two runs
-  with CPU steal over 10%, and it means no restore test may start
-  (521411e:docker/host/hostwatch:20-21, 577-591). `throttled: stop` ends the sitting with the
-  closing lines, and the run waits for another day.
+  password manager at another sitting. The throttle's line, with `sudo` as the flag's copy is
+  root's, must print `not throttled` right before each run. hostwatch sets the flag after two runs
+  with CPU steal over 10% (521411e:docker/host/hostwatch:20-21, 577-591), and since the server
+  team's change of it (docs/DECISIONS.md VPS-165) keeps it in two files: `/run/hostwatch/throttled`,
+  and a root-only copy, `/var/lib/hostwatch/throttled`, which survives a reboot (`/run` is emptied
+  at boot, so right after one only the copy may be there). Both hold one line,
+  `<since> steal=N% cause=host` or `… cause=credits`. `host` is steal by other tenants of the
+  physical host, which doesn't stop a restore test or a drill; `credits` is this server's own load
+  above 55% of all its vCPUs, which does, as does an older flag with no cause. So the line prints
+  `not throttled` when neither file is there or each one's line ends in ` cause=host`, and
+  `throttled: stop` for any other flag, or when `sudo` fails. `throttled: stop` ends the sitting
+  with the closing lines, and the run waits for another day.
 
   **If a check fails**: the folder exists only during a sitting. If the first line prints `STOP`,
   `findmnt` doesn't print `ramfs`, or `rmdir` prints an error, something is left in
@@ -2791,7 +2803,7 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   `rm`, `umount` and `rmdir`), as the memory rule refuses the two together:
 
   ```sh
-  test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'
+  sudo sh -c 'for f in /run/hostwatch/throttled /var/lib/hostwatch/throttled; do [ ! -e "$f" ] || grep -q " cause=host$" "$f" || exit 1; done' && echo 'not throttled' || echo 'throttled: stop'
   sudo app-compose menumesh --profile pitr-test run --rm -v /run/age-menumesh:/run/age:ro pitr-test
   ```
 
@@ -3900,9 +3912,16 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
   matching no payment" (over ₹10 and a day old); dismiss each as not MenuMesh's. Record from
   Razorpay refuses that product's payments (not in rupees, or not from a MenuMesh subscription or
   link).
-- On 9 December it used neither Subscriptions nor payment links. If it starts, its subscription
-  events are ignored (no restaurant matches them), but its `payment_link.paid` events are stored
-  as failed on `/super` → **Webhooks** until MenuMesh's handler skips links that aren't its own.
+- On 9 December it used neither Subscriptions nor payment links. A payment link without a
+  `restaurant_id` note, which every link MenuMesh sends has, isn't MenuMesh's: one of that
+  product's, or one made by hand in the Dashboard. Its `payment_link.paid` event is stored on
+  `/super` → **Webhooks** as processed and ignored, with no payment and no invoice
+  (docs/DECISIONS.md SA-114). One stored as failed before that change was released
+  (`INVALID_INPUT`) is cleared with its **Reprocess**: the toast says `Reprocessed: ignored`, the
+  event shows Processed, and it leaves Home's Needs attention. That product's subscription events,
+  if it starts using Subscriptions, are still stored as failed (`RESTAURANT_NOT_FOUND`: no
+  MenuMesh autopay or restaurant matches them), on Home's Needs attention with only a snooze to
+  hide them (SA-114 says why).
 - Razorpay settles both products' money together; the CA's monthly export lists only MenuMesh's
   invoices.
 
