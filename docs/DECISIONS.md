@@ -14957,6 +14957,39 @@ entries below.
   `pnpm format:check` clean; the unit tests 1,386 in 74 files (`vps-runbook` 84, three new;
   `vps-kit` 126).
 
+- **VPS-165 · The restore test and the drill wait only for a throttle flag the host didn't cause
+  (2026-12-10):** the server team changed hostwatch's throttle flag, by their word (UNVERIFIED
+  against their code here: no commit of theirs was given). Besides `/run/hostwatch/throttled` it
+  keeps a root-only copy, `/var/lib/hostwatch/throttled`, which survives a reboot (`/run` is
+  emptied at boot, so right after one only the copy may be there), and both hold one line,
+  `<since> steal=N% cause=host` or `… cause=credits`. `host` is CPU steal by other tenants of the
+  physical host, which doesn't stop a restore test or a drill; `credits` is this server's own load
+  above 55% of all its vCPUs, which does; a flag from before the change has no cause. `app-deploy`
+  now refuses a staging deploy only while a flag's cause isn't `host` (with `host`, staging goes
+  ahead with a warning), production deploys only warn, and hostwatch's alert for a `host` flag is
+  a warning, for `credits` still critical. The RUNBOOK's gate before each run,
+  `test -e /run/hostwatch/throttled && …`, missed the copy after a reboot and stopped for host
+  steal too. Before the restore test's run and the drill's (docs/RUNBOOK.md:2661, 2806) it is now
+  `sudo sh -c 'for f in /run/hostwatch/throttled /var/lib/hostwatch/throttled; do [ ! -e "$f" ] || grep -q " cause=host$" "$f" || exit 1; done' && echo 'not throttled' || echo 'throttled: stop'`,
+  which prints `not throttled` when neither file is there or each one's line ends in
+  ` cause=host`, and `throttled: stop` for any other flag (`credits`, no cause, an empty file, a
+  line with anything after `host`) and when `sudo` fails, so a doubt stops the sitting. Its logic
+  was run on eleven sets of sample files in Git Bash's `sh` (none; `host` in either file or both;
+  the copy alone, as after a reboot; `credits` in either; no cause; an empty copy; a trailing
+  space; `cause=hostile`; and `credits` beside `host`), each as above; the server's own `/bin/sh`
+  is UNVERIFIED here. The RUNBOOK's other changes, at its lines as this entry leaves them: the
+  restore test's opening (2587-2588), never while a flag gives a cause other than `host`; the
+  throttle's paragraph after the restore test's block (2676-2687), on both files, the line's
+  format and the causes; Deploys on the VPS's staging bullet (2279-2282), `app-deploy`'s refusal by
+  cause and production's warning; and part 2, step 2's hostwatch check (1805-1807), the alert's two
+  levels. In `tests/unit/vps-runbook.test.ts`, `THROTTLE_LINE` and the restore test's block take
+  the new line, so `sittingChecked` and `keyFolder` hold the RUNBOOK to it, and the old line before
+  either run is refused; the sitting's words gain the copy and which flags stop a sitting, each
+  with its removal test. The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is
+  now VPS-31 to VPS-165 (VPS-164, the Live webhook's, falls inside it). The docs change ran nothing
+  against the server; `pnpm format:check` clean; the unit tests 1,989 in 109 files (`vps-runbook`
+  84, none new; `vps-kit` 126).
+
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
 their section 3 accepts the deviations we listed, 6,560 MiB with the 32m `scheduler-staging` and

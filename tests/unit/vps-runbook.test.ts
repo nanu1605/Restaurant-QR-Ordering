@@ -168,7 +168,9 @@ import { CADDY, SIGNING_PAIR_CHECK } from '../../scripts/vps-kit.mts';
  * before the staging night by names alone, by two lines that show no secret, the server's values
  * standing, and the Supabase address staging's image is built with by eye, on which staff stay
  * signed in; and a lone throttle WARN of hostwatch's check passing once the check, run again a
- * minute later, ends clean.
+ * minute later, ends clean. Since VPS-165 the throttle's line reads both of hostwatch's flag files
+ * with sudo, /run's and the root-only copy that survives a reboot, and stops a sitting for any flag
+ * whose line doesn't end in ` cause=host`.
  */
 
 const RUNBOOK = readFileSync(join('docs', 'RUNBOOK.md'), 'utf8');
@@ -4381,7 +4383,7 @@ const KEY_VOLUME = `${KEY_FOLDER}:/run/age:ro`;
  * the umount runs even when the rm fails, and rmdir last, which fails while anything is left.
  * Since VPS-162, after `sudo chmod 600`, step 21's checks of the key, one whole key counted and
  * its public key matched with the conf's and .env's, and hostwatch's throttle flag right before
- * the run.
+ * the run, since VPS-165 both its files read with sudo (THROTTLE_LINE).
  */
 const KEY_LINES = [
   `test -e ${KEY_FOLDER} && echo STOP    # must print nothing`,
@@ -4393,7 +4395,7 @@ const KEY_LINES = [
   `sudo chmod 600 ${KEY_FOLDER}/identity.txt`,
   `sudo grep -cxE 'AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}' ${KEY_FOLDER}/identity.txt    # must print 1 (2 during a rotation)`,
   `sudo age-keygen -y ${KEY_FOLDER}/identity.txt | sudo grep -cFf - /etc/apps/menumesh.conf /srv/menumesh/.env    # must print each file with :1`,
-  "test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'",
+  `sudo sh -c 'for f in /run/hostwatch/throttled /var/lib/hostwatch/throttled; do [ ! -e "$f" ] || grep -q " cause=host$" "$f" || exit 1; done' && echo 'not throttled' || echo 'throttled: stop'`,
   `sudo app-compose menumesh --profile restore-test run --rm -v ${KEY_VOLUME} restore-test`,
   'sudo app-compose menumesh --profile restore-test rm -sf restore-db',
   `sudo rm -f ${KEY_FOLDER}/identity.txt; sudo umount ${KEY_FOLDER}`,
@@ -4833,9 +4835,14 @@ const SITTING_CHECKS = [
   'sudo docker volume ls -q --filter dangling=true | wc -l',
   "sudo grep -rniE '^[^#]*(log_(input|output|std|tty)|iolog_|pam_tty_audit)' /etc/sudoers /etc/sudoers.d /etc/pam.d; systemctl is-active auditd",
 ];
-/** hostwatch's throttle flag, read right before each run with no sudo (VPS-162). */
-const THROTTLE_LINE =
-  "test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'";
+/**
+ * hostwatch's throttle flag, read right before each run (VPS-162). Since VPS-165 both its files,
+ * /run's and the root-only copy that survives a reboot, with sudo: `not throttled` when neither is
+ * there or each one's line ends in ` cause=host`, steal by the physical host's other tenants, and
+ * `throttled: stop` for any other flag (`cause=credits`, or an older one with no cause) or a failed
+ * sudo.
+ */
+const THROTTLE_LINE = `sudo sh -c 'for f in /run/hostwatch/throttled /var/lib/hostwatch/throttled; do [ ! -e "$f" ] || grep -q " cause=host$" "$f" || exit 1; done' && echo 'not throttled' || echo 'throttled: stop'`;
 /** The restore test's run line (VPS-160). */
 const RESTORE_RUN = `sudo app-compose menumesh --profile restore-test run --rm -v ${KEY_VOLUME} restore-test`;
 /**
@@ -4844,6 +4851,7 @@ const RESTORE_RUN = `sudo app-compose menumesh --profile restore-test run --rm -
  * and what their failure means; the throttle right before each run; what the repeat line's umount
  * prints once no mount is left and once the folder is gone, and rmdir's `Directory not empty`;
  * what a sitting leaves, and why its rm -sf names restore-db; and where the result is recorded.
+ * Since VPS-165, last, the flag's copy that survives a reboot, and which flags stop a sitting.
  */
 const SITTING_WORDS = [
   'First these checks, each read-only, before the key goes on',
@@ -4860,6 +4868,8 @@ const SITTING_WORDS = [
   "`sudo docker ps -a --filter label=com.docker.compose.project=menumesh --format '{{.Names}} {{.Status}}'`",
   'as `rm -sf` without a service stops and removes every container of the project',
   'Record the date, the night and the result in docs/DECISIONS.md',
+  'a root-only copy, `/var/lib/hostwatch/throttled`, which survives a reboot',
+  "`not throttled` when neither file is there or each one's line ends in ` cause=host`, and `throttled: stop` for any other flag, or when `sudo` fails",
 ];
 const DRILL_RECORD = 'Record the date, the night, the point and the result in docs/DECISIONS.md';
 /** Step 21's own time (VPS-162): the first night that holds the app's schema. */
@@ -9728,11 +9738,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       drillDays,
       swap(
         RUNBOOK,
-        cut(
-          RUNBOOK,
-          '- **The monthly point-in-time drill**',
-          '\n\n  ```sh\n  test -e /run/hostwatch/throttled',
-        ),
+        cut(RUNBOOK, '- **The monthly point-in-time drill**', `\n\n  \`\`\`sh\n  ${THROTTLE_LINE}`),
         OLD_DRILL_TIME,
       ),
       'the drill doesn’t wait in the same terminal for the restore test to end',
@@ -11727,7 +11733,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     );
   });
 
-  it('checks a sitting before the key and right before each run, says what the key’s checks and the repeat line print and what a sitting leaves, keeps out of the daily run’s and the digest’s minutes, and records the result in docs/DECISIONS.md (VPS-162)', () => {
+  it('checks a sitting before the key and right before each run, there both of hostwatch’s flag files, passing only a flag the host caused, says what the key’s checks and the repeat line print and what a sitting leaves, keeps out of the daily run’s and the digest’s minutes, and records the result in docs/DECISIONS.md (VPS-162, VPS-165)', () => {
     expect(sittingChecked(RUNBOOK)).toEqual([]);
     const unchecked =
       'the restore test puts the key on without its checks before it: the clock, the image, the compose file, the memory, the disk, another one-off, the volumes and input logging';
@@ -11829,8 +11835,27 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
         ', and names it, as `rm -sf` without a service stops and removes every container of\n  the project',
         'as `rm -sf` without a service stops and removes every container of the project',
       ],
+      [
+        '\n  and a root-only copy, `/var/lib/hostwatch/throttled`, which survives a reboot',
+        'a root-only copy, `/var/lib/hostwatch/throttled`, which survives a reboot',
+      ],
+      [
+        " So the line prints\n  `not throttled` when neither file is there or each one's line ends in ` cause=host`, and\n  `throttled: stop` for any other flag, or when `sudo` fails.",
+        "`not throttled` when neither file is there or each one's line ends in ` cause=host`, and `throttled: stop` for any other flag, or when `sudo` fails",
+      ],
     ]) {
       expect(sittingChecked(swap(RUNBOOK, from, ''))).toEqual([unsaid(words)]);
+    }
+    // c082865's throttle line, which read /run's flag alone and stopped for any cause, before the
+    // restore test's run and the drill's (VPS-165).
+    const oldThrottle =
+      "test -e /run/hostwatch/throttled && echo 'throttled: stop' || echo 'not throttled'";
+    for (const run of [RESTORE_RUN, DRILL_LINE]) {
+      expect(
+        sittingChecked(
+          swap(RUNBOOK, `  ${THROTTLE_LINE}\n  ${run}\n`, `  ${oldThrottle}\n  ${run}\n`),
+        ),
+      ).toEqual([unthrottled]);
     }
   });
 
