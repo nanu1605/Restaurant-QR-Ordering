@@ -15070,9 +15070,9 @@ entries below.
     14:45:09. The first two mounts did not hold the backups' key, which the key's check caught
     (`:0`) before any run, and each time the closing lines took it off and the folder was gone
     before the next mount; the third's check gave `:1` for both files. What the first three writes
-    held sat root-only on the ramfs for minutes and was never shown; whether any of it is replaced
-    is the owner's call, by what it protects. After the key was off, the sitting also read the web
-    container's journal for the minutes of VPS-168's 500s.
+    held sat root-only on the ramfs for minutes and was never shown; on 2026-12-15 the owner chose
+    to replace none of it. After the key was off, the sitting also read the web container's journal
+    for the minutes of VPS-168's 500s.
   - **The server team's check**, by their word (UNVERIFIED here), at 15:20 UTC from a 14:25
     cutoff: no ramfs mounted, and neither `/run/age-menumesh` nor their own key folder; 17
     containers with 11,296 MiB of limits between them and no one-off; `app-compose`'s lines as
