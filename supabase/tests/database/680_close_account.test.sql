@@ -563,6 +563,11 @@ select tests.clear_auth();
 update public.restaurants set status = 'closed', suspended_reason = 'Account closed' where id = :'cafe';
 
 -- ─── The data export ────────────────────────────────────────────────────────
+-- A local database's own exports, set aside until the rollback: a claim takes the
+-- oldest export waiting on the whole platform.
+update public.restaurant_exports
+  set status = 'failed', lease_until = null, finished_at = now()
+  where status in ('queued', 'building');
 select tests.create_restaurant('sa680-export') as shop \gset
 select tests.add_member(:'shop', 'owner', 'sa680expowner') as shop_owner \gset
 select tests.add_member(:'shop', 'manager', 'sa680expmgr') as shop_manager \gset
@@ -585,7 +590,8 @@ select is(
   'Sa680expowner/' || :'first_export', 'it is audited, with who asked');
 
 select tests.as_service_role();
-select public.restaurant_export_finish(:'first_export', 2048);
+select public.restaurant_export_claim() ->> 'claim_id' as first_claim \gset
+select public.restaurant_export_complete(:'first_export', :'first_claim', 2048);
 select tests.authenticate_as(:'shop_owner');
 select is(public.admin_data_export() ->> 'status', 'ready', 'then it is ready');
 select ok(
@@ -612,9 +618,10 @@ select is(public.platform_data_export(:'shop') ->> 'status', 'failed', 'a build 
 select public.platform_request_data_export(:'shop') as third_export \gset
 select is(public.platform_data_export(:'shop') ->> 'status', 'building', 'and can be tried again');
 select tests.as_service_role();
-select public.restaurant_export_finish(:'third_export');
+select public.restaurant_export_claim() ->> 'claim_id' as third_claim \gset
+select public.restaurant_export_fail(:'third_export', :'third_claim', 'upload failed');
 select tests.authenticate_as_platform_admin(:'admin');
-select is(public.platform_data_export(:'shop') ->> 'status', 'failed', 'a build that reports no size has failed');
+select is(public.platform_data_export(:'shop') ->> 'status', 'failed', 'a build reported as failed has failed');
 select is(public.platform_data_export(:'shop') ->> 'expires_at', null, 'with no end for a link');
 select tests.clear_auth();
 
@@ -625,7 +632,6 @@ insert into storage.objects (bucket_id, name, created_at) values
 update public.restaurant_exports set created_at = now() - interval '3 days' where id = :'first_export';
 select tests.authenticate_as(:'shop_owner');
 select throws_ok('select public.restaurant_exports_to_remove()', '42501', null, 'cleanup is the cron''s');
-select throws_ok(format('select public.restaurant_export_finish(%L, 1)', :'first_export'), '42501', null, 'as is finishing');
 select tests.as_service_role();
 select ok('sa680/old.zip' = any (array(select public.restaurant_exports_to_remove(1000))), 'a file past its 24 hours goes');
 select ok(not 'sa680/new.zip' = any (array(select public.restaurant_exports_to_remove(1000))), 'a newer one stays');

@@ -4521,16 +4521,6 @@ export type Database = {
         Args: { p_announcement_id: string; p_restaurant_id: string }
         Returns: undefined
       }
-      announcement_emails_due: {
-        Args: { p_at?: string }
-        Returns: {
-          announcement_id: string
-          body: string
-          recipients: string[]
-          restaurant_id: string
-          title: string
-        }[]
-      }
       announcement_emails_next: {
         Args: { p_at?: string; p_limit?: number; p_minute_job?: boolean }
         Returns: {
@@ -4620,15 +4610,6 @@ export type Database = {
         Returns: Database["public"]["Enums"]["member_role"]
       }
       member_set_ui_lang: { Args: { p_lang: string }; Returns: undefined }
-      menu_hindi_names_claim: {
-        Args: { p_limit?: number; p_restaurant_id?: string }
-        Returns: {
-          id: string
-          kind: string
-          name: string
-          restaurant_id: string
-        }[]
-      }
       menu_hindi_names_lease: {
         Args: {
           p_lease_seconds?: number
@@ -4688,7 +4669,6 @@ export type Database = {
         }
         Returns: undefined
       }
-      menu_set_hindi_names: { Args: { p_names: Json }; Returns: number }
       password_resets_cleanup: { Args: never; Returns: number }
       platform_activity: {
         Args: {
@@ -5067,10 +5047,6 @@ export type Database = {
       restaurant_export_fail: {
         Args: { p_claim_id: string; p_error: string; p_export_id: string }
         Returns: boolean
-      }
-      restaurant_export_finish: {
-        Args: { p_export_id: string; p_size_bytes?: number }
-        Returns: undefined
       }
       restaurant_export_heartbeat: {
         Args: {

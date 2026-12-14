@@ -1,5 +1,5 @@
--- Announcement emails in runs (docs/DECISIONS.md VPS-28): the next emails due, in the due list's
--- order; a pair Resend refused, set aside for 20 hours; and what the minute job takes (the
+-- Announcement emails in runs (docs/DECISIONS.md VPS-28): the next emails due, in order, and to
+-- whom; a pair Resend refused, set aside for 20 hours; and what the minute job takes (the
 -- owner's answer, 2026-11-08): an announcement once it has started, or once one of its emails
 -- went. And what the minute job's check reads to find that nothing waits, and that it needs no
 -- temporary file (VPS-29).
@@ -48,14 +48,6 @@ language sql as $$
     with ordinality as x(announcement_id, restaurant_id, title, body, recipients, n)
   join public.restaurants r on r.id = x.restaurant_id;
 $$;
-create function pg_temp.due(p_at timestamptz)
-returns text[]
-language sql as $$
-  select coalesce(array_agg(x.title || ' ' || r.slug order by x.n), '{}')
-  from public.announcement_emails_due(p_at)
-    with ordinality as x(announcement_id, restaurant_id, title, body, recipients, n)
-  join public.restaurants r on r.id = x.restaurant_id;
-$$;
 -- How often this transaction has read these tables: the scans begun, by sequence or by index.
 create function pg_temp.reads(p_tables regclass[])
 returns bigint
@@ -85,12 +77,11 @@ select is(
     'Evening vps692-amber', 'Evening vps692-basil'],
   'a save and the daily run take every email due today, the one starting later too'
 );
-select is(pg_temp.next(:'morning'), pg_temp.due(:'morning'), 'in the due list''s order');
 select is(
   (select x.recipients from public.announcement_emails_next(:'morning') x
    where x.announcement_id = :'started' and x.restaurant_id = :'amber'),
   array['kitchen@vps692-amber.test', 'vps692amber@vps692-amber.test'],
-  'to the due list''s addresses: the owners and the restaurant''s own'
+  'to the owners'' addresses and the restaurant''s own'
 );
 select is(pg_temp.next(:'morning', 2), array['Started vps692-amber', 'Started vps692-basil'],
   'p_limit at a time');
