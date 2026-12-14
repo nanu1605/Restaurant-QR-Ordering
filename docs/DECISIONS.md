@@ -15035,10 +15035,11 @@ entries below.
 - **VPS-167 · December's restore test and drill passed on production (2026-12-14):** the monthly
   sitting (Backups and restore (VPS)) on the evening of Monday 14 December, by the owner's choice:
   the second weekend had passed, and the third's Saturday, which the RUNBOOK then gives, was held
-  for it with the server team, a hold the sitting's all-clear released. The read-only checks began
-  at about 14:30 UTC (20:00 IST) and the key first went on the ramfs at about 14:34; both runs came
-  inside the server team's hold of merges, deploys, `app-apply` runs and one-offs, from 14:45 UTC
-  to our all-clear, and outside the RUNBOOK's excluded minutes. The night:
+  for it with the server team, a hold the sitting's all-clear released. The owner's session on the
+  server opened at 14:27:23 UTC (19:57 IST) and the ramfs was first mounted at 14:32:18 (the server
+  team's sudo log, below); both runs came inside the server team's hold of merges, deploys,
+  `app-apply` runs and one-offs, from 14:45 UTC to our all-clear, and outside the RUNBOOK's
+  excluded minutes. The night:
   `2026-12-13T2030Z-d5e7fefb`, 6 parts and 6,465,613 bytes, the month's copy
   `2026-12-01T2030Z-265c8e49`; production ran `67b74ad`.
   - **The restore test**, run at 14:47:35 UTC (`app-compose`'s journal): the seal signed by the
@@ -15063,13 +15064,25 @@ entries below.
     dangling volumes `0` before and `0` after, the first count on record after a restore test;
     `hostwatch check` clean; and `app-compose`'s journal from 14:30 to 15:30 UTC, seven lines: the
     archiver's and the spool's `exec` before the key and again before the drill,
-    `run restore-test`, `rm`, `run pitr-test`, no `refused:` and none of the server team's. The key
-    went on the ramfs three times: the first two pastes were not the backups' key, which the key's
-    check caught (`:0` for both files) before any run, and each time the closing lines took it off
-    and the folder was gone before the next mount; the third gave `:1` for both. The two other keys
-    sat root-only on the ramfs for minutes and were never shown; whether either is replaced is the
-    owner's call, by what it protects. After the key was off, the sitting also read the web
+    `run restore-test`, `rm`, `run pitr-test`, no `refused:` and none of the server team's. The
+    ramfs was mounted three times and written four times: twice on the first mount, at 14:33:40
+    and 14:35:12 UTC, the second over the first, and once on each of the others, at 14:41:33 and
+    14:45:09. The first two mounts did not hold the backups' key, which the key's check caught
+    (`:0`) before any run, and each time the closing lines took it off and the folder was gone
+    before the next mount; the third's check gave `:1` for both files. What the first three writes
+    held sat root-only on the ramfs for minutes and was never shown; whether any of it is replaced
+    is the owner's call, by what it protects. After the key was off, the sitting also read the web
     container's journal for the minutes of VPS-168's 500s.
+  - **The server team's check**, by their word (UNVERIFIED here), at 15:20 UTC from a 14:25
+    cutoff: no ramfs mounted, and neither `/run/age-menumesh` nor their own key folder; 17
+    containers with 11,296 MiB of limits between them and no one-off; `app-compose`'s lines as
+    above; hostwatch's 12 runs with no alert, the flag clear, 0 failed units, 0 OOM kills and its
+    confs' sums unchanged; and no 5xx at the edge since 14:25. Their sudo log has the times above,
+    the other mounts at 14:40:51 and 14:44:32, and the last `umount` and `rmdir` at 15:07:04 to
+    15:07:07 UTC, so the backups' key was on the server from 14:45:09 for about 22 minutes. The
+    ops user's shell history, counted without printing it, holds no key line in the 1,008 lines
+    before the session closed and no key or secret-shaped text in lines 1,009 to 1,113, written
+    once it had.
   - **The RUNBOOK.** Backups and restore (VPS), on what the closing lines leave: the dangling
     volumes' count after a restore test, UNVERIFIED until now (VPS-162), is this sitting's `0`.
 
