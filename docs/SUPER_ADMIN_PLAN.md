@@ -450,7 +450,7 @@ Ships:
 - **Charts** (lazy-loaded): MRR over 12 months (with the "history starts" note), GMV and orders over 30 days, new restaurants per week (signup and team-onboarded as two series).
 - **Activity feed**: `platform_activity` (§4.5), filterable by kind.
 - **Live alerts**: poll every 60 s while a `/super` page is visible. The alerts bell shows unread events; toasts for payment received, payment failed, new signup, new lead and (from 13b) new support request.
-- **Daily digest email** at 08:45 IST (a second Vercel cron protected by `CRON_SECRET`, sent once per day, recorded in `cron_runs`): yesterday's key numbers, today's Needs attention counts, links. Sent to every platform admin until 13g adds a per-person opt-in.
+- **Daily digest email** at 08:45 IST (a second daily cron, called by the server's scheduler and protected by `CRON_SECRET`, sent once per day, recorded in `cron_runs`): yesterday's key numbers, today's Needs attention counts, links. Sent to every platform admin until 13g adds a per-person opt-in.
 
 Acceptance:
 

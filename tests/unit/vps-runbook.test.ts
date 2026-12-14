@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -170,7 +170,16 @@ import { CADDY, SIGNING_PAIR_CHECK } from '../../scripts/vps-kit.mts';
  * signed in; and a lone throttle WARN of hostwatch's check passing once the check, run again a
  * minute later, ends clean. Since VPS-165 the throttle's line reads both of hostwatch's flag files
  * with sudo, /run's and the root-only copy that survives a reboot, and stops a sitting for any flag
- * whose line doesn't end in ` cause=host`.
+ * whose line doesn't end in ` cause=host`; and since the server team's 593bb21 the restore test
+ * says when hostwatch gives `credits`: 30 minutes in a row above 55% of all the vCPUs, and a
+ * throttle episode within the 24 hours after. Since VPS-166 the way back is closed and the Vercel
+ * parts retired: part 5 says it closed after Wed 16 Dec 2026, part 6 that the retirement is done,
+ * with the owner's cleanup (the secrets and variables no workflow reads any more, and only those,
+ * both Vercel projects, the paused hosted project for good, the `_vercel` record and the way back's
+ * record values); outside the cut-over's record no line names the deleted workflows, `vercel.json`,
+ * `pnpm vercel:wait`, the two retired variables, Skew Protection, Vercel's Release or the staging
+ * night still ahead; the commands that name scheduler-staging no longer wait for that night; and
+ * part 5 keeps only a summary of the way back, without its steps or the later production night.
  */
 
 const RUNBOOK = readFileSync(join('docs', 'RUNBOOK.md'), 'utf8');
@@ -279,7 +288,8 @@ const PLACES = {
   // and as cd6a733 had it (the site file and the redaction file).
   siteNight: ['1. **The site file', '2. **The leak test**'],
   leakTest: ['2. **The leak test**', '\n3. **The'],
-  afterMove: ['- **After the move:**', '- **Checking an image here**'],
+  // The web image's bullet on deploys, "After the move" until the Vercel parts retired (VPS-166).
+  afterMove: ['- **Deploys on the server:**', '- **Checking an image here**'],
   // Stop D's re-review: the commands outside First install that could make scheduler-staging early
   // (Secrets (VPS)'s Rotation and the scheduler's After a change; disaster recovery is `recovery`).
   envRotation: ['**Rotation.** After changing `.env`', '- The backup key: a new pair'],
@@ -313,6 +323,9 @@ const PLACES = {
   afterBackupDeploy: ['- **After a backup image deploy**', '- **The journal:**'],
   deployWindows: ['- **When to deploy:**', '- **`/srv/menumesh/deploys.log`**'],
   testStep: ['\n21. ', '\n22. '],
+  // The Vercel parts retired (VPS-166): the cut-over whole, kept as the record, whose parts 5 and
+  // 6 say the way back closed and the owner's cleanup.
+  cutoverRecord: ['### The server rehearsal and the cut-over', '### Deploys on the VPS'],
 } as const;
 
 type Place = keyof typeof PLACES;
@@ -2488,10 +2501,10 @@ const STAGING_SWITCHES = [
  * off, together, at that night, and Deploys on the VPS says staging follows main on the server from
  * then. The outline turned VPS_DEPLOY_STAGING on only after the move, so merges would have gone on
  * deploying staging to Vercel while the record named the server. First install, step 17, turns on
- * VPS_IMAGES alone and says VPS_DEPLOY_STAGING waits for that night: turned on there, CI would
- * deploy staging to the server and stop Vercel's staging deploys while the record named Vercel
- * (Stop D's review, T1 of the docs). And the night allows the one merge its step 6 needs (D2 of the
- * docs).
+ * VPS_IMAGES alone and says VPS_DEPLOY_STAGING waited for that night: turned on there, CI would
+ * have deployed staging to the server and stopped Vercel's staging deploys while the record named
+ * Vercel (Stop D's review, T1 of the docs). And the night allows the one merge its step 6 needs (D2
+ * of the docs). Part 6 names VPS_DEPLOY_STAGING among the variables that stay, never turning it on.
  */
 const stagingSwitches = (runbook: string) =>
   inPlaces(
@@ -2501,7 +2514,7 @@ const stagingSwitches = (runbook: string) =>
       ...STAGING_SWITCHES.filter((words) => !has(stagingNight, words)).map(
         (words) => `the staging night doesn’t set ${words}`,
       ),
-      ...(has(gitHub, '`VPS_DEPLOY_STAGING` waits for the staging night') &&
+      ...(has(gitHub, '`VPS_DEPLOY_STAGING` waited for the staging night') &&
       !/`VPS_DEPLOY_STAGING`[^.;:]*`true`/.test(flat(gitHub))
         ? []
         : ['First install turns VPS_DEPLOY_STAGING on before the staging night']),
@@ -2509,7 +2522,7 @@ const stagingSwitches = (runbook: string) =>
       !has(stagingNight, "with no merge to `main` while it runs other than step 6's")
         ? ['the staging night forbids the merge its step 6 needs']
         : []),
-      ...(has(retirement, 'VPS_DEPLOY_STAGING')
+      ...(/`VPS_DEPLOY_STAGING`,? (?:on|`true`)/.test(flat(retirement))
         ? ['VPS_DEPLOY_STAGING waits for the Vercel parts to retire']
         : []),
       ...(has(deploys, 'are `true`, from the staging night')
@@ -2521,23 +2534,21 @@ const stagingSwitches = (runbook: string) =>
   );
 
 /**
- * What the way back keeps for its 14 days (VPS-117 to VPS-120). A Vercel deployment keeps the
- * CRON_SECRET it was built with, so taking it out stops no cron job until the next deployment: each
- * project's cron jobs are disabled at its night instead, CRON_SECRET kept, enabled again by the way
- * back, and the secret leaves both projects only after the 14 days. The hosted project's nightly
- * backup goes off after its pause, as a paused project's night fails, and on again with the way
- * back. The way back lasts 14 days, and the first real write on the server is its point of no
- * return. A later production night after a way back keeps the first night's admin, which the tool
- * would refuse to make again (Stop D's review, D4 of the cut-over sequence), and its step 4 types
- * again just what hosted's /super changed while hosted served, neither every setting nor none
- * (Stop D's re-review, R2-2); and the Vercel rules stay until the Vercel parts retire, not until
- * Stop D (D3 of the docs).
+ * What the way back kept for its 14 days (VPS-117 to VPS-120), as parts 3 to 6 record it. A Vercel
+ * deployment keeps the CRON_SECRET it was built with, so taking it out stops no cron job until the
+ * next deployment: each project's cron jobs were disabled at its night instead, CRON_SECRET kept,
+ * and the secret left both projects only with them, after the 14 days. The hosted project's nightly
+ * backup went off after its pause, as a paused project's night fails. The way back lasted 14 days,
+ * the first real write on the server its point of no return. Since it closed (VPS-166), part 5
+ * keeps only that summary: its steps, the later production night after a way back (Stop D's
+ * review, D4 of the cut-over sequence, and its re-review, R2-2) and the Vercel rules that After the
+ * move kept until the Vercel parts retired (D3 of the docs) went with it.
  */
 const windowKept = (runbook: string) =>
   inPlaces(
     runbook,
-    ['stagingNight', 'productionNight', 'wayBack', 'retirement', 'cutover', 'afterMove'],
-    ({ stagingNight, productionNight, wayBack, retirement, cutover, afterMove }) => {
+    ['stagingNight', 'productionNight', 'wayBack', 'retirement', 'cutover'],
+    ({ stagingNight, productionNight, wayBack, retirement, cutover }) => {
       const night = flat(productionNight);
       const paused = night.indexOf('**Pause project**');
       const backupOff = night.indexOf('**`BACKUP_PRODUCTION`** `false`');
@@ -2550,50 +2561,186 @@ const windowKept = (runbook: string) =>
             ([, text]) => !has(text, '**Disable Cron Jobs**') || !has(text, '`CRON_SECRET` stays'),
           )
           .map(([name]) => `${name} doesn’t disable Vercel’s cron jobs with CRON_SECRET kept`),
-        ...(has(wayBack, '**Enable Cron Jobs**')
+        ...(has(wayBack, "Vercel's cron jobs enabled again and the hosted project restored")
           ? []
-          : ['the way back doesn’t enable Vercel’s cron jobs again']),
+          : [
+              'the way back doesn’t say it enabled Vercel’s cron jobs again and restored the hosted project',
+            ]),
         ...(/`CRON_SECRET` out of/.test(flat(cutover))
           ? ['CRON_SECRET leaves Vercel before the 14 days end']
           : []),
-        ...(has(retirement, '`CRON_SECRET` out of both Vercel projects')
+        ...(has(retirement, 'their `CRON_SECRET` and every other value with them')
           ? []
-          : ['the retirement doesn’t take CRON_SECRET out of both Vercel projects']),
+          : ['the retirement doesn’t take CRON_SECRET out with both Vercel projects']),
         ...(paused >= 0 && backupOff > paused
           ? []
           : [
               'the production night doesn’t turn BACKUP_PRODUCTION off after pausing the hosted project',
             ]),
-        ...(has(wayBack, '**Restore project**') && has(wayBack, '`BACKUP_PRODUCTION` `true`')
-          ? []
-          : ['the way back doesn’t restore the hosted project and turn BACKUP_PRODUCTION on']),
         ...(has(wayBack, 'For 14 days after the production night') &&
         has(retirement, 'for the 14 days')
           ? []
           : ['the way back doesn’t last the 14 days']),
-        ...(has(wayBack, 'It loses nothing until the first real write on the server') &&
-        has(wayBack, 'That write is the point of no return')
+        ...(has(wayBack, 'since its first real write, the point of no return')
           ? []
           : [
               'the way back doesn’t end at the first real write on the server, its point of no return',
             ]),
-        ...(has(
-          wayBack,
-          "without the first admin's link and step 3 when the server's database still holds the first night's admin",
-        )
-          ? []
-          : [
-              'a later production night doesn’t skip just the first admin’s link and step 3 while the server holds the first night’s admin',
-            ]),
-        ...(has(wayBack, "only what differs from hosted's `/super` that night")
-          ? []
-          : [
-              'a later production night doesn’t type again just what hosted’s /super changed during the way back',
-            ]),
-        ...(has(afterMove, 'until the Vercel parts retire, 14 days after the production night') &&
-        !has(afterMove, 'until the cut-over (Stop D) rewrites them')
-          ? []
-          : ['After the move ends the Vercel rules before the Vercel parts retire']),
+      ];
+    },
+  );
+
+/** The secrets and variables that nothing reads once the Vercel parts retired (VPS-166). */
+const RETIRED_SECRETS = [
+  'VERCEL_TOKEN',
+  'VERCEL_ORG_ID',
+  'STAGING_VERCEL_PROJECT_ID',
+  'PRODUCTION_VERCEL_PROJECT_ID',
+  'STAGING_SUPABASE_ACCESS_TOKEN',
+  'PRODUCTION_SUPABASE_ACCESS_TOKEN',
+  'STAGING_SUPABASE_DB_PASSWORD',
+  'PRODUCTION_SUPABASE_DB_PASSWORD',
+  'STAGING_SUPABASE_PROJECT_REF',
+  'PRODUCTION_SUPABASE_PROJECT_REF',
+  'BACKUP_PASSPHRASE',
+];
+const RETIRED_VARIABLES = ['DEPLOY_STAGING', 'BACKUP_PRODUCTION'];
+/** Those the VPS workflows still read, which stay: these secrets and every `VPS_*` one. */
+const KEPT_SECRETS = ['SENTRY_AUTH_TOKEN', 'STAGING_SMOKE_BASIC_AUTH'];
+const KEPT_VARIABLES = [
+  'POSTHOG_HOST',
+  'POSTHOG_KEY',
+  'SENTRY_DSN',
+  'SENTRY_ORG',
+  'SENTRY_PROJECT',
+  'STAGING_APP_URL',
+  'PRODUCTION_APP_URL',
+  'STAGING_SUPABASE_URL',
+  'PRODUCTION_SUPABASE_URL',
+  'STAGING_SUPABASE_PUBLISHABLE_KEY',
+  'PRODUCTION_SUPABASE_PUBLISHABLE_KEY',
+  'VPS_IMAGES',
+  'VPS_DEPLOY_STAGING',
+];
+
+/** Names as the RUNBOOK lists them: `A`, `B` and `C`. */
+const listed = (names: readonly string[]) =>
+  `${names
+    .slice(0, -1)
+    .map((name) => `\`${name}\``)
+    .join(', ')} and \`${names.at(-1)}\``;
+
+/**
+ * The repository secrets and variables the workflows read: `secrets.X`, `vars.X`, and each
+ * `vars[format('{0}_X', inputs.target)]` for both targets; GITHUB_TOKEN is GitHub's own.
+ */
+function workflowReads(): { secrets: string[]; variables: string[] } {
+  const folder = join('.github', 'workflows');
+  const text = readdirSync(folder)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .map((file) => readFileSync(join(folder, file), 'utf8'))
+    .join('\n');
+  const secrets = new Set([...text.matchAll(/\bsecrets\.([A-Z][A-Z0-9_]*)/g)].map((m) => m[1]));
+  const variables = new Set([...text.matchAll(/\bvars\.([A-Z][A-Z0-9_]*)/g)].map((m) => m[1]));
+  for (const [, name] of text.matchAll(
+    /\bvars\[format\('\{0\}_([A-Z0-9_]+)', inputs\.target\)\]/g,
+  )) {
+    variables.add(`STAGING_${name}`);
+    variables.add(`PRODUCTION_${name}`);
+  }
+  secrets.delete('GITHUB_TOKEN');
+  return { secrets: [...secrets].sort(), variables: [...variables].sort() };
+}
+
+/** Part 5's words: the way back closed with the 14 days (VPS-166). */
+const CLOSED_WORDS = [
+  '#### 5. The way back (closed after Wed 16 Dec 2026)',
+  'The 14 days ended on Wed 16 Dec 2026, and the way back closed with them',
+];
+/** Part 6's words: the retirement done, and the owner's cleanup, item by item (VPS-166). */
+const CLEANUP_WORDS = [
+  'Done after Wed 16 Dec 2026, in a stop of its own',
+  'VPS-121, VPS-166',
+  '`backup.yml`, the `staging` job of `ci.yml` and `vercel.json` deleted',
+  'production releases go only through **VPS release** and `app-deploy` on the server',
+  'dropped by the migration `20261214100000_drop_vercel_era_functions.sql`',
+  `the secrets nothing reads any more deleted, ${listed(RETIRED_SECRETS)}, and the variables ${listed(RETIRED_VARIABLES)}`,
+  `The rest stay, as the VPS workflows read them: the secrets ${KEPT_SECRETS.map((name) => `\`${name}\``).join(', ')} and the \`VPS_*\` ones, and the variables ${listed(KEPT_VARIABLES)}`,
+  'both projects, `menumesh` and `menumesh-staging`, deleted',
+  'the paused hosted production project deleted. Deleting it is permanent',
+  "The hosted staging project stays: it is staging's database, Storage and Auth for good, and is never deleted",
+  "the leftover `_vercel` TXT record, Vercel's domain verification, deleted",
+  "Vercel's record values, written down as the way back (part 1, step 2), deleted",
+];
+/**
+ * What only Vercel or the hosted production project had, which no line outside the cut-over's
+ * record names since the Vercel parts retired (VPS-166): the deleted workflows and files, the two
+ * retired variables and the backup's passphrase, Vercel's own words for its deploys and rollbacks,
+ * what held only while Vercel served production, and the staging night still ahead.
+ */
+const RETIRED_NAMES: [string, RegExp][] = [
+  ['`deploy.yml`', /\bdeploy\.yml\b/],
+  ['`release.yml`', /(?<!vps-)\brelease\.yml\b/],
+  ['`backup.yml`', /(?<!vps-)\bbackup\.yml\b/],
+  ['`vercel.json`', /\bvercel\.json\b/],
+  ['`pnpm vercel:wait`', /\bvercel:wait\b/],
+  ['`DEPLOY_STAGING`', /(?<!VPS_)\bDEPLOY_STAGING\b/],
+  ['`BACKUP_PRODUCTION`', /\bBACKUP_PRODUCTION\b/],
+  ['`BACKUP_PASSPHRASE`', /\bBACKUP_PASSPHRASE\b/],
+  ['Skew Protection', /\bSkew Protection\b/],
+  ['Instant Rollback', /\bInstant Rollback\b/],
+  ['Supabase Pro', /\bSupabase Pro\b/],
+  ["Vercel's Release", /Actions → (?:\*\*)?Release\b/],
+  ['what holds only while Vercel serves production', /\bWhile Vercel serves production\b/],
+  ['Vercel as the live host', /\bVercel stays the live host\b/],
+  ['the Vercel rules kept', /\bthe Vercel rules\b/],
+  ['the staging night still ahead', /\buntil the staging night\b|\bthe staging night's step 5\b/],
+];
+
+/**
+ * The Vercel parts retired (VPS-166). Part 5 says the way back closed after Wed 16 Dec 2026 and
+ * keeps none of its steps; part 6 says the retirement is done and gives the owner's cleanup: the
+ * secrets and variables that nothing reads any more deleted and the rest kept, both Vercel
+ * projects, the paused hosted project for good while hosted staging stays, the leftover `_vercel`
+ * record and the way back's record values. The two lists are the workflows' own (`reads`): every
+ * name deleted is read by none, and every name read is kept. Outside the cut-over's record no line
+ * names RETIRED_NAMES.
+ */
+const vercelRetired = (
+  runbook: string,
+  reads: { secrets: readonly string[]; variables: readonly string[] },
+) =>
+  inPlaces(
+    runbook,
+    ['wayBack', 'retirement', 'cutoverRecord'],
+    ({ wayBack, retirement, cutoverRecord }) => {
+      const outside = runbook.replace(cutoverRecord, '');
+      const read = [...reads.secrets, ...reads.variables];
+      return [
+        ...CLOSED_WORDS.filter((words) => !has(wayBack, words)).map(
+          (words) => `part 5 doesn’t say the way back closed: ${words}`,
+        ),
+        ...(/\n\d+\. /.test(wayBack) ? ['part 5 still gives the way back’s steps'] : []),
+        ...CLEANUP_WORDS.filter((words) => !has(retirement, words)).map(
+          (words) => `part 6 doesn’t say: ${words}`,
+        ),
+        ...[...RETIRED_SECRETS, ...RETIRED_VARIABLES]
+          .filter((name) => read.includes(name))
+          .map((name) => `part 6 deletes ${name}, which a workflow still reads`),
+        ...reads.secrets
+          .filter(
+            (name) =>
+              !KEPT_SECRETS.includes(name) &&
+              !name.startsWith('VPS_') &&
+              !RETIRED_SECRETS.includes(name),
+          )
+          .map((name) => `part 6 doesn’t keep the secret ${name}, which a workflow reads`),
+        ...reads.variables
+          .filter((name) => !KEPT_VARIABLES.includes(name) && !RETIRED_VARIABLES.includes(name))
+          .map((name) => `part 6 doesn’t keep the variable ${name}, which a workflow reads`),
+        ...RETIRED_NAMES.filter(([, pattern]) => pattern.test(flat(outside))).map(
+          ([name]) => `outside the cut-over the RUNBOOK still names ${name}`,
+        ),
       ];
     },
   );
@@ -2824,17 +2971,16 @@ const originPulls = (runbook: string, site: string) =>
  * argument that the two callers were as safe as a second run by hand; the rehearsal checks no
  * staging scheduler; and the staging night deploys web-staging by hand on the commit Vercel
  * staging serves before its record moves, starts scheduler-staging once, after Vercel staging's
- * cron jobs are disabled, and its way back stops it, in step 5 before they are on again. Someone
- * working from Rotation, the scheduler's After a change or disaster recovery never reads step 20,
- * and an `up -d` that names scheduler-staging makes its container: so each sentence there with one
- * says itself to leave it out until the staging night's step 5, pointing to First install, step 20
- * (Stop D's re-review, R2-1).
+ * cron jobs are disabled, and its way back stops it, in step 5 before they are on again. Rotation,
+ * the scheduler's After a change and disaster recovery each said to leave it out until the staging
+ * night's step 5 (Stop D's re-review, R2-1), which the staging night made moot: since the Vercel
+ * parts retired (VPS-166) their commands name it with no such limit.
  */
 const stagingScheduler = (runbook: string) =>
   inPlaces(
     runbook,
-    ['schedulers', 'rehearsal', 'stagingNight', 'envRotation', 'schedulerChange', 'recovery'],
-    ({ schedulers, rehearsal, stagingNight, envRotation, schedulerChange, recovery }) => {
+    ['schedulers', 'rehearsal', 'stagingNight'],
+    ({ schedulers, rehearsal, stagingNight }) => {
       const night = flat(stagingNight);
       const start = 'sudo app-compose menumesh up -d scheduler-staging';
       const stop = 'sudo app-compose menumesh stop scheduler-staging';
@@ -2873,28 +3019,6 @@ const stagingScheduler = (runbook: string) =>
         ...(wayBack >= 0 && night.indexOf(stop, wayBack) > wayBack
           ? []
           : ['the staging night’s way back doesn’t stop scheduler-staging']),
-        ...(
-          [
-            ['Secrets (VPS), Rotation,', envRotation],
-            ['The scheduler (VPS), After a change,', schedulerChange],
-            ['Backups and restore (VPS), Disaster recovery,', recovery],
-          ] as const
-        ).flatMap(([where, text]) =>
-          sentences(text)
-            .filter(
-              (sentence) =>
-                /\bup -d\b/.test(sentence) &&
-                /\bscheduler-staging\b/.test(sentence) &&
-                !(
-                  sentence.includes("the staging night's step 5") &&
-                  sentence.includes('First install, step 20')
-                ),
-            )
-            .map(
-              (sentence) =>
-                `${where} starts scheduler-staging before the staging night: ${/`[^`]*\bscheduler-staging\b[^`]*`/.exec(sentence)?.[0] ?? 'scheduler-staging'}`,
-            ),
-        ),
       ];
     },
   );
@@ -3052,11 +3176,29 @@ const OLD_STAGING_CRONS = [
   '   back: **Enable Cron Jobs** there.',
 ].join('\n');
 
-/** The later production night's skips at 67010b7: step 4 too, with the link and step 3. */
-const OLD_LATER_NIGHT = [
-  ", without the first admin's link and",
-  "steps 3 and 4 when the server's database still holds the first night's admin and settings: sign in",
-  'with that login instead. ',
+/**
+ * Parts 5 and 6 at 67b74ad, abridged, before the Vercel parts retired (VPS-166): the way back open,
+ * with its steps, and the retirement still to come, the owner's cleanup undecided.
+ */
+const PARTS_67B74AD = [
+  '#### 5. The way back, and the point of no return',
+  '',
+  'For 14 days after the production night, Vercel and the paused hosted project stay the way back',
+  '(VPS-120). It loses nothing until the first real write on the server after its records moved.',
+  '',
+  '1. **Disable the Live webhook**, once Razorpay live switch, step 5, has registered it.',
+  '2. Supabase → the paused production project → **Restore project**.',
+  '',
+  '#### 6. After the 14 days (a stop of its own)',
+  '',
+  "Not Stop D's: once the server has served production for the 14 days, the Vercel parts retire",
+  '(VPS-121):',
+  '',
+  '- `CRON_SECRET` out of both Vercel projects.',
+  '- The owner removes or downgrades the Vercel projects, and decides about the paused hosted project:',
+  '  deleting it is permanent.',
+  '',
+  '',
 ].join('\n');
 
 // The server team's review (docs/DECISIONS.md VPS-135 to VPS-140): the commands its rules hold the
@@ -4014,31 +4156,45 @@ const OPENING_DA46268 = [
   "is live yet:** the server isn't bought, Vercel stays the live host until the cut-over (The server",
   'rehearsal and the cut-over, below), and the CI jobs stay off until the two variables below are set.',
 ].join('\n');
-/** The opening's words on how far the server had got, a line of a log in a procedure (VPS-158). */
-const STALE_OPENING = /\bNone of this is live yet\b|\bthe server isn't bought\b/;
-/** What the opening says that holds until the cut-over (VPS-158). */
+/**
+ * The opening at 67b74ad, before the Vercel parts retired (VPS-158 to VPS-165): Vercel the live
+ * host until the cut-over, and the CI jobs off until the two variables were set.
+ */
+const OPENING_67B74AD = [
+  '`deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays',
+  'the live host until the cut-over (The server rehearsal and the cut-over, below), and the CI jobs',
+  'stay off until the two variables below are set.',
+].join('\n');
+/**
+ * The opening's words on how far the server had got, a line of a log in a procedure (VPS-158), and
+ * since the cut-over, Vercel as the live host (VPS-166).
+ */
+const STALE_OPENING =
+  /\bNone of this is live yet\b|\bthe server isn't bought\b|\bVercel stays the live host\b/;
+/** What the opening says that holds since the cut-over (VPS-166). */
 const OPENING_WORDS = [
-  'Vercel stays the live host until the cut-over (The server rehearsal and the cut-over, below)',
-  'the CI jobs stay off until the two variables below are set',
+  'The server has been the live host since the cut-over (The server rehearsal and the cut-over, below)',
+  'the CI jobs run while the two variables below are `true`, as both are since the staging night',
 ];
 
 /**
  * The shared server (VPS)'s opening (VPS-158). It said none of this was live yet, as the server
  * wasn't bought, which the server's running made untrue, and a procedure says what holds, not how
- * far it has got. So an opening that still says so (STALE_OPENING) has that one problem, and
- * otherwise it says that Vercel stays the live host until the cut-over and the CI jobs stay off
- * until the two variables are set.
+ * far it has got; then that Vercel stayed the live host until the cut-over, which the cut-over made
+ * untrue (VPS-166). So an opening that still says either (STALE_OPENING) has that one problem, and
+ * otherwise it says that the server has been the live host since the cut-over and the CI jobs run
+ * while the two variables are true.
  */
 const openingTrue = (runbook: string) =>
   inPlaces(runbook, ['opening'], ({ opening }) =>
     STALE_OPENING.test(flat(opening))
       ? [
-          'The shared server (VPS)’s opening still says the server isn’t bought and none of it is live yet',
+          'The shared server (VPS)’s opening still says the server isn’t bought, none of it is live yet or Vercel stays the live host',
         ]
       : OPENING_WORDS.every((words) => has(opening, words))
         ? []
         : [
-            'The shared server (VPS)’s opening doesn’t say Vercel stays the live host until the cut-over and the CI jobs stay off until the two variables are set',
+            'The shared server (VPS)’s opening doesn’t say the server has been the live host since the cut-over and the CI jobs run while the two variables are true',
           ],
   );
 
@@ -4264,9 +4420,11 @@ const LAUNCH_DA46268 = [
   '   the PostHog key).',
   '6. **After the Release:**',
 ].join('\n');
-/** The mark of what holds only while Vercel serves production (VPS-158). */
-const ON_VERCEL = 'While Vercel serves production';
-/** What holds only while it does: Vercel's project and Release, and hosted Supabase's plan. */
+/**
+ * What held only while Vercel served production, its sentences marked "While Vercel serves
+ * production" (VPS-158) until the Vercel parts retired (VPS-166): Vercel's project and Release, and
+ * hosted Supabase's plan.
+ */
 const VERCEL_ONLY = /\bVercel\b|Actions → Release\b|\bSupabase Pro\b/;
 /**
  * Razorpay live switch on the server (VPS-158), opened with the GST invoices release (VPS-164):
@@ -4274,8 +4432,8 @@ const VERCEL_ONLY = /\bVercel\b|Actions → Release\b|\bSupabase Pro\b/;
  * are live, so payments open in the order the section gives; the live keys already in web.env; the
  * release; the Live webhook in a deploy window, at its address, with a new secret put in web.env,
  * installed again as Rotation has it, then up -d web, which recreates it; the alert email and the
- * events, the refund events among them; the unsigned probe and its 400; the Live plans; the first
- * real payment as the point of no return; and payments closed while Vercel serves production.
+ * events, the refund events among them; the unsigned probe and its 400; the Live plans; and the
+ * checks after the first real payment, the way back's point of no return until it closed (VPS-166).
  */
 const RAZORPAY_WORDS = [
   'On the shared server, where production runs from the production night (The shared server (VPS), The server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14; Secrets (VPS))',
@@ -4292,36 +4450,26 @@ const RAZORPAY_WORDS = [
   '**The unsigned probe**',
   'It prints `{"error":"Invalid signature"} 400`',
   '`/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle',
-  '**The first real payment** is the point of no return',
-  'While Vercel serves production (the way back), payments stay closed',
+  '**After the first real payment:**',
 ];
 /**
  * Launching the website on the server (VPS-158), in its order: production's settings in web.env,
  * changed as Rotation has it, the list of them hanging from those words; PostHog's key and host
- * built into every VPS build from the GitHub variables; after the list, never before it, where the
- * list would read as Vercel's, the Vercel project while Vercel serves production; the DNS in
- * Cloudflare, where part 1 moved the zone; and the release a VPS release, whose step 3 runs the
- * smoke tests, or Vercel's Release while Vercel serves production.
+ * built into every VPS build from the GitHub variables; the DNS in Cloudflare, where part 1 moved
+ * the zone; and the release a VPS release, whose step 3 runs the smoke tests. Vercel's project and
+ * its Release, while Vercel served production, went with the Vercel parts (VPS-166).
  */
 const LAUNCH_WORDS = [
   'Then, in this order, on the shared server, where production runs from the production night (The shared server (VPS), The server rehearsal and the cut-over, part 4)',
   "**Production's settings** in `web.env` (First install, step 14), changed as Secrets (VPS), Rotation, has it (the edited file installed again, its copy in `~/incoming` shredded, then `sudo app-compose menumesh up -d web`): - `TURNSTILE_SITE_KEY`",
   "PostHog's key and host need nothing on the server: every **VPS build**, the release's too, builds in the GitHub variables `POSTHOG_KEY` and `POSTHOG_HOST` (First install, step 17)",
-  "While Vercel serves production, the settings above go in the production Vercel project instead, `NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step 5's Release",
   '**DNS** (Cloudflare, for `menumesh.in`, whose zone moved there in The shared server (VPS), The server rehearsal and the cut-over, part 1)',
   '**Release:** a **VPS release** (The shared server (VPS), Deploys on the VPS, Production), whose step 3 runs the smoke tests from this machine',
-  'While Vercel serves production, it is Actions → Release, typing `production`, which runs them itself',
   '**After the release:**',
 ];
 
-/** Part 6's lines at da46268 (VPS-158), which named the two sections whole as Vercel-only parts. */
-const RETIREMENT_DA46268 = [
-  '  Backups and restore, Razorpay live switch, the hosted way of The first platform admin',
-  "  (production) and Launching the website), README's Deployment and SPEC's §4 and §20, rewritten for",
-  '  the server.',
-].join('\n');
 /**
- * What part 6 retires of the two sections (VPS-158): their Vercel lines, as it retires those of
+ * What part 6 retired of the two sections (VPS-158): their Vercel lines, as it retired those of
  * Incidents, not the sections, which hold the server's steps.
  */
 const RETIRED_LINES = [
@@ -4333,11 +4481,11 @@ const RETIRED_LINES = [
  * The two sections after the shared server that set production up (VPS-158). Razorpay live switch
  * and Launching the website described Vercel alone, its variables, its production, GoDaddy's DNS
  * and the Release workflow, though from the production night production runs on the server, its
- * values in web.env, its DNS in Cloudflare since part 1 and its releases the VPS release. Each now
- * holds its words for the server, in their order, and every sentence of it that names Vercel, its
- * Release or hosted's Supabase Pro opens with ON_VERCEL, as After the move keeps the Vercel rules
- * until their parts retire; and part 6 retires their Vercel lines, not the sections. One problem a
- * section, and one for part 6.
+ * values in web.env, its DNS in Cloudflare since part 1 and its releases the VPS release. Each holds
+ * its words for the server, in their order. Their sentences for while Vercel served production
+ * opened with "While Vercel serves production" until the Vercel parts retired (VPS-166): since
+ * then no sentence of either names Vercel, its Release or hosted's Supabase Pro. And part 6 retired
+ * their Vercel lines, not the sections. One problem a section, and one for part 6.
  */
 const serverLaunch = (runbook: string) =>
   inPlaces(
@@ -4353,14 +4501,9 @@ const serverLaunch = (runbook: string) =>
         .filter(
           ([, text, words]) =>
             !inOrder(flat(text), words.map(flat)) ||
-            sentences(text).some(
-              (sentence) => VERCEL_ONLY.test(sentence) && !sentence.startsWith(ON_VERCEL),
-            ),
+            sentences(text).some((sentence) => VERCEL_ONLY.test(sentence)),
         )
-        .map(
-          ([name]) =>
-            `${name} still sets production up on Vercel, not on the server, or doesn’t say what holds only while Vercel serves production`,
-        ),
+        .map(([name]) => `${name} still sets production up on Vercel, not on the server`),
       ...(RETIRED_LINES.every((words) => has(retirement, words))
         ? []
         : [
@@ -5054,6 +5197,24 @@ const throttleReread = (runbook: string) =>
           'the production night’s hostwatch check doesn’t read a lone throttle WARN as part 2 does',
         ]),
   ]);
+
+/**
+ * Which runs give hostwatch's throttle flag its cause (the server team's 593bb21): `credits` when
+ * the server ran above 55% of all its vCPUs for 30 minutes in a row, and a throttle episode within
+ * the 24 hours after that too; otherwise `host`, steal by the physical host's other tenants. The
+ * restore test, where the RUNBOOK explains the flag's causes (VPS-165), says so, citing it.
+ */
+const CAUSE_WORDS = [
+  'hostwatch gives the cause `credits` when the server ran above 55% of all its vCPUs for 30 minutes in a row',
+  'and to any throttle episode within the 24 hours after that; otherwise the cause is `host`',
+  "(the server team's `593bb21`)",
+];
+const throttleCause = (runbook: string) =>
+  inPlaces(runbook, ['restoreTest'], ({ restoreTest }) =>
+    CAUSE_WORDS.filter((words) => !has(restoreTest, words)).map(
+      (words) => `the restore test doesn’t say which runs give the flag \`credits\`: ${words}`,
+    ),
+  );
 
 /**
  * The Supabase address staging's image is built with, against Vercel staging's (VPS-163). The app
@@ -6160,13 +6321,9 @@ const REWRAPPED = [
   '`DEPLOY_STAGING` `false`',
   'and `VPS_DEPLOY_STAGING` are `true`, from the staging',
   '`CRON_SECRET` stays (part 6 takes it out)',
-  'Schedules → Cron Jobs → **Enable Cron Jobs**',
   'General → **Pause project**',
   '**`BACKUP_PRODUCTION`** `false`',
-  '`BACKUP_PRODUCTION` `true`',
   'For 14 days after the production night',
-  'It loses nothing until the first real write on the server',
-  'write is the point of no return',
   // Read by the rules of Stop D's review: a piece of each phrase that stands on one line.
   'that test proves nothing yet',
   'proves it runs right after the site file',
@@ -6188,13 +6345,6 @@ const REWRAPPED = [
   'between 01:00 and 07:00 IST',
   'waits for the staging night',
   "while it runs other than step 6's",
-  "without the first admin's link and",
-  'the Vercel parts retire, 14 days',
-  // Read by the rules of Stop D's re-review: a piece of each phrase that stands on one line.
-  "the staging night's step 5",
-  'First install, step 20',
-  "step 3 when the server's database still holds",
-  "only what differs from hosted's `/super` that night",
   // Read by the rules of the server team's review: a piece of each phrase that stands on one line.
   'app-apply edge redact menumesh ~/incoming/log-redact.caddy',
   "the redaction file right after step 1's conf",
@@ -6374,9 +6524,8 @@ const REWRAPPED = [
   `\`${DEPLOY_CHECK}\` prints the public key, and a key with a passphrase`,
   // Read by the rules of the gaps closed before the server rehearsal (VPS-158): a piece of each
   // phrase that stands on one line, none holding a phrase this list wraps already (the password
-  // manager, a copy in ~/incoming shredded) nor a space of a place's first words.
-  'the live host until the cut-over (The server rehearsal and the cut-over, below)',
-  'stay off until the two variables below are set',
+  // manager, a copy in ~/incoming shredded) nor a space of a place's first words. The opening's
+  // two, which held until the cut-over, are the retirement's now (VPS-166, below).
   "Staging's password is the owner's to make at this step, as",
   '(testers get it from',
   'as `menumesh:<password>`, into the GitHub secret `STAGING_SMOKE_BASIC_AUTH`',
@@ -6410,15 +6559,11 @@ const REWRAPPED = [
   '**The unsigned probe**, from this machine',
   'It prints `{"error":"Invalid signature"} 400`',
   '**Create … plan in Razorpay** for each plan and cycle',
-  '**The first real payment** is the point of no return',
-  'While Vercel serves production (the way back), payments stay closed',
   'Then, in this order, on the shared server, where production runs from the',
   "**Production's settings** in `web.env` (First install, step 14), changed as Secrets (VPS),",
-  "`NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step 5's Release",
   "PostHog's key and host need nothing on the server: every **VPS build**, the release's too,",
   '(Cloudflare, for `menumesh.in`, whose zone moved there in The shared server (VPS), The',
   '**Release:** a **VPS release** (The shared server (VPS), Deploys on the VPS, Production), whose',
-  'Actions → Release, typing `production`, which runs them itself',
   '**After the release:**',
   'the Vercel lines of Razorpay live switch',
   'the Vercel lines of Launching the website',
@@ -6473,6 +6618,24 @@ const REWRAPPED = [
   // And the Supabase address staging's image is built with, compared by eye (VPS-163).
   'both public, compared by eye',
   "staff and admins stay signed in if staging's image has",
+  // Read by the rules of the Vercel parts' retirement (VPS-166) and the throttle's causes (the
+  // server team's 593bb21): a piece of each phrase that stands on one line.
+  'enabled again and the hosted project restored',
+  'real write, the point of no return',
+  'their `CRON_SECRET` and',
+  '**After the first real payment:**',
+  'The 14 days ended on Wed 16 Dec 2026, and the way back closed',
+  'Done after Wed 16 Dec 2026, in a stop of its own',
+  '`PRODUCTION_SUPABASE_PROJECT_REF` and `BACKUP_PASSPHRASE`, and the variables `DEPLOY_STAGING`',
+  'and `BACKUP_PRODUCTION`. The rest stay, as the VPS workflows read them: the secrets',
+  'both projects, `menumesh` and `menumesh-staging`, deleted',
+  'the paused hosted production project deleted. Deleting it is permanent',
+  "the leftover `_vercel` TXT record, Vercel's domain verification, deleted",
+  'has been the live host since the cut-over (The server rehearsal and the cut-over, below), and the',
+  'CI jobs run while the two variables below are `true`, as both are since the staging night',
+  'waited for the staging night',
+  'cause `credits` when the server ran above 55% of all its vCPUs for 30 minutes in a row',
+  'throttle episode within the 24 hours after that; otherwise the cause is `host`',
 ];
 
 describe('the RUNBOOK’s VPS steps that no script runs', () => {
@@ -8840,19 +9003,19 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       ),
       'the staging night doesn’t set `VPS_DEPLOY_STAGING` `true`',
     );
-    // The outline's last step: VPS_DEPLOY_STAGING on only after the move.
+    // The outline's last step: VPS_DEPLOY_STAGING on only after the move, with the retirement.
     refuses(
       stagingSwitches,
       swap(
         RUNBOOK,
-        '- `CRON_SECRET` out of both Vercel projects.',
-        '- `CRON_SECRET` out of both Vercel projects, and `VPS_DEPLOY_STAGING` on.',
+        '- The Vercel-only parts of this runbook',
+        '- `VPS_DEPLOY_STAGING` on.\n- The Vercel-only parts of this runbook',
       ),
       'VPS_DEPLOY_STAGING waits for the Vercel parts to retire',
     );
     refuses(
       stagingSwitches,
-      swap(RUNBOOK, cut(RUNBOOK, ', from the staging\n', ' A merge that\n'), '.'),
+      swap(RUNBOOK, cut(RUNBOOK, ', from the staging\n', ' A merge that'), '.'),
       'Deploys on the VPS doesn’t say staging follows main on the server from the staging night',
     );
     // First install, step 17, turning VPS_DEPLOY_STAGING on with VPS_IMAGES, or not waiting (Stop D
@@ -8870,8 +9033,8 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       stagingSwitches,
       swap(
         RUNBOOK,
-        '`VPS_DEPLOY_STAGING` waits for the staging night',
-        '`VPS_DEPLOY_STAGING` goes on with it',
+        '`VPS_DEPLOY_STAGING` waited for the staging night',
+        '`VPS_DEPLOY_STAGING` went on with it',
       ),
       'First install turns VPS_DEPLOY_STAGING on before the staging night',
     );
@@ -8883,7 +9046,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     );
   });
 
-  it('keeps Vercel’s cron jobs, CRON_SECRET and the hosted project’s backup as the way back for its 14 days, until the first real write on the server (Stop D, VPS-117 to VPS-120)', () => {
+  it('kept Vercel’s cron jobs, CRON_SECRET and the hosted project’s backup as the way back for its 14 days, until the first real write on the server, and keeps that record once the way back closed (Stop D, VPS-117 to VPS-120; VPS-166)', () => {
     expect(windowKept(RUNBOOK)).toEqual([]);
     // The outline's step 5: CRON_SECRET out of Vercel at the move.
     const outlined = swap(
@@ -8904,18 +9067,18 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     );
     refuses(
       windowKept,
-      swap(RUNBOOK, 'Schedules → Cron Jobs → **Enable Cron Jobs**.', 'nothing.'),
-      'the way back doesn’t enable Vercel’s cron jobs again',
+      swap(RUNBOOK, ", Vercel's cron jobs\nenabled again", ''),
+      'the way back doesn’t say it enabled Vercel’s cron jobs again and restored the hosted project',
+    );
+    refuses(
+      windowKept,
+      swap(RUNBOOK, ', their `CRON_SECRET` and\n   every other value with them', ''),
+      'the retirement doesn’t take CRON_SECRET out with both Vercel projects',
     );
     refuses(
       windowKept,
       swap(RUNBOOK, cut(RUNBOOK, '8. **`BACKUP_PRODUCTION`**', '9. **That morning'), ''),
       'the production night doesn’t turn BACKUP_PRODUCTION off after pausing the hosted project',
-    );
-    refuses(
-      windowKept,
-      swap(RUNBOOK, '5. `BACKUP_PRODUCTION` `true`.\n', ''),
-      'the way back doesn’t restore the hosted project and turn BACKUP_PRODUCTION on',
     );
     refuses(
       windowKept,
@@ -8926,49 +9089,114 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       ),
       'the way back doesn’t last the 14 days',
     );
-    const noReturn = /That\s+write is the point of no return\./.exec(RUNBOOK)?.[0] ?? '(missing)';
-    refuses(
-      windowKept,
-      swap(RUNBOOK, noReturn, ''),
-      'the way back doesn’t end at the first real write on the server, its point of no return',
-    );
-    // cd6a733's later night, which ran the tool and the settings again (Stop D review, D4 of the
-    // cut-over sequence).
-    const laterNight = cut(RUNBOOK, ", without the first admin's link and", 'It comes once');
-    refuses(
-      windowKept,
-      swap(RUNBOOK, `${laterNight}It comes once`, ', once'),
-      'a later production night doesn’t skip just the first admin’s link and step 3 while the server holds the first night’s admin',
-    );
-    // 67010b7's later night, which skipped step 4 too, losing what hosted's /super changed during
-    // the way back (Stop D's re-review, R2-2).
-    const skipped = swap(RUNBOOK, laterNight, OLD_LATER_NIGHT);
-    refuses(
-      windowKept,
-      skipped,
-      'a later production night doesn’t skip just the first admin’s link and step 3 while the server holds the first night’s admin',
-    );
-    refuses(
-      windowKept,
-      skipped,
-      'a later production night doesn’t type again just what hosted’s /super changed during the way back',
-    );
-    // Without its step-4 clause the night types every setting again over the first night's.
-    refuses(
-      windowKept,
-      swap(RUNBOOK, cut(RUNBOOK, 'Step 4 then types again', 'It comes once'), ''),
-      'a later production night doesn’t type again just what hosted’s /super changed during the way back',
-    );
-    // cd6a733's After the move: the Vercel rules until Stop D rewrote them (D3 of the docs).
     refuses(
       windowKept,
       swap(
         RUNBOOK,
-        cut(RUNBOOK, '- **After the move:** until', ' (Deploying, One-time setup'),
-        '- **After the move:** until the cut-over (Stop D) rewrites them, the Vercel rules in this runbook\n  describe the live deploy path',
+        ', losing what the server had taken since its first\nreal write, the point of no return',
+        '',
       ),
-      'After the move ends the Vercel rules before the Vercel parts retire',
+      'the way back doesn’t end at the first real write on the server, its point of no return',
     );
+  });
+
+  it('says the way back closed after Wed 16 Dec 2026 and the Vercel parts retired, gives the owner’s cleanup, deleting only what no workflow reads, and names nothing of Vercel’s or hosted production’s outside the cut-over’s record (VPS-166)', () => {
+    const reads = workflowReads();
+    expect(vercelRetired(RUNBOOK, reads)).toEqual([]);
+    // The workflows read every name part 6 keeps and none it deletes.
+    expect(reads.variables).toEqual([...KEPT_VARIABLES].sort());
+    expect(reads.secrets.filter((name) => !name.startsWith('VPS_'))).toEqual(
+      [...KEPT_SECRETS].sort(),
+    );
+    // 67b74ad's parts 5 and 6, before the retirement: the way back's steps and the stop to come.
+    const before = swap(
+      RUNBOOK,
+      cut(RUNBOOK, '#### 5. The way back', '### Deploys on the VPS'),
+      PARTS_67B74AD,
+    );
+    const problems = vercelRetired(before, reads);
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        ...CLOSED_WORDS.map((words) => `part 5 doesn’t say the way back closed: ${words}`),
+        'part 5 still gives the way back’s steps',
+        ...CLEANUP_WORDS.map((words) => `part 6 doesn’t say: ${words}`),
+      ]),
+    );
+    expect(problems).toHaveLength(CLOSED_WORDS.length + 1 + CLEANUP_WORDS.length);
+    // Each of the cleanup's items taken out alone.
+    for (const [from, words] of [
+      ['Done after Wed 16 Dec 2026, in a stop of its own', CLEANUP_WORDS[0]],
+      ['`PRODUCTION_SUPABASE_ACCESS_TOKEN`, ', CLEANUP_WORDS[5]],
+      [', and the variables `DEPLOY_STAGING`\n   and `BACKUP_PRODUCTION`', CLEANUP_WORDS[5]],
+      [' and the `VPS_*` ones', CLEANUP_WORDS[6]],
+      ['`STAGING_SUPABASE_PUBLISHABLE_KEY`, ', CLEANUP_WORDS[6]],
+      [', `menumesh` and `menumesh-staging`, deleted', CLEANUP_WORDS[7]],
+      [' Deleting it is permanent, and\n   nothing on it is needed', CLEANUP_WORDS[8]],
+      [', and is never\n   deleted', CLEANUP_WORDS[9]],
+      [
+        "the leftover `_vercel` TXT record, Vercel's domain verification, deleted.",
+        CLEANUP_WORDS[10],
+      ],
+      [
+        "Vercel's record values, written down as the way back (part 1, step 2),\n   deleted.",
+        CLEANUP_WORDS[11],
+      ],
+    ]) {
+      expect(vercelRetired(swap(RUNBOOK, from, ''), reads)).toEqual([
+        `part 6 doesn’t say: ${words}`,
+      ]);
+    }
+    // A workflow that still reads a name part 6 deletes, or reads one it doesn't keep.
+    expect(
+      vercelRetired(RUNBOOK, { ...reads, secrets: [...reads.secrets, 'BACKUP_PASSPHRASE'] }),
+    ).toEqual(['part 6 deletes BACKUP_PASSPHRASE, which a workflow still reads']);
+    expect(
+      vercelRetired(RUNBOOK, { ...reads, variables: [...reads.variables, 'DEPLOY_STAGING'] }),
+    ).toEqual(['part 6 deletes DEPLOY_STAGING, which a workflow still reads']);
+    expect(
+      vercelRetired(RUNBOOK, { ...reads, variables: [...reads.variables, 'STAGING_DB_HOST'] }),
+    ).toEqual(['part 6 doesn’t keep the variable STAGING_DB_HOST, which a workflow reads']);
+    // 67b74ad's lines outside the cut-over, each put back alone: the name it brings back.
+    for (const [from, to, name] of [
+      [
+        '`<commit 12>-<run id>-<attempt>`, as **VPS build** makes it.',
+        '`<commit 12>-<run id>-<attempt>`, as `deploy.yml` does for Vercel.',
+        '`deploy.yml`',
+      ],
+      [
+        "5. **Backups:** production's are the server's (First install, steps 1 to 3 and 18; Backups and\n   restore (VPS)); staging's hosted project has none (Backups and restore).",
+        "5. **Backups** (production, while on Supabase's free plan): the secret `BACKUP_PASSPHRASE`, a\n   long random passphrase also kept in the owner's password manager, and, once production exists,\n   the variable `BACKUP_PRODUCTION` = `true` (see Backups and restore).",
+        '`BACKUP_PRODUCTION`',
+      ],
+      [
+        'Rolling back by hand): `deploys.log` names it',
+        'Rolling back by hand; on Vercel, **Instant Rollback**): `deploys.log` names it',
+        'Instant Rollback',
+      ],
+      [
+        '  night (The server rehearsal and the cut-over, part 3) on. A merge',
+        '  night (The server rehearsal and the cut-over, part 3), which also turns `DEPLOY_STAGING` off;\n  until then each merge deploys staging on Vercel. A merge',
+        '`DEPLOY_STAGING`',
+      ],
+      [
+        '`sudo app-compose menumesh up -d web scheduler` (staging: `web-staging scheduler-staging`); the',
+        "`sudo app-compose menumesh up -d web scheduler` (staging: `web-staging scheduler-staging`, or\n  `web-staging` alone until the staging night's step 5 has started `scheduler-staging`); the",
+        'the staging night still ahead',
+      ],
+      [
+        '   step 3 runs the smoke tests from this machine. They check',
+        '   step 3 runs the smoke tests from this machine. While Vercel serves production, it is\n   Actions → Release, typing `production`, which runs them itself. They check',
+        "Vercel's Release",
+      ],
+      [
+        cut(RUNBOOK, '`deploy/vps/` holds every file', "\nThe server team's runbooks"),
+        OPENING_67B74AD,
+        'Vercel as the live host',
+      ],
+    ]) {
+      const problems = vercelRetired(swap(RUNBOOK, from, to), reads);
+      expect(problems, name).toContain(`outside the cut-over the RUNBOOK still names ${name}`);
+    }
   });
 
   it('proves authenticated origin pulls for every host the site file serves, right after it goes in, every line showing curl’s alert certificate required, an exit 55 with curl’s getpeername() message the same refusal and an exit 7 or 28 stopping the night (Stop D review, D1 of the cut-over sequence; VPS-153, VPS-154)', () => {
@@ -9149,7 +9377,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     );
   });
 
-  it('starts scheduler-staging only on the staging night, once Vercel staging’s cron jobs are off and web-staging runs Vercel staging’s commit, and its way back stops it, every earlier command that would make it saying to leave it out (Stop D review, D2 and D7 of the cut-over sequence, and its re-review’s R2-1)', () => {
+  it('started scheduler-staging only on the staging night, once Vercel staging’s cron jobs were off and web-staging ran Vercel staging’s commit, its way back stopping it (Stop D review, D2 and D7 of the cut-over sequence)', () => {
     expect(stagingScheduler(RUNBOOK)).toEqual([]);
     // cd6a733's step 20: both schedulers at the first install, called safe together.
     const both = swap(RUNBOOK, cut(RUNBOOK, '\n20. ', '\n21. ').slice(1), OLD_SCHEDULERS);
@@ -9211,38 +9439,6 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
         'Way back, for the whole night: nothing on the server',
       ),
       'the staging night’s way back doesn’t stop scheduler-staging',
-    );
-    // 67010b7's commands outside First install, each without the limit (Stop D's re-review, R2-1):
-    // Rotation's cron secrets and its heartbeats, After a change's STAGING_* values, and disaster
-    // recovery's step 7.
-    refuses(
-      stagingScheduler,
-      swap(
-        RUNBOOK,
-        cut(RUNBOOK, '`web-staging scheduler-staging`, or', '); the minute'),
-        '`web-staging scheduler-staging`',
-      ),
-      'Secrets (VPS), Rotation, starts scheduler-staging before the staging night: `web-staging scheduler-staging`',
-    );
-    refuses(
-      stagingScheduler,
-      swap(RUNBOOK, cut(RUNBOOK, ' (`scheduler` alone until the staging night', '. A bucket'), ''),
-      'Secrets (VPS), Rotation, starts scheduler-staging before the staging night: `scheduler scheduler-staging`',
-    );
-    refuses(
-      stagingScheduler,
-      swap(
-        RUNBOOK,
-        cut(RUNBOOK, "ones once the staging night's step 5", ', each with its web container'),
-        'ones',
-      ),
-      'The scheduler (VPS), After a change, starts scheduler-staging before the staging night: `scheduler-staging`',
-    );
-    const stepSeven = cut(RUNBOOK, ' (`scheduler` alone before the', 'First install, step 20)');
-    refuses(
-      stagingScheduler,
-      swap(RUNBOOK, `${stepSeven}First install, step 20)`, ''),
-      'Backups and restore (VPS), Disaster recovery, starts scheduler-staging before the staging night: `sudo app-compose menumesh up -d scheduler scheduler-staging`',
     );
   });
 
@@ -10894,31 +11090,40 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     }
   });
 
-  it('says in the shared server’s opening only what holds until the cut-over, Vercel the live host and the CI jobs off until the two variables are set, never that the server isn’t bought (VPS-158)', () => {
+  it('says in the shared server’s opening only what holds, the server the live host since the cut-over and the CI jobs on while the two variables are true, never that the server isn’t bought or that Vercel stays the live host (VPS-158, VPS-166)', () => {
     expect(openingTrue(RUNBOOK)).toEqual([]);
     const stale =
-      'The shared server (VPS)’s opening still says the server isn’t bought and none of it is live yet';
+      'The shared server (VPS)’s opening still says the server isn’t bought, none of it is live yet or Vercel stays the live host';
     const unsaid =
-      'The shared server (VPS)’s opening doesn’t say Vercel stays the live host until the cut-over and the CI jobs stay off until the two variables are set';
-    // da46268's opening, which said the server wasn't bought: that one problem and nothing else.
+      'The shared server (VPS)’s opening doesn’t say the server has been the live host since the cut-over and the CI jobs run while the two variables are true';
+    // da46268's opening, which said the server wasn't bought, and 67b74ad's, which said Vercel
+    // stayed the live host until the cut-over: each that one problem and nothing else.
     const opening = cut(RUNBOOK, '`deploy/vps/` holds every file', "\nThe server team's runbooks");
     expect(openingTrue(swap(RUNBOOK, opening, OPENING_DA46268))).toEqual([stale]);
-    // Either of its old words put back beside the new ones, wrapped as they were.
+    expect(openingTrue(swap(RUNBOOK, opening, OPENING_67B74AD))).toEqual([stale]);
+    // Either of da46268's words put back beside the new ones, wrapped as they were.
     for (const words of ['None of this is\nlive yet: ', "Since the server isn't\nbought, "]) {
       expect(
         openingTrue(
-          swap(RUNBOOK, 'Vercel stays\nthe live host', `${words}Vercel stays\nthe live host`),
+          swap(
+            RUNBOOK,
+            'The server\nhas been the live host',
+            `${words}The server\nhas been the live host`,
+          ),
         ),
       ).toEqual([stale]);
     }
-    // Each of its two sentences taken out alone: Vercel the live host until the cut-over, then the
-    // CI jobs off until the two variables are set.
+    // Each of its two sentences taken out alone: the server the live host since the cut-over, then
+    // the CI jobs on while the two variables are true.
     for (const [from, to] of [
       [
-        'Vercel stays\nthe live host until the cut-over (The server rehearsal and the cut-over, below), and the CI jobs',
-        'Until then the CI jobs',
+        'The server\nhas been the live host since the cut-over (The server rehearsal and the cut-over, below), and the\nCI jobs',
+        'The CI jobs',
       ],
-      [', and the CI jobs\nstay off until the two variables below are set', ''],
+      [
+        ', and the\nCI jobs run while the two variables below are `true`, as both are since the staging night',
+        '',
+      ],
     ]) {
       expect(openingTrue(swap(RUNBOOK, from, to))).toEqual([unsaid]);
     }
@@ -11054,12 +11259,10 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     }
   });
 
-  it('sets production up on the server in Razorpay live switch and Launching the website, its keys and settings in web.env, its DNS in Cloudflare and its release the VPS release, every step that holds only while Vercel serves production saying so, and part 6 retiring those steps alone (VPS-158)', () => {
+  it('sets production up on the server in Razorpay live switch and Launching the website, its keys and settings in web.env, its DNS in Cloudflare and its release the VPS release, naming Vercel nowhere since its parts retired, and part 6 retiring their Vercel lines alone (VPS-158, VPS-166)', () => {
     expect(serverLaunch(RUNBOOK)).toEqual([]);
-    const razorpay =
-      'Razorpay live switch still sets production up on Vercel, not on the server, or doesn’t say what holds only while Vercel serves production';
-    const launch =
-      'Launching the website still sets production up on Vercel, not on the server, or doesn’t say what holds only while Vercel serves production';
+    const razorpay = 'Razorpay live switch still sets production up on Vercel, not on the server';
+    const launch = 'Launching the website still sets production up on Vercel, not on the server';
     const retired =
       'part 6 retires Razorpay live switch and Launching the website whole, not their Vercel lines';
     // da46268's sections, Vercel's alone, and its part 6, which retired both whole: each its one
@@ -11072,41 +11275,44 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     expect(serverLaunch(swap(RUNBOOK, razorpaySection, RAZORPAY_DA46268))).toEqual([razorpay]);
     const launchSection = cut(RUNBOOK, '## Launching the website', '\n   - In a normal browser');
     expect(serverLaunch(swap(RUNBOOK, launchSection, LAUNCH_DA46268))).toEqual([launch]);
-    const retirement = cut(
-      RUNBOOK,
-      '  Backups and restore, the Vercel lines',
-      '\n- The owner removes or downgrades',
-    );
-    expect(serverLaunch(swap(RUNBOOK, retirement, RETIREMENT_DA46268))).toEqual([retired]);
-    // Launching the website's Vercel sentence before its list of settings, where the list read as
-    // Vercel's and its PostHog bullet, nothing on the server, against it (the review of VPS-158),
-    // or between the list's bullets: the same sentence, its one problem.
-    const vercelWay =
-      "\n\n   While Vercel serves production, the settings above go in the production Vercel project instead,\n   `NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step 5's Release.";
-    const withoutIt = swap(RUNBOOK, vercelWay, '');
-    for (const [from, to] of [
-      [
-        '`sudo app-compose menumesh up -d web`):\n   - `TURNSTILE_SITE_KEY`',
-        "`sudo app-compose menumesh up -d web`). While Vercel serves production, the settings above go\n   in the production Vercel project instead, `NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step\n   5's Release:\n   - `TURNSTILE_SITE_KEY`",
-      ],
-      ["\n   - PostHog's key and host", `${vercelWay}\n   - PostHog's key and host`],
-    ]) {
-      expect(serverLaunch(swap(withoutIt, from, to))).toEqual([launch]);
-    }
-    // A step of Vercel's without its mark, every word of the server's there: hosted's plan,
-    // Vercel's project, its Release, Vercel named in a step of the server's.
+    expect(
+      serverLaunch(
+        swap(
+          swap(RUNBOOK, 'the Vercel lines of Razorpay live switch', 'Razorpay live switch'),
+          'the Vercel lines of Launching the website',
+          'Launching the website',
+        ),
+      ),
+    ).toEqual([retired]);
+    // 67b74ad's sentences for while Vercel served production, each put back where it was, every
+    // word of the server's there: Launching the website's Vercel project and Release, and
+    // Razorpay live switch's payments closed while Vercel served.
     for (const [from, to, problem] of [
       [
-        'While Vercel serves production (the way back), payments',
-        'On Vercel (the way back), payments',
+        '     same project as staging (W-13).\n3. **Support email**',
+        "     same project as staging (W-13).\n\n   While Vercel serves production, the settings above go in the production Vercel project instead,\n   `NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step 5's Release.\n\n3. **Support email**",
+        launch,
+      ],
+      [
+        '   step 3 runs the smoke tests from this machine. They check',
+        '   step 3 runs the smoke tests from this machine. While Vercel serves production, it is\n   Actions → Release, typing `production`, which runs them itself. They check',
+        launch,
+      ],
+      [
+        "note. Step 2 on staging and step 6's probe take its place.\n",
+        "note. Step 2 on staging and step 6's probe take its place.\n\nWhile Vercel serves production (the way back), payments stay closed: its build and the hosted\nproject issue no GST invoices.\n",
         razorpay,
       ],
+    ]) {
+      expect(serverLaunch(swap(RUNBOOK, from, to))).toEqual([problem]);
+    }
+    // Vercel named in a step of the server's: its project, and a setting there too.
+    for (const [from, to, problem] of [
       [
         '`RAZORPAY_KEY_SECRET`, in `web.env`. Until',
         '`RAZORPAY_KEY_SECRET`, in `web.env`, or in the production Vercel project. Until',
         razorpay,
       ],
-      ['While Vercel serves production, it is\n   Actions', 'On Vercel it is\n   Actions', launch],
       [
         '**Support email** (production `/super` → Platform settings)',
         '**Support email** (production `/super` → Platform settings, on Vercel too)',
@@ -11118,12 +11324,11 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     // Each of the new words taken out alone: in Razorpay live switch, the server from the
     // production night, no payment before GST invoices, the live keys in web.env, the release, the
     // webhook in a deploy window, its address, its secret in web.env, its install again, Rotation,
-    // up -d's recreate, the alert email, the refund events, the probe and its 400, the Live plans,
-    // the point of no return and payments closed while Vercel serves production; in Launching the
-    // website, the server, production's settings in web.env and how they change, PostHog's GitHub
-    // variables, Vercel's way, the list's lead-in that it hangs from, Cloudflare's DNS, the VPS
-    // release and its smoke tests, Vercel's Release and the release after it; and in part 6, the
-    // Vercel lines of each section.
+    // up -d's recreate, the alert email, the refund events, the probe and its 400, the Live plans
+    // and the checks after the first real payment; in Launching the website, the server,
+    // production's settings in web.env and how they change, PostHog's GitHub variables, the list's
+    // lead-in that it hangs from, Cloudflare's DNS, the VPS release and its smoke tests, and the
+    // release after it; and in part 6, the Vercel lines of each section.
     for (const [from, to, problem] of [
       [
         'On the shared server, where production runs from the production night (The shared server (VPS),\nThe server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14;\nSecrets (VPS)). ',
@@ -11176,16 +11381,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
         '**Create … plan in Razorpay** (live plans are',
         razorpay,
       ],
-      [
-        '**The first real payment** is the point of no return',
-        '**The first real payment**',
-        razorpay,
-      ],
-      [
-        '\n\nWhile Vercel serves production (the way back), payments stay closed: its build and the hosted\nproject issue no GST invoices.',
-        '',
-        razorpay,
-      ],
+      ['**After the first real payment:**', '**After it:**', razorpay],
       [
         ', on the shared server, where production runs from the\nproduction night (The shared server (VPS), The server rehearsal and the cut-over, part 4):',
         ':',
@@ -11193,7 +11389,6 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       ],
       [' in `web.env` (First install, step 14), changed', ', changed', launch],
       ['its copy in `~/incoming` shredded, then\n   `sudo', 'then\n   `sudo', launch],
-      [vercelWay, '', launch],
       [
         'has it (the edited file installed again, its copy in `~/incoming` shredded, then\n   `sudo app-compose menumesh up -d web`):',
         'has it: the edited file installed again, its copy in `~/incoming` shredded, then\n   `sudo app-compose menumesh up -d web`:',
@@ -11201,7 +11396,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       ],
       [
         "PostHog's key and host need nothing on the server: every **VPS build**, the release's too,\n     builds in the GitHub variables `POSTHOG_KEY` and `POSTHOG_HOST` (First install, step 17), the\n     same project",
-        '`NEXT_PUBLIC_POSTHOG_KEY` and `_HOST`: the same project',
+        '`POSTHOG_KEY` and `POSTHOG_HOST`: the same project',
         launch,
       ],
       [
@@ -11210,11 +11405,6 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
         launch,
       ],
       [', whose\n   step 3 runs the smoke tests from this machine', '', launch],
-      [
-        ' While Vercel serves production, it is\n   Actions → Release, typing `production`, which runs them itself.',
-        '',
-        launch,
-      ],
       ['**After the release:**', '**After the Release:**', launch],
       ['the Vercel lines of Razorpay live switch', 'Razorpay live switch', retired],
       ['the Vercel lines of Launching the website', 'Launching the website', retired],
@@ -12063,6 +12253,24 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     }
   });
 
+  it('says which runs give hostwatch’s throttle flag the cause credits, as the server team’s 593bb21 has it, where the restore test explains the flag’s causes (VPS-165)', () => {
+    expect(throttleCause(RUNBOOK)).toEqual([]);
+    const unsaid = (words: string) =>
+      `the restore test doesn’t say which runs give the flag \`credits\`: ${words}`;
+    // 67b74ad's restore test, which named the load and not the 30 minutes or the 24 hours.
+    const sentence = cut(RUNBOOK, ' hostwatch gives the\n  cause `credits`', ' So the line prints');
+    expect(throttleCause(swap(RUNBOOK, sentence, ''))).toEqual(CAUSE_WORDS.map(unsaid));
+    // Each figure, and the commit, wrong alone.
+    for (const [from, to, words] of [
+      ['for 30 minutes in a row', 'for 10 minutes in a row', CAUSE_WORDS[0]],
+      ['ran above 55% of all its vCPUs', 'ran above 50% of all its vCPUs', CAUSE_WORDS[0]],
+      ['within the 24 hours after that', 'within the 12 hours after that', CAUSE_WORDS[1]],
+      ["(the server team's\n  `593bb21`)", "(the server team's\n  `521411e`)", CAUSE_WORDS[2]],
+    ]) {
+      expect(throttleCause(swap(RUNBOOK, from, to))).toEqual([unsaid(words)]);
+    }
+  });
+
   it('compares the Supabase address staging’s image is built with against Vercel staging’s before the staging night, staff staying signed in at step 3 only with the same (VPS-163)', () => {
     expect(sessionAddress(RUNBOOK)).toEqual([]);
     const uncompared = (words: string) =>
@@ -12171,5 +12379,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     expect(secretsByName(rewrapped)).toEqual([]);
     expect(throttleReread(rewrapped)).toEqual([]);
     expect(sessionAddress(rewrapped)).toEqual([]);
+    expect(vercelRetired(rewrapped, workflowReads())).toEqual([]);
+    expect(throttleCause(rewrapped)).toEqual([]);
   });
 });

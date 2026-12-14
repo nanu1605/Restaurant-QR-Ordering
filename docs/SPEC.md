@@ -23,7 +23,7 @@ This document is the single source of truth for the project. Read it **completel
 8. **Never commit secrets.** `.env.local` is gitignored; `.env.example` is committed with every variable documented.
 9. **Money is always integer paise** (`bigint` in Postgres, `number` integers in TS). Never use floating point for money. Format only at display time.
 10. **All business state changes go through Postgres functions** (RPC) defined in migrations (§9.3). UI code never updates order/bill/session status with raw table updates.
-11. **Stop and ask the user** whenever an external account, API key, domain, or paid service is needed (Supabase cloud project, Razorpay, Vercel, Sentry, PostHog, Resend). Use local/test substitutes until then.
+11. **Stop and ask the user** whenever an external account, API key, domain, or paid service is needed (Supabase cloud project, Razorpay, Cloudflare, Sentry, PostHog, Resend). Use local/test substitutes until then.
 12. **Never run migrations or destructive commands against staging/production** without explicit user confirmation in chat. Local database resets are fine.
 13. Make **small, focused commits** per logical unit of work.
 14. If Docker is not running (required for local Supabase), stop and tell the user rather than working around it.
@@ -127,7 +127,7 @@ The user's original wording calls the staff panel the **Worker panel**; use "Wor
 | Language | TypeScript (strict) | Shared types between client and server |
 | Framework | Next.js (latest stable, App Router) | One app serves all four panels |
 | UI | Tailwind CSS + shadcn/ui | Design tokens in §16 |
-| Database | PostgreSQL via Supabase | Region: Mumbai (ap-south-1) for cloud projects |
+| Database | PostgreSQL via Supabase | Region: Mumbai, self-hosted on the shared server for production and ap-south-1 for the hosted staging project (§20) |
 | Auth | Supabase Auth (email + password) | Staff usernames mapped to synthetic emails (§9.5) |
 | Real-time | Supabase Realtime (Postgres Changes) | Staff/admin screens only; customers poll |
 | Storage | Supabase Storage | Menu images, restaurant logos |
@@ -152,7 +152,7 @@ The user's original wording calls the staff panel the **Worker panel**; use "Wor
 | Lint/format | ESLint + Prettier | |
 | Package manager | pnpm | |
 | CI | GitHub Actions | lint, typecheck, unit, db tests, e2e |
-| Hosting | Vercel (app) + Supabase (DB) | Staging and production projects |
+| Hosting | The app as a Docker image on a shared VPS in Mumbai behind Cloudflare, with production's Supabase self-hosted on it and staging's on a hosted Supabase project | §20; Vercel and hosted production until December 2026 (docs/DECISIONS.md VPS-166) |
 
 ---
 
@@ -1279,7 +1279,7 @@ Platform admin records a manual payment (bank transfer/cash/UPI/cheque): amount,
 
 ### 14.6 Reminders and banners
 
-- Daily cron (`/api/cron/daily`, Vercel Cron or Supabase scheduled job, protected by `CRON_SECRET`): email owners for trial ending in 3 days / 1 day, payment failed (daily during grace), access restricted. It first takes the super-admin snapshots (§8.9 metrics), before signups are deleted, and records every step in `cron_runs`. The same cron writes automatic Hindi names that menu edits left missing, deletes website signups older than a week (§8.1 `site_signups`), deletes password reset requests older than a day (§8.1 `password_resets`), and deletes storefront photos of signups that never finished, after a week (§8.2 `storefront_photo_path`). After the reminders, it emails the owners for announcements whose first day it is (docs/DECISIONS.md SA-83), it deletes email log rows older than 30 days (SA-87), it removes the personal data of accounts closed for 30 days (SA-97), and then it deletes data export files past their link's 24 hours or made before that removal (SA-93). Its `razorpay check` step looks in Razorpay for payments and refunds no webhook reported, and flags them for Record from Razorpay (SA-111). Once the app runs on the VPS, the scheduler also calls `/api/cron/jobs` every minute, with the same bearer (docs/DECISIONS.md VPS-25, VPS-29): it builds data exports that wait, writes the Hindi names that still wait, sends the emails of announcements that have started or whose emails have begun, and, as `tax_documents`, issues again the tax invoices and credit notes whose issuing failed, draws their PDFs and sends their emails (SA-109), so that work a restart cut off carries on within minutes. It writes no `cron_runs` rows.
+- Daily cron (`/api/cron/daily`, called by the server's scheduler, protected by `CRON_SECRET`): email owners for trial ending in 3 days / 1 day, payment failed (daily during grace), access restricted. It first takes the super-admin snapshots (§8.9 metrics), before signups are deleted, and records every step in `cron_runs`. The same cron writes automatic Hindi names that menu edits left missing, deletes website signups older than a week (§8.1 `site_signups`), deletes password reset requests older than a day (§8.1 `password_resets`), and deletes storefront photos of signups that never finished, after a week (§8.2 `storefront_photo_path`). After the reminders, it emails the owners for announcements whose first day it is (docs/DECISIONS.md SA-83), it deletes email log rows older than 30 days (SA-87), it removes the personal data of accounts closed for 30 days (SA-97), and then it deletes data export files past their link's 24 hours or made before that removal (SA-93). Its `razorpay check` step looks in Razorpay for payments and refunds no webhook reported, and flags them for Record from Razorpay (SA-111). The scheduler also calls `/api/cron/jobs` every minute, with the same bearer (docs/DECISIONS.md VPS-25, VPS-29): it builds data exports that wait, writes the Hindi names that still wait, sends the emails of announcements that have started or whose emails have begun, and, as `tax_documents`, issues again the tax invoices and credit notes whose issuing failed, draws their PDFs and sends their emails (SA-109), so that work a restart cut off carries on within minutes. It writes no `cron_runs` rows.
 - Admin banners based on `restaurant_access().warning`: "Your trial ends in 3 days — Choose a plan", "Payment failed. Update payment by 18 Sep to keep ordering active", "Ordering is paused because the subscription has lapsed".
 - All data is retained when access is read-only; paying restores full access immediately.
 
@@ -1612,12 +1612,12 @@ Acceptance:
 
 | Item | Choice |
 |---|---|
-| App hosting | Vercel (commercial use requires a paid team plan) today; after the move, a Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-165) |
-| Database | Hosted Supabase today, a paid plan for production before charging (free projects can pause when inactive and have limited backups); after the move, production on self-hosted Supabase (release v0.8.4) on that VPS, with nightly encrypted backups, each sealed with a signature only the backup's key can make, the write-ahead log shipped to the bucket every minute so the database can be rewound to any minute of the last 14 days (a point-in-time recovery), and a monthly restore test and recovery drill (docs/DECISIONS.md VPS-1, VPS-34, VPS-40, VPS-43), and staging on its hosted Supabase project |
-| Region | Mumbai for Supabase; Vercel functions region closest to Mumbai; after the move, Mumbai for both the VPS and the hosted staging project, and the encrypted backups in Cloudflare R2's Asia-Pacific location, outside India (docs/DECISIONS.md VPS-156) |
-| Domains | `menumesh.in` for the app (not `app.<domain>`), `api.menumesh.in` for Supabase after the move, and `staging.menumesh.in` for staging; QR codes use `NEXT_PUBLIC_APP_URL` — print QR codes for real restaurants **only once production is live on `menumesh.in`** |
+| App hosting | A Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-166); Vercel until the move of December 2026, retired after it (VPS-166) |
+| Database | Production on self-hosted Supabase (release v0.8.4) on that VPS, with nightly encrypted backups, each sealed with a signature only the backup's key can make, the write-ahead log shipped to the bucket every minute so the database can be rewound to any minute of the last 14 days (a point-in-time recovery), and a monthly restore test and recovery drill (docs/DECISIONS.md VPS-1, VPS-34, VPS-40, VPS-43); staging on its hosted Supabase project. Hosted production, the database until the move, is retired (VPS-166) |
+| Region | Mumbai for both the VPS and the hosted staging project, and the encrypted backups in Cloudflare R2's Asia-Pacific location, outside India (docs/DECISIONS.md VPS-156) |
+| Domains | `menumesh.in` for the app (not `app.<domain>`), `api.menumesh.in` for production's Supabase, and `staging.menumesh.in` for staging; QR codes use `NEXT_PUBLIC_APP_URL` — print QR codes for real restaurants **only once production is live on `menumesh.in`** |
 | Environments | local → staging → production, separate keys everywhere |
-| Cron | Vercel Cron (or Supabase scheduled function) → `/api/cron/daily` today; after the move to the VPS, a scheduler container calls `/api/cron/daily`, `/api/cron/digest` and, every minute, `/api/cron/jobs` (docs/DECISIONS.md VPS-1, VPS-24, VPS-29, VPS-38) |
+| Cron | A scheduler container on the VPS calls `/api/cron/daily`, `/api/cron/digest` and, every minute, `/api/cron/jobs` (docs/DECISIONS.md VPS-1, VPS-24, VPS-29, VPS-38) |
 | Email | Resend with verified sending domain |
 
 ---
@@ -1702,7 +1702,7 @@ Clean, printed, flat menus photographed straight on read well; the usual failure
 ## 21. Human tasks (only the user can do these)
 
 - Install/enable Docker Desktop with WSL2 integration.
-- Create GitHub repo; Supabase staging/production projects; Vercel account; Sentry; PostHog; Resend; domain.
+- Create GitHub repo; the Supabase staging project; what MenuMesh brings to the shared server, among it the Cloudflare zone, the backup key and bucket, the alerts and the secrets (docs/RUNBOOK.md, The shared server (VPS)); Sentry; PostHog; Resend; domain.
 - Razorpay: account, KYC with a registered business (sole proprietorship is enough to start), bank account, business GST details, generate test and live keys, register webhook URL and secret.
 - Create an Anthropic API account and key for the menu photo import (Phase 7), and set a monthly spend limit.
 - Talk to a CA about GST registration for the SaaS business and about the default tax settings shown to restaurants.

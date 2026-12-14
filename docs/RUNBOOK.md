@@ -5,57 +5,54 @@ Self-hosting on the VPS for the web image and the shared server).
 
 ## Environments
 
-| Environment               | App                         | Database                         | Deploys                           |
-| ------------------------- | --------------------------- | -------------------------------- | --------------------------------- |
-| Local                     | http://localhost:3000       | Supabase CLI (Docker), with seed | `pnpm dev`                        |
-| Staging                   | https://staging.menumesh.in | Supabase project, Mumbai         | automatically, after CI on `main` |
-| Production                | https://menumesh.in         | Supabase project, Mumbai (free)  | the **Release** workflow          |
-| Staging, from the move    | https://staging.menumesh.in | Supabase project, still hosted   | automatically, after CI on `main` |
-| Production, from the move | https://menumesh.in         | Supabase on the same server      | the owner, on the server          |
+| Environment | App                         | Database                              | Deploys                           |
+| ----------- | --------------------------- | ------------------------------------- | --------------------------------- |
+| Local       | http://localhost:3000       | Supabase CLI (Docker), with seed      | `pnpm dev`                        |
+| Staging     | https://staging.menumesh.in | Supabase project, hosted, Mumbai      | automatically, after CI on `main` |
+| Production  | https://menumesh.in         | Supabase on the shared server, Mumbai | the owner, on the server          |
 
-Each environment has its own Supabase project, Vercel project, keys and secrets. Nothing is
-shared. The seed (demo restaurant, demo logins) exists only locally and in CI: deploys never
-push it. From the move (Stop D), both web apps run on one shared server in Mumbai, staging behind a
-password, and production's database is that server's own Supabase stack on
-`https://api.menumesh.in`; staging deploys through the VPS workflows and production by
-`sudo app-deploy` on the server: see The shared server (VPS).
+Each environment has its own Supabase, keys and secrets. Nothing is shared. The seed (demo
+restaurant, demo logins) exists only locally and in CI: deploys never push it. Both web apps run on
+one shared server in Mumbai, staging behind a password (The shared server (VPS)). Staging's
+database, Storage and Auth stay on its hosted Supabase project for good; production's are that
+server's own Supabase stack on `https://api.menumesh.in`. Staging deploys through the VPS workflows
+and production by `sudo app-deploy` on the server (Deploying). Until the move, staging's night on
+1 December 2026 and production's on 2 December, both ran on Vercel with hosted Supabase projects;
+the Vercel parts retired after the 14 days of the way back (The shared server (VPS), The server
+rehearsal and the cut-over, parts 5 and 6; docs/DECISIONS.md VPS-166).
 
 ## Deploying
 
-A deploy is always: apply migrations → build and deploy on Vercel → smoke tests
-(`.github/workflows/deploy.yml`). Neither Vercel project is connected to GitHub (and
-`vercel.json` turns Git deploys off too), so new code never reaches a database that lacks its
-migrations. Don't use Vercel's **Redeploy** or **Create Deployment**: they skip the migrations
-and the version check. Re-run the workflow instead.
+Both environments deploy on the shared server, and every step, the deploy windows and the rollback
+by hand are in The shared server (VPS), Deploys on the VPS. A deploy is always: migrations, then the
+web container switched, then the smoke tests. `app-deploy` runs the migrations before it switches
+anything, and a failed migration switches nothing, so new code never reaches a database that lacks
+its migrations.
 
-- **Staging:** every push to `main` that passes CI deploys staging (the `staging` job in
-  `ci.yml`). It is off until the repository variable `DEPLOY_STAGING` is `true`.
-- **Production:** GitHub → Actions → **Release** → Run workflow, type `production` in the
-  confirm box (optionally a commit; the default is the latest `main`). Only the repository owner
-  can run it, and it refuses a commit whose CI on `main` failed.
-- After a deploy, the smoke tests check that the live site reports the commit just deployed
-  (`/api/health` → `version`).
-- Before them, the step "Wait for the deployment to go live" waits for Vercel to put the
-  deployment live (`pnpm vercel:wait`, docs/DECISIONS.md P10-18). When Vercel blocks, cancels or
-  fails it, the step fails within a minute with Vercel's state, its reason and a link to the
-  deployment; Blocked means a check on
-  Vercel's side refused it (on 24 November 2026, the commit-author check), so fix that, then re-run
-  the workflow. A deployment that isn't live 10 minutes in fails the step with the last state seen.
-- Pages already open (staff tablets, guests' phones) keep their navigations, server actions and
-  the guest orders poll on the deployment that served them, for up to 7 days (Skew Protection);
-  they move to the new one on their next reload. So an old deployment keeps running for a week:
-  see the migration, rollback and secret rules below.
-- A page that does reach a newer build (open for more than 7 days, or past a Skew Protection
-  Threshold) is refused its next server action and refreshes onto the new build. The worker panel,
-  the live board (`/admin/live`) and guests' phones do it by themselves on their next tap: the
-  guest's cart and the kitchen's dish moves are kept, and anything else is tapped again (a guest's
-  second Place order reuses the first order's key, so a reply lost in the deploy doesn't give a
-  second order). Admin, super, the website and login show "A new version is ready" with a
-  **Refresh** button that cannot be closed: the tap that met the newer build stays pending behind it
-  and the page keeps what was typed, so copy anything typed first, then press Refresh. The toast
-  also says that anything just changed was not saved, and nothing will be until Refresh: from that
-  first tap the page's buttons, switches, menu items, drag handles and selects stop taking taps and
-  dim, so that nothing looks saved that was not (links, typed text, tabs, the buttons that only
+- **Staging:** every merge to `main` that passes CI builds staging's image (**VPS build**) and
+  deploys it on the server (**VPS deploy staging**), whose smoke job then tests staging with its
+  password.
+- **Production:** the owner runs Actions → **VPS release** (a new version, optionally a commit of
+  `main`, and `production` in the confirm box; only the repository owner can run it, and it refuses
+  a commit whose CI on `main` failed), then `sudo app-deploy` on the server with the two references
+  its summary prints, then the smoke tests from this machine (Deploys on the VPS, Production).
+- The smoke tests check that the live site reports the commit just deployed (`/api/health` →
+  `version`).
+- A deploy replaces the web container, so no older build keeps running: each build has new server
+  action ids (docs/DECISIONS.md VPS-10). A page opened before it (staff tablets, guests' phones) is
+  refused its next server action and refreshes onto the new build; until then its polls and the
+  live board's direct Supabase reads run the old browser code against the new build, so keep the
+  JSON of `/t/<token>/session` and `/super/alerts`, and the tables the board reads, additive, like
+  migrations (VPS-11).
+- The worker panel, the live board (`/admin/live`) and guests' phones refresh by themselves on their
+  next tap: the guest's cart and the kitchen's dish moves are kept, and anything else is tapped
+  again (a guest's second Place order reuses the first order's key, so a reply lost in the deploy
+  doesn't give a second order). Admin, super, the website and login show "A new version is ready"
+  with a **Refresh** button that cannot be closed: the tap that met the newer build stays pending
+  behind it and the page keeps what was typed, so copy anything typed first, then press Refresh. The
+  toast also says that anything just changed was not saved, and nothing will be until Refresh: from
+  that first tap the page's buttons, switches, menu items, drag handles and selects stop taking taps
+  and dim, so that nothing looks saved that was not (links, typed text, tabs, the buttons that only
   open a menu or a sheet, such as the panel's navigation on a phone, and the toast's Refresh keep
   working; a keyboard or a screen reader can still press a control, which is never sent either). A
   link on the page, or Back, loads the new build in full too, typed text lost as with Refresh, and a
@@ -66,28 +63,22 @@ and the version check. Re-run the workflow instead.
 
 ### One-time setup per environment
 
-1. **Supabase:** a project in Mumbai (`ap-south-1`); staging in its own free organization (a
-   Pro organization bills every extra project's compute). Note the project ref and the database
-   password. In Authentication: sign-ups and anonymous sign-ins off, minimum password length 8,
-   TOTP on, Site URL = the app URL, and the sign-up and sign-in rate limit raised to 1000 per 5
-   minutes (every staff login comes from the app's servers, so they share IPs; the VPS's own Auth
-   gets the visitor's address instead, docs/DECISIONS.md VPS-4).
-2. **Vercel:** a project (`menumesh-staging` or `menumesh`) on the Pro team, imported from
-   GitHub (that first deploy may fail) and then disconnected from it: Settings → Git →
-   **Disconnect** (the pipeline deploys with the CLI; a connected project once deployed a push to
-   production despite `vercel.json`), Node.js 24.x, Settings → Advanced → Skew Protection on (the default for new
-   projects) with a maximum age of 7 days, the domain attached, and the environment variables below
-   under "Production" (a staging project's production is staging). `NEXT_PUBLIC_*`,
-   `STAFF_EMAIL_DOMAIN`, `SENTRY_ORG` and `SENTRY_PROJECT` are of type Config, because the
-   pipeline's build reads them, and the rest are Secret: the pipeline's build only gets
-   placeholders for Secret values, which the app reads at runtime instead.
+1. **Supabase:** staging's is a hosted project in Mumbai (`ap-south-1`), in its own free
+   organization (a Pro organization bills every extra project's compute), which stays staging's
+   database, Storage and Auth for good. In its Authentication: sign-ups and anonymous sign-ins
+   off, minimum password length 8, TOTP on, Site URL = the app URL, and the sign-up and sign-in
+   rate limit raised to 1000 per 5 minutes (every staff login comes from the app's servers, so they
+   share IPs). Its session pooler login is the server's `STAGING_DB_*` in `.env`, which
+   `migrate-staging` uses, and its CA certificate is in `config/migrate/` (First install, step 5;
+   Secrets (VPS)). Production's is the server's own stack, whose Auth `compose.yml` sets up the
+   same way and gives the visitor's address instead (docs/DECISIONS.md VPS-4, VPS-34).
+2. **The server:** both web apps, production's Supabase, the schedulers and the backups run on the
+   shared server, set up once for both environments (The shared server (VPS), First install), each
+   environment's settings in its own env file (Environment variables, below).
 3. **GitHub** → Settings → Secrets and variables → Actions (repository level: a free plan's
-   private repository has no environment secrets). Once: the secrets `VERCEL_TOKEN`,
-   `VERCEL_ORG_ID` and `SENTRY_AUTH_TOKEN` (the build uploads source maps with it). Per target,
-   with the prefix `STAGING_` or `PRODUCTION_`: the secrets `…SUPABASE_ACCESS_TOKEN` (Supabase
-   account → Access Tokens: a token scoped to that target's project only), `…SUPABASE_PROJECT_REF`,
-   `…SUPABASE_DB_PASSWORD` and `…VERCEL_PROJECT_ID`, and the variable `…APP_URL`. Then the
-   variable `DEPLOY_STAGING` = `true` turns on staging deploys.
+   private repository has no environment secrets): the secret `SENTRY_AUTH_TOKEN` (the build
+   uploads source maps with it), and the VPS workflows' other secrets and variables (Secrets
+   (VPS), GitHub).
 4. **Sentry and PostHog** (once, shared by both environments): a Sentry project for Next.js
    with IP addresses not stored and the data scrubber on, and an organization token for
    `SENTRY_AUTH_TOKEN`; a PostHog project with client IP data discarded. Both talk to their own
@@ -98,18 +89,17 @@ and the version check. Re-run the workflow instead.
    and test users, add the event property `$host` equals `menumesh.in`, turn on Enable this
    filter on all new insights, then Turn on for existing insights. Every event, from the browser
    or the server, carries `$host`. Staging events still show in Activity.
-5. **Backups** (production, while on Supabase's free plan): the secret `BACKUP_PASSPHRASE`, a
-   long random passphrase also kept in the owner's password manager, and, once production exists,
-   the variable `BACKUP_PRODUCTION` = `true` (see Backups and restore).
+5. **Backups:** production's are the server's (First install, steps 1 to 3 and 18; Backups and
+   restore (VPS)); staging's hosted project has none (Backups and restore).
 6. **Uptime:** a monitor on `https://<app>/api/health` every minute, alerting by email or phone.
    It answers 200 with `"db":"ok"`, or 503 when the database can't be reached.
 
-### Environment variables (Vercel)
+### Environment variables
 
 | Variable                                        | Staging                         | Production                 |
 | ----------------------------------------------- | ------------------------------- | -------------------------- |
 | `NEXT_PUBLIC_APP_URL`                           | `https://staging.menumesh.in`   | `https://menumesh.in`      |
-| `NEXT_PUBLIC_SUPABASE_URL`, keys                | staging project                 | production project         |
+| `NEXT_PUBLIC_SUPABASE_URL`, keys                | the hosted staging project      | the server's own stack     |
 | `STAFF_EMAIL_DOMAIN`                            | `staging.menumesh.in`           | `menumesh.in`              |
 | `CUSTOMER_COOKIE_SECRET`                        | 32+ random bytes                | different 32+ random bytes |
 | `RAZORPAY_KEY_ID`, `_SECRET`, `_WEBHOOK_SECRET` | test keys                       | live keys                  |
@@ -124,20 +114,26 @@ and the version check. Re-run the workflow instead.
 | `RESEND_WEBHOOK_SECRET`                         | optional, bounce reports        | its own webhook's secret   |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `_HOST`              | the project key and region host | same                       |
 
-Generate a secret with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
-`NEXT_PUBLIC_*` values are built into the app: change them, then deploy again.
+On the server, staging's values are in `env/web-staging.env` and production's in `env/web.env`
+(Secrets (VPS); each template in `deploy/vps/env/` explains its lines). `compose.yml` sets two from
+`.env` itself: `CRON_SECRET` (`.env`'s `STAGING_CRON_SECRET` for staging) and production's
+`SUPABASE_SECRET_KEY`. A changed value reaches the app only by `up -d` of its service (Secrets
+(VPS), Rotation). The `NEXT_PUBLIC_*` values are built into each image by **VPS build**, the
+addresses, keys and projects from the GitHub variables (Secrets (VPS), GitHub), and so are
+`SENTRY_ORG` and `SENTRY_PROJECT`, for the source maps (the env files hold them too, for System
+health): change one there, then build and deploy again. Generate a secret with
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
 
-Two server-only variables are for the VPS and stay empty on Vercel: `SUPABASE_INTERNAL_URL` and
-`SUPABASE_FORWARD_CLIENT_IP` (docs/DECISIONS.md VPS-20 and VPS-4; see The web image below).
+Two server-only variables are production's alone, set by `compose.yml` for its `web`:
+`SUPABASE_INTERNAL_URL` and `SUPABASE_FORWARD_CLIENT_IP` (docs/DECISIONS.md VPS-20 and VPS-4; see
+The web image below).
 
-### The web image (Docker, not live yet)
+### The web image (Docker)
 
-The web app also builds as a Docker image, for the planned move to a shared VPS (docs/DECISIONS.md,
-Self-hosting on the VPS). **Nothing deploys it yet: Vercel stays the live host, for staging and
-production, until the cut-over (Stop D).** The compose project, the gateway, the Caddy site file,
-the scheduler, backups, and the image build and deploys in GitHub Actions are written and rehearsed,
-and switched off until the server exists: The shared server (VPS), below. This section is how to
-build the image and check it on this machine.
+The web app builds as a Docker image, which the shared server runs for both environments
+(docs/DECISIONS.md, Self-hosting on the VPS): GitHub Actions builds it (**VPS build**, **VPS
+release**) and `app-deploy` deploys it (The shared server (VPS), Deploys on the VPS). This section
+is how the image is built and how to check it on this machine.
 
 `Dockerfile` builds the Next.js standalone server on Node 24 (Debian 13), run as the non-root `node`
 user on port 3000. It makes one image per environment, because `NEXT_PUBLIC_*` values are built in
@@ -154,13 +150,13 @@ missing required one fails the build with `error: build argument NAME is require
 | `DEPLOYMENT_ID`                        | required | one per build, not per commit                                      |
 | `NEXT_PUBLIC_SENTRY_DSN`               | optional | the project's DSN                                                  |
 | `NEXT_PUBLIC_SENTRY_ENVIRONMENT`       | optional | `staging` or `production`; required with a DSN                     |
-| `NEXT_PUBLIC_POSTHOG_KEY`, `_HOST`     | optional | as on Vercel                                                       |
+| `NEXT_PUBLIC_POSTHOG_KEY`, `_HOST`     | optional | the project key and region host                                    |
 | `SENTRY_ORG`, `SENTRY_PROJECT`         | optional | for the source map upload, and at run time for System health       |
 | `SENTRY_RELEASE`                       | optional | defaults to the commit                                             |
 
 `NEXT_PUBLIC_SUPABASE_URL` is never the internal address (VPS-20). `DEPLOYMENT_ID` takes letters,
 digits, `-` and `_` only (`next build` refuses a dot, so the Dockerfile stops the build first), and
-is made as `<commit 12>-<run id>-<attempt>`, as `deploy.yml` does for Vercel. The Dockerfile sets
+is made as `<commit 12>-<run id>-<attempt>`, as **VPS build** makes it. The Dockerfile sets
 `NEXT_OUTPUT=standalone` itself. The one secret is `sentry_auth_token`, a BuildKit secret
 (`--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN`) and never an argument, because arguments
 show in `docker history`; without it no source maps are made or uploaded. Env files cannot reach
@@ -168,8 +164,8 @@ the build (`.dockerignore` is an allowlist, and the build stops if one gets in).
 shows two `[site] plans not loaded for the home page` traces: the build has no
 `SUPABASE_SECRET_KEY` by design, so they are harmless.
 
-- **Runtime variables:** the container takes the server-only variables of Environment variables
-  (Vercel), as listed in `src/lib/env.server.ts` and explained in `.env.example`. Of the build
+- **Runtime variables:** the container takes the server-only variables of Environment variables,
+  as listed in `src/lib/env.server.ts` and explained in `.env.example`. Of the build
   arguments, `SENTRY_ORG` and `SENTRY_PROJECT` are runtime variables too: with `SENTRY_READ_TOKEN`
   they are what System health reads for Sentry's issues, and without them its Sentry card says
   "Not set up". Two are for the VPS: `SUPABASE_INTERNAL_URL` (the address the server calls Supabase
@@ -238,20 +234,16 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   - Docker's health check calls `/api/health`, which reaches the database: the deploy waits up to
     120 s for healthy, and a database outage turns the container unhealthy without restarting it
     (VPS-17).
-  - The daily cron and digest routes (`maxDuration` 300 and 60 on Vercel, ignored elsewhere) can
-    outlast Cloudflare's 100 s, so the scheduler calls the web container directly, not through
-    Cloudflare (VPS-22).
-- **After the move:** until the Vercel parts retire, 14 days after the production night (The server
-  rehearsal and the cut-over, part 6), the Vercel rules in this runbook stay: the live deploy path
-  until each environment's night, and its way back after it (Deploying, One-time setup, the
-  variables, the 7-day migration rule, Rolling back, Rotating secrets, Restore from an export and
-  the Razorpay live switch). After the move a deploy replaces the container, so the live screens
-  refresh on their next tap and the other pages offer Refresh (VPS-8), and until then their polls
-  and the board's direct Supabase reads run the old browser code against the new build: keep their
-  JSON and the tables the board reads additive, like migrations (VPS-11). Production deploys are
-  run by the owner on the server, `sudo app-deploy menumesh production <prod-ref> <migrate-ref>`;
-  staging deploys from GitHub after a merge to `main` (VPS-23). How, and when not to deploy: The
-  shared server (VPS), Deploys on the VPS.
+  - The daily cron and digest routes can outlast Cloudflare's 100 s (their `maxDuration`, 300 and
+    60, was Vercel's limit; the standalone server ignores it), so the scheduler calls the web
+    container directly, not through Cloudflare (VPS-22).
+- **Deploys on the server:** a deploy replaces the container, so the live screens refresh on their
+  next tap and the other pages offer Refresh (VPS-8), and until then their polls and the board's
+  direct Supabase reads run the old browser code against the new build: keep their JSON and the
+  tables the board reads additive, like migrations (VPS-11). Production deploys are run by the
+  owner on the server, `sudo app-deploy menumesh production <prod-ref> <migrate-ref>`; staging
+  deploys from GitHub after a merge to `main` (VPS-23). How, and when not to deploy: The shared
+  server (VPS), Deploys on the VPS.
 - **Checking an image here** (Docker Desktop, `pnpm db:start`, and `.env.local` pointing at the
   local stack):
   - `pnpm docker:build [--tag menumesh-web:local] [--deployment-id <id>]` builds it with the local
@@ -299,14 +291,17 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
 ## Database migrations
 
 - Every schema change is a new file in `supabase/migrations`, tested locally and in CI first.
-- Old code keeps running against the new schema: for the minute between migrating and
-  deploying, and for pages opened before a deploy, up to 7 days after it. So a migration must not
-  break any deployment from the last 7 days: add columns, tables and functions freely; rename or
-  drop only once no deployment from the last 7 days uses the old name.
+- Old code keeps running against the new schema: the release before, for the minutes between the
+  migrations and the switch of the web container, and again after a rollback by hand, which undoes
+  no migration (The shared server (VPS), Deploys on the VPS); and pages opened before a deploy,
+  until their next tap (Deploying). So migrations stay backward-compatible for one release: add
+  columns, tables and functions freely; rename or drop only once the release before no longer uses
+  the old name.
 - There are no down migrations. To undo, write a new migration; but after a recovery past a bad
   release on the shared server, a rewind or a night from before it, make its harmful migration
   harmless in its own file instead (Backups and restore (VPS), Disaster recovery, step 7).
-- To see what a deploy would apply: `pnpm exec supabase link --project-ref <ref>` then
+- To see what a staging deploy would apply to hosted staging:
+  `pnpm exec supabase link --project-ref <staging's ref>` then
   `pnpm exec supabase db push --dry-run`.
 - **Once per environment after the super-admin metrics migration** (stop 12b,
   `20261015100100_metrics_snapshots.sql`): fill past days' usage in that project's Supabase SQL
@@ -324,33 +319,32 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
 
 ## Rolling back
 
-- **App:** Vercel → the project → Deployments → the last good one → **Instant Rollback**. It is
-  instant and keeps the database as it is (fine, since migrations are backward-compatible). It
-  also stops new production deploys from going live: after the fix is released, press **Undo
-  Rollback** on the project page (or run `vercel promote <new deployment URL>`). Until then the
-  deploy fails, because the live site stays on the old commit: its wait gives up after 10 minutes
-  (naming the rollback), or the smoke tests find the old commit.
-- **Pages already open on the bad deployment keep using it** (Skew Protection, up to 7 days); a
-  rollback doesn't stop them. When it must stop at once (wrong data, a security hole), delete the
-  bad deployment (Deployments → ⋯ → Delete) and ask staff to reload their tablets; release the fix
-  with `vercel promote <fix URL>` (Undo Rollback would bring back the deleted one). Otherwise,
-  once the fix is live, open its deployment → ⋯ → **Skew Protection Threshold** → **Set**: older
-  deployments stop answering, and open pages refresh onto the fix on their next tap (the live
-  screens by themselves, other pages through a Refresh button; docs/DECISIONS.md VPS-8).
-- **Database:** a forward-fix migration through the normal pipeline. Restoring a backup is for
-  lost data, not bad code (see Backups).
+- **App:** production's previous image deployed again on the server (The shared server (VPS),
+  Deploys on the VPS, Rolling back by hand): `deploys.log` names it, and one still on the server
+  needs no token. It keeps the database as it is, which is fine, since migrations stay
+  backward-compatible for one release (Database migrations). The rollback replaces the container,
+  so the bad build stops answering at once, and open pages meet the earlier build at their next
+  tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
+  button: Deploying; docs/DECISIONS.md VPS-8).
+- **Database:** a forward-fix migration through a normal release. Restoring a backup is for lost
+  data, not bad code (Backups and restore (VPS)).
 
 ## Incidents
+
+The SQL editor named below is hosted staging's, in its Supabase dashboard. Production's stack on
+the server has none (no Studio: docs/DECISIONS.md VPS-34), so production's SQL goes through `psql`
+in `db`, as The first platform admin (production) runs it:
+`sudo app-compose menumesh exec -T db psql -U supabase_admin -d postgres -c "<SQL>"`.
 
 - **Live updates stop (Realtime down):** boards refetch every 30 seconds on their own and show
   "Reconnecting…"; staff can refresh. Guests' order pages poll every 10 seconds anyway.
 - **A tablet loses Wi-Fi:** dish moves are kept on the tablet and sent when it is back; other
   actions are disabled until then.
-- **Database paused** (Supabase's free plan, after 7 days without use; staging or a production
-  not yet in use): the site and deploys fail. Supabase → the project → **Restore project**.
-- **Health 503 with `Invalid API key`** in Vercel's function log: `SUPABASE_SECRET_KEY` belongs
-  to another Supabase project. Put in the project's own key and deploy again: a changed variable
-  reaches only new deployments.
+- **Staging's database paused** (Supabase's free plan pauses the hosted staging project after 7
+  days without use): staging and its deploys fail. Supabase → the project → **Restore project**.
+- **Health 503 with `Invalid API key`** in the web container's lines (Deploys on the VPS, The
+  journal): its `SUPABASE_SECRET_KEY` belongs to another Supabase project. Put in the project's own
+  key, then `up -d` its service (Secrets (VPS), Rotation): a `restart` keeps the old value.
 - **A daily cron step failed:** `cron_runs` has one row per step with `ok` and the error in
   `detail` (SQL editor: `select * from cron_runs order by started_at desc limit 20;`). Each step
   is independent; the next night's run repeats it. If `metrics snapshot` failed, the day's
@@ -420,7 +414,7 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   minute, so look at why it stopped. The `[announcements]` lines in the logs say: Resend unavailable
   (the minute job's run ends and the next minute tries again; a save's or the daily run goes on past
   one such answer and ends at the third since an email last went, and where no minute job runs, as
-  on Vercel, the rest waits for the next save or the 03:00 run), a pair refused, or "three emails
+  locally, the rest waits for the next save or the 03:00 run), a pair refused, or "three emails
   refused in a row, so none goes for 30 minutes: check EMAIL_FROM". A refused pair is in
   `announcement_email_failures` (with Resend's answer and `tries`) and is left alone for 20 hours,
   and `email_log` (`/super` → Health) shows every send. After fixing `EMAIL_FROM` or the sending
@@ -439,9 +433,11 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   kind 400, and `{"ok":false}` with 500 means it could not ask the database. It writes no
   `cron_runs` rows, so System health doesn't show it: the scheduler's heartbeat monitor is its
   alarm.
-- **Database or Vercel down:** the health monitor alerts. Tell pilot restaurants to switch to
-  paper order pads and bill by hand until it is back; nothing already recorded is lost. Check
-  status.supabase.com and vercel-status.com.
+- **Database or server down:** the health monitor alerts. Tell pilot restaurants to switch to
+  paper order pads and bill by hand until it is back; nothing already recorded is lost. For
+  production, hostwatch's alerts and the journal say what is wrong (The shared server (VPS), Logs
+  and alerts (VPS)), and a server that cannot run is recovered as Backups and restore (VPS),
+  Disaster recovery, has it; for staging's database, check status.supabase.com.
 - **A Razorpay webhook failed:** `/super` → **Webhooks** shows it; **Reprocess** runs it again.
   Razorpay also retries on its own for a day.
 - **Create … plan in Razorpay says `401: {"error":"Unauthorized"}`:** Subscriptions isn't
@@ -474,16 +470,19 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   (a job missed when nothing ran for 26 hours, a step that didn't finish), webhooks, every email
   sent (find one address's emails there, e.g. "did my reset code go out?"), Sentry's issues of
   the day, database and storage size, menu imports this month, and the commit each environment
-  runs. Failures also show on Home. To see how full the database and storage are, enter the
-  Supabase plan's limits in Platform settings (in MB; the Pro plan's 8 GB is 8192).
+  runs. Failures also show on Home. To see how full the database and storage are, enter limits in
+  Platform settings (in MB): no Supabase plan sets them for production on the server, so set the
+  size at which System health should warn, or leave them empty.
   - Sentry's issues need `SENTRY_READ_TOKEN`: in Sentry, Settings → Auth Tokens (personal) or
-    an internal integration, with the **event:read** scope only. Set it in Vercel for both
-    environments (`SENTRY_ORG` and `SENTRY_PROJECT` are already there) and deploy.
+    an internal integration, with the **event:read** scope only. Set it, with `SENTRY_ORG` and
+    `SENTRY_PROJECT`, in `web.env` and `web-staging.env`, then `up -d web` and `web-staging`
+    (Secrets (VPS), Rotation).
   - Bounce reports: in Resend, Webhooks → Add endpoint
     `https://<domain>/api/webhooks/resend` with the events `email.bounced`,
     `email.complained`, `email.failed` and `email.suppressed`; copy its signing secret
-    (`whsec_…`) into `RESEND_WEBHOOK_SECRET` for that environment and deploy. Staging and
-    production each have their own endpoint and secret.
+    (`whsec_…`) into `RESEND_WEBHOOK_SECRET` in that environment's env file, then `up -d` its
+    service (Secrets (VPS), Rotation). Staging and production each have their own endpoint and
+    secret.
 
 ## Onboarding a restaurant
 
@@ -817,94 +816,49 @@ documents wait unissued (`SERIES_FULL`) until a series is added.
 A whole restore needs nothing: the VPS's base backup and WAL (Backups and restore (VPS)) are a
 physical copy, and a whole dump loads its data before it makes its triggers. A data-only load runs
 with the triggers off: `pg_restore --data-only --disable-triggers`, or
-`set session_replication_role = replica` first, as Backups and restore, Restore from an export,
-step 4 does. With them on, its payments would issue invoices again or be refused, and a truncate
-reaching the invoice tables is refused (docs/DECISIONS.md SA-103).
+`set session_replication_role = replica` first, as the Supabase CLI's data dump does at its start.
+With them on, its payments would issue invoices again or be refused, and a truncate reaching the
+invoice tables is refused (docs/DECISIONS.md SA-103).
 
 ## Rotating secrets
 
-On Vercel, as today. On the shared server, from the move: The shared server (VPS), Secrets (VPS).
+The provider's side of each secret. The server's side is The shared server (VPS), Secrets (VPS),
+Rotation: the env file (`env/web.env` for production, `env/web-staging.env` for staging) installed
+again and its copy in `~/incoming` shredded, then `up -d` of the services that read it, which
+recreates them (a `restart` keeps the old values), so nothing keeps running with the old value.
 
-| Secret                        | Where                                 | What happens                                                                              |
-| ----------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `SUPABASE_SECRET_KEY`         | Supabase → API keys, then Vercel      | Create a new secret key, set it in Vercel, deploy, then revoke the old one.               |
-| `CUSTOMER_COOKIE_SECRET`      | Vercel                                | Phones get new device ids: they can't cancel dishes ordered before.                       |
-| `RAZORPAY_KEY_SECRET`         | Razorpay dashboard, then Vercel       | Regenerate, set, deploy. Checkout keeps working with the new pair.                        |
-| `RAZORPAY_WEBHOOK_SECRET`     | Razorpay webhook settings and Vercel  | Change both together; events in between fail and are retried by Razorpay.                 |
-| `CRON_SECRET`                 | Vercel                                | Vercel Cron sends the new one after the next deploy.                                      |
-| `RESEND_API_KEY`, import keys | the provider, then Vercel             | Create the new key, set, deploy, delete the old key.                                      |
-| `RESEND_WEBHOOK_SECRET`       | Resend webhook settings and Vercel    | Roll it in Resend, set, deploy; reports in between are refused and retried by Resend.     |
-| `SENTRY_READ_TOKEN`           | Sentry, then Vercel                   | Create the new token, set, deploy, revoke the old one.                                    |
-| GitHub deploy secrets         | GitHub repository secrets             | Replace; the next deploy uses them.                                                       |
-| `BACKUP_PASSPHRASE`           | GitHub repository secrets             | New backups use it; keep the old one while its backups (30 days) matter.                  |
-| `…SUPABASE_ACCESS_TOKEN`      | Supabase → Access Tokens, then GitHub | Create a token scoped to that target's project, replace the secret, revoke the old token. |
-
-After changing any Vercel variable, deploy again (a Release for production). Each deployment
-keeps the values it was built with, and pages opened before the deploy keep using the old one for
-up to 7 days, so after deploying a rotated secret set the new deployment's **Skew Protection
-Threshold** (Deployments → ⋯) before revoking or deleting the old value.
+| Secret                        | Where                                         | What happens                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SUPABASE_SECRET_KEY`         | staging: hosted staging's Supabase → API keys | Create a new secret key, set it in `web-staging.env`, `up -d web-staging`, then revoke the old one. Production's: Rotation.                                        |
+| `CUSTOMER_COOKIE_SECRET`      | the env file                                  | Phones get new device ids: they can't cancel dishes ordered before; signup and Forgot password codes and Team invite links given out before are refused (VPS-163). |
+| `RAZORPAY_KEY_SECRET`         | Razorpay dashboard, then the env file         | Regenerate, set, `up -d`. Checkout keeps working with the new pair.                                                                                                |
+| `RAZORPAY_WEBHOOK_SECRET`     | Razorpay webhook settings and the env file    | Change both together (production's: Rotation); events in between fail and are retried by Razorpay.                                                                 |
+| `CRON_SECRET`                 | `.env` (`CRON_SECRET`, `STAGING_CRON_SECRET`) | Rotation: the web container and its scheduler `up -d` together.                                                                                                    |
+| `RESEND_API_KEY`, import keys | the provider, then the env file               | Create the new key, set, `up -d`, delete the old key.                                                                                                              |
+| `RESEND_WEBHOOK_SECRET`       | Resend webhook settings and the env file      | Roll it in Resend, set, `up -d`; reports in between are refused and retried by Resend.                                                                             |
+| `SENTRY_READ_TOKEN`           | Sentry, then both env files                   | Create the new token, set, `up -d`, revoke the old one.                                                                                                            |
+| GitHub secrets                | GitHub repository secrets                     | Replace; the next run uses them. The VPS ones (the deploy key, the Access token, staging's password): Rotation.                                                    |
 
 ## Backups and restore
 
-As on hosted Supabase today. On the shared server, from the move: The shared server (VPS), Backups
-and restore (VPS).
+Production's backups and restores are the server's: The shared server (VPS), Backups and restore
+(VPS), with the nightly backup, WAL shipping, the monthly restore test and point-in-time drill, and
+disaster recovery.
 
-- **Production starts on Supabase's free plan, which keeps no backups.** The **Backup** workflow
-  exports it every night at 02:00 IST once the variable `BACKUP_PRODUCTION` is `true` (Actions →
-  Backup → Run workflow makes one at any time, for staging too). Each run keeps one encrypted file
-  for 30 days (the run's Artifacts), holding the app's data and the logins (`public` and `auth`)
-  and the list of applied migrations. Not in it: uploaded files (menu photos, logos), which owners
-  re-upload after a restore. Only the `BACKUP_PASSPHRASE` opens it: keep the passphrase in the
-  owner's password manager. GitHub's free plan stores 500 MB of run files; lower
-  `retention-days` in `backup.yml` if they approach it. A failed night emails the owner.
-- **Supabase Pro** (before the first charge, see Razorpay live switch) adds daily backups for 7
-  days (Database → Backups; point-in-time recovery is a paid add-on). Keep the nightly export as a
-  second copy. **Restore in place:** Database → Backups → pick a day → Restore; the project is down
-  for minutes to hours and everything after the backup is lost, so tell restaurants first.
-- **Restore from an export** into a new project (rehearsed locally, Phase 10 Stop B):
-  1. Download the run's artifact (a zip; `gh run download <run id>` unpacks it), then in Git Bash
-     `gpg --pinentry-mode loopback --output backup.tar.gz --decrypt menumesh-production-<date>.tar.gz.gpg`
-     (it asks for the passphrase) and `tar xzf backup.tar.gz`: `data.sql` and `migrations.txt`.
-  2. Create a new Supabase project and set it up as in One-time setup. On the free plan the
-     account's two free projects are staging and production: pause staging first (its Settings →
-     General → Pause project, and restore it afterwards), or move production to Pro.
-  3. Apply the migrations at the backup's version: the newest row of `migrations.txt` with a
-     value in the **Remote** column (a row with an empty Remote was on `main` but never released:
-     skip it). `git log --diff-filter=A --format=%H -- supabase/migrations/<version>_*.sql` gives
-     the commit that added it. `git switch --detach <commit>`, then
-     `pnpm exec supabase link --project-ref <new ref>` and `pnpm exec supabase db push`, then
-     `git switch main`.
-  4. Load the data. With the local stack running (`pnpm db:start`, for its `psql`) and the new
-     project's session-pooler connection string (Connect → Session pooler):
-     `docker exec -i supabase_db_tableorder psql "<connection string>" -v ON_ERROR_STOP=1 --single-transaction -c "set session_replication_role = replica" -c "truncate public.plans, public.platform_settings cascade" -f - < data.sql`
-     (the migrations insert default plans and settings; the backup has the real ones). It is one
-     transaction: an error loads nothing, so fix it and run it again. No trigger fires in it: the
-     first `-c` turns them off for the session, as the Supabase CLI's data dump does at its start,
-     so the truncate, whose cascade reaches the GST invoice tables, isn't refused, and the
-     payments and refunds it loads issue no tax invoice or credit note again (docs/DECISIONS.md
-     SA-103; GST invoices, Restores).
-  5. Point the Vercel variables (Supabase URL and keys) and the `PRODUCTION_SUPABASE_*` secrets at
-     the new project, then Release. Then open the new deployment → ⋯ → **Skew Protection
-     Threshold** → **Set**, pause the old project if it still runs, and ask staff to reload their
-     tablets: pages opened before the Release would otherwise keep using the old project for up
-     to 7 days. Everyone signs in again; passwords still work. If an authenticator code is
-     refused, delete that user's factor (Authentication → Users) and enrol again.
-- **Drill:** after big schema changes, export staging (Run workflow → `STAGING`) and restore it
-  into a throwaway project the same way, then delete the throwaway (on the free plan, pause
-  staging while the throwaway exists, then restore it). A restore target's Auth must be at least
-  the backup's version: a new hosted project always is; a local stack isn't unless it runs the
-  hosted versions (copy the linked project's `supabase/.temp/*-version` files).
+Staging's database stays on its hosted Supabase project, whose free plan keeps no backups, and
+nothing exports it since the hosted projects' **Backup** workflow went with the Vercel parts (The
+shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIONS.md VPS-166).
 
 ## The shared server (VPS)
 
-From the move, both web apps and production's Supabase run on one shared server, a Hostinger KVM 4
-in Mumbai, as the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and
-Cloudflare (docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-165 for the kit). The server team's
-host scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
+Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
+the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-166 for the kit). The server team's host
+scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
-`deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. Vercel stays
-the live host until the cut-over (The server rehearsal and the cut-over, below), and the CI jobs
-stay off until the two variables below are set.
+`deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server
+has been the live host since the cut-over (The server rehearsal and the cut-over, below), and the
+CI jobs run while the two variables below are `true`, as both are since the staging night.
 The server team's runbooks in their repository (`docs/runbooks/server.md`, `edge.md`, `backups.md`,
 `launch.md`, `cloudflare.md`) have the steps that are theirs.
 
@@ -923,7 +877,7 @@ The server team's runbooks in their repository (`docs/runbooks/server.md`, `edge
   the secrets and env files, the compose and site files through `app-apply`, the services,
   production's deploys and the restore tests; and, off the server, the Cloudflare zone with its
   origin pulls' CA and client certificate, and the GitHub settings.
-- **CI**, once switched on, builds the images and deploys staging.
+- **CI** builds the images and deploys staging.
 
 The admin writes `/etc/apps/menumesh.conf` (root, 0644) as below; the server team's
 `apps/app.conf.example` explains each line. It is `deploy/vps/test/menumesh.conf`, the file
@@ -1040,7 +994,9 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
    record of each whole night's id that a recovery names, and of the month's copy each names
    (Disaster recovery, step 2). Try each monitor's alert once before the first night, with its own
    test notification, so that a missed ping is known to reach the owner.
-4. **Production's locale**, one read-only query in hosted production's SQL editor:
+4. **Production's locale**, checked once, before the first install, with one read-only query in
+   hosted production's SQL editor (that project is gone since The server rehearsal and the
+   cut-over, part 6):
 
    ```sql
    select datname, datlocprovider, datcollate, datctype, datlocale from pg_database where datname = 'postgres';
@@ -1059,12 +1015,13 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
    checks its night with that file (`pnpm vps:verify-night … --keys <file>`, Disaster recovery,
    step 2), which refuses a file that holds the age key. The private half, `BACKUP_SIGNING_KEY`,
    goes into `.env` and the password manager like the other generated values, and is read by the
-   `backup` service alone; it is never printed. `web-staging.env` then takes Vercel staging's own
-   `STAFF_EMAIL_DOMAIN`, and each env file the secrets of its Razorpay and Resend webhooks as Vercel
-   has them where they can be read. Staging's `CUSTOMER_COOKIE_SECRET` stays the file's own, as
-   Vercel never shows a value it marks sensitive again: what Vercel's signed or keyed ends at the
-   staging night's switch (The server rehearsal and the cut-over, part 3, step 3). Production's
-   generated `CUSTOMER_COOKIE_SECRET` suits its fresh start.
+   `backup` service alone; it is never printed. At the first install `web-staging.env` took Vercel
+   staging's own `STAFF_EMAIL_DOMAIN`, and each env file the secrets of its Razorpay and Resend
+   webhooks as Vercel had them where they could be read. Staging's `CUSTOMER_COOKIE_SECRET` stayed
+   the file's own, as Vercel never showed a value it marked sensitive again: what Vercel's signed or
+   keyed ended at the staging night's switch (The server rehearsal and the cut-over, part 3, step
+   3). Since then the values are in the password manager (Secrets (VPS)). Production's generated
+   `CUSTOMER_COOKIE_SECRET` suits its fresh start.
 7. **The deploy key** for CI, whose public half goes to the admin and private half to GitHub
    (`VPS_SSH_KEY`), made on the owner's own machine (Git Bash on Windows, or a terminal on macOS or
    Linux): `ssh-keygen -t ed25519 -f gha-menumesh-staging -N '' -C gha-menumesh-staging`. On
@@ -1121,9 +1078,10 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
    its status has gone from `pending_deployment` to `active`, zone-level pulls go on (in the API,
    `PUT /zones/<zone id>/origin_tls_client_auth/settings` with `{"enabled": true}`, which needs SSL
    and Certificates Write), never the global toggle, Cloudflare's shared certificate. They cover
-   every proxied record of the zone, and none is proxied yet: Vercel's stay DNS only. The four
-   files go into the password manager; then `aop-ca-key.pem` and `aop-client-key.pem` go off the
-   disk with the CSRs, the `.ext` files and `aop-ca.srl`, and the CA's key never goes to a server:
+   every proxied record of the zone (at the first install none was proxied yet, as Vercel's stayed
+   DNS only until the nights of the cut-over). The four files go into the password manager; then
+   `aop-ca-key.pem` and `aop-client-key.pem` go off the disk with the CSRs, the `.ext` files and
+   `aop-ca.srl`, and the CA's key never goes to a server:
 
    ```sh
    shred -u aop-ca-key.pem aop-client-key.pem && rm aop-ca.csr aop-client.csr aop-ca.srl ca.ext client.ext && ls
@@ -1465,8 +1423,9 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     staging and migrate images (a few billed minutes), so it may go off again between the
     rehearsal's builds. `PRODUCTION_SUPABASE_URL` (`https://api.menumesh.in`) and
     `PRODUCTION_SUPABASE_PUBLISHABLE_KEY` (the server's own) are set before the first **VPS
-    release**, which builds them in. `VPS_DEPLOY_STAGING` waits for the staging night (The server
-    rehearsal and the cut-over, part 3): it moves staging's deploys off Vercel.
+    release**, which builds them in. `VPS_DEPLOY_STAGING` waited for the staging night (The server
+    rehearsal and the cut-over, part 3), as it moved staging's deploys off Vercel; since then both
+    variables stay `true`.
 18. The backup image: Actions → **VPS backup image** → Run workflow on `main`, only when no run
     started by itself: while `VPS_IMAGES` is `true`, a merge to `main` that changes
     `deploy/vps/backup/` starts one (.github/workflows/vps-backup-image.yml:9-13, 26), and a second
@@ -1514,9 +1473,9 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     ```
 
 19. The first deploys, which run the migrations: production by a release (Deploys on the VPS), and
-    staging by hand until the staging night turns CI's deploy on, as in Production, step 2, there,
-    with `staging` in place of `production` and the two references that a **VPS build** run's
-    summary printed. No smoke test reaches a deploy before DNS, so check each from inside its
+    staging by hand (CI deployed staging only from the staging night), as in Production, step 2,
+    there, with `staging` in place of `production` and the two references that a **VPS build**
+    run's summary printed. No smoke test reaches a deploy before DNS, so check each from inside its
     container (`web-staging` in place of `web` for staging): the line printed is `200` and
     `{"status":"ok","db":"ok","version":"<commit>",…}`.
 
@@ -1533,16 +1492,13 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     (Compose's own behaviour, UNVERIFIED here). It runs on a fresh database: no restaurant to
     remind, no digest until the first admin joins (it goes to joined admins only: The server
     rehearsal and the cut-over, part 4), and the rest cleans up or counts what is there.
-    `scheduler-staging` starts only on the staging night, once Vercel staging's cron jobs are
-    disabled (part 3, step 5): until then those run staging's `daily` and `digest` on the same
-    hosted database at the same minutes, and `web-staging` keeps the image deployed here by hand
-    while each merge moves Vercel staging and that database on. It stays without a container until
-    then: `up -d` creates only the services it names and what they depend on, nothing depends on
-    `scheduler-staging`, and `app-deploy` swaps one service with `--no-deps`. So leave it out of
-    every command that names it until that step (Secrets (VPS), Rotation; The scheduler (VPS), A
-    call by hand and After a change; Backups and restore (VPS), Disaster recovery, step 7), and
-    never run `up -d` without service names. hostwatch checks only the containers there are, so its
-    absence raises nothing.
+    `scheduler-staging` started only on the staging night, once Vercel staging's cron jobs were
+    disabled (part 3, step 5): until then those ran staging's `daily` and `digest` on the same
+    hosted database at the same minutes, and `web-staging` kept the image deployed here by hand
+    while each merge moved Vercel staging and that database on. It had no container until then:
+    `up -d` creates only the services it names and what they depend on, nothing depends on
+    `scheduler-staging`, and `app-deploy` swaps one service with `--no-deps`. Never run `up -d`
+    without service names.
 21. A first restore test and point-in-time drill, before the first restaurant (Backups and restore
     (VPS)), once the first night after production's first deploy (step 19) has run, the first
     night that holds the app's schema, and the WAL has been shipping for an hour.
@@ -1593,12 +1549,12 @@ the list (Rotation).
 workflows:
 
 - Variables: `VPS_IMAGES` and `VPS_DEPLOY_STAGING`, the two switches (`true` turns each on: the
-  first builds and pushes images, the second deploys staging too and turns the Vercel staging job
-  off); the build values `STAGING_SUPABASE_URL` and `STAGING_SUPABASE_PUBLISHABLE_KEY` (the hosted
-  staging project's), `PRODUCTION_SUPABASE_URL` (`https://api.menumesh.in`) and
-  `PRODUCTION_SUPABASE_PUBLISHABLE_KEY` (`SUPABASE_PUBLISHABLE_KEY` from the server's `.env`),
-  beside the existing `STAGING_APP_URL` and `PRODUCTION_APP_URL`; and `SENTRY_DSN`, `SENTRY_ORG`,
-  `SENTRY_PROJECT`, `POSTHOG_KEY` and `POSTHOG_HOST`, the public values Vercel has today.
+  first builds and pushes images, the second deploys staging too); the build values
+  `STAGING_APP_URL` and `PRODUCTION_APP_URL` (the two addresses), `STAGING_SUPABASE_URL` and
+  `STAGING_SUPABASE_PUBLISHABLE_KEY` (the hosted staging project's), `PRODUCTION_SUPABASE_URL`
+  (`https://api.menumesh.in`) and `PRODUCTION_SUPABASE_PUBLISHABLE_KEY` (`SUPABASE_PUBLISHABLE_KEY`
+  from the server's `.env`); and `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `POSTHOG_KEY` and
+  `POSTHOG_HOST`, the Sentry and PostHog projects' public values.
 - Secrets: `SENTRY_AUTH_TOKEN` (there already); `VPS_SSH_HOST` (the tunnel's SSH host name),
   `VPS_SSH_USER` (`deploy-menumesh`), `VPS_SSH_KEY` (the private half of `gha-menumesh-staging`),
   `VPS_KNOWN_HOSTS` (the host name, a space and the server's `/etc/ssh/ssh_host_ed25519_key.pub`),
@@ -1611,13 +1567,12 @@ workflows:
 recreates them; a `restart` keeps the old values.
 
 - `CRON_SECRET` or `STAGING_CRON_SECRET`: a new 32-byte base64url value in `.env`, then
-  `sudo app-compose menumesh up -d web scheduler` (staging: `web-staging scheduler-staging`, or
-  `web-staging` alone until the staging night's step 5 has started `scheduler-staging`: First
-  install, step 20); the minute between the two may log one 401 line.
+  `sudo app-compose menumesh up -d web scheduler` (staging: `web-staging scheduler-staging`); the
+  minute between the two may log one 401 line.
 - A value in `env/web.env` or `env/web-staging.env`: the provider's step as in Rotating secrets, the
   edited file installed again and its copy in `~/incoming` shredded (First install, step 14), then
-  `up -d web` (or `web-staging`). A new `CUSTOMER_COOKIE_SECRET` gives phones new device ids, as on
-  Vercel, and ends the signup and Forgot password codes and Team invite links given out before
+  `up -d web` (or `web-staging`). A new `CUSTOMER_COOKIE_SECRET` gives phones new device ids and
+  ends the signup and Forgot password codes and Team invite links given out before
   (docs/DECISIONS.md VPS-163).
 - Production's `RAZORPAY_WEBHOOK_SECRET`: a new value from the password manager's generator, as at
   registration (Razorpay live switch, step 5), typed into the Live webhook's settings in the
@@ -1629,11 +1584,10 @@ recreates them; a `restart` keeps the old values.
 - Production's `SUPABASE_SECRET_KEY`: a new key from a fresh `pnpm vps:secrets --out <new folder>`
   (that value only) in `.env`, then `up -d api-gw web` together; the old key stops working at once.
 - Hosted staging's pooler login (`STAGING_DB_*`): a new database password for hosted staging (its
-  dashboard's database settings), then `STAGING_DB_PASSWORD` in `.env` and the GitHub secret
-  `STAGING_SUPABASE_DB_PASSWORD`; only `migrate-staging` reads it, at the next staging deploy.
+  dashboard's database settings), then `STAGING_DB_PASSWORD` in `.env`; only `migrate-staging`
+  reads it, at the next staging deploy.
 - The bucket's token, Telegram and the heartbeat addresses: `.env`, then `up -d backup`, and
-  `scheduler scheduler-staging` for the heartbeats (`scheduler` alone until the staging night's
-  step 5: First install, step 20). A bucket token someone else may hold, or a
+  `scheduler scheduler-staging` for the heartbeats. A bucket token someone else may hold, or a
   leaked `.env`: A stolen or leaked bucket token (VPS). A leaked `.env` leaked every value in it,
   so the backup's heartbeat addresses and the bot's token go new with the token, and so, each by
   its step here, do both cron secrets, the schedulers' heartbeat addresses, hosted staging's
@@ -1698,16 +1652,18 @@ rehearsed yet: rehearse it with `pnpm vps:rehearse` first.
 ### The server rehearsal and the cut-over
 
 The cut-over in six parts, in order (docs/DECISIONS.md VPS-109 to VPS-129, VPS-135 to VPS-137,
-VPS-139, VPS-142, VPS-143, VPS-147, VPS-148, VPS-152 to VPS-154, VPS-156, VPS-158 and VPS-163).
-Production starts fresh on the server: nothing is copied from hosted production, the first platform
-admin comes from a one-time link made on the server, and the settings edited by hand in `/super` are
-typed again (VPS-110). Staging moves on a night of its own before production's. For 14 days after
-production's night, Vercel and the paused hosted project stay the way back (part 5); then the Vercel
-parts go, in a stop of their own (part 6). The contract's order holds: rehearse with the limits and
-no site file, then install the site file, then change DNS last. Each step says what it must show and
-its way back. The server team's steps stay in their runbooks, named where they come: `edge.md` §3
-(the Origin CA certificate from a CSR, authenticated origin pulls and their origin test), §5 (adding
-an app) and §6 (the leak test), `launch.md` and `cloudflare.md`.
+VPS-139, VPS-142, VPS-143, VPS-147, VPS-148, VPS-152 to VPS-154, VPS-156, VPS-158, VPS-163 and
+VPS-166), kept as the record: staging's night was 1 December 2026 and production's 2 December (03:39
+to 04:25 IST). Production started fresh on the server: nothing was copied from hosted production,
+the first platform admin came from a one-time link made on the server, and the settings edited by
+hand in `/super` were typed again (VPS-110). Staging moved on a night of its own before
+production's. For 14 days after production's night, Vercel and the paused hosted project stayed the
+way back (part 5, closed after Wed 16 Dec 2026); then the Vercel parts went, in a stop of their own
+(part 6). The contract's order holds: rehearse with the limits and no site file, then install the
+site file, then change DNS last. Each step says what it must show and its way back. The server
+team's steps stay in their runbooks, named where they come: `edge.md` §3 (the Origin CA certificate
+from a CSR, authenticated origin pulls and their origin test), §5 (adding an app) and §6 (the leak
+test), `launch.md` and `cloudflare.md`.
 
 #### 1. Before the server (any day, each step reversible)
 
@@ -2206,80 +2162,73 @@ Then, in order:
 Everyone signs in again on the server: its keys and its session cookie (`sb-api-auth-token`,
 VPS-20) are not hosted's.
 
-#### 5. The way back, and the point of no return
+#### 5. The way back (closed after Wed 16 Dec 2026)
 
-For 14 days after the production night, Vercel and the paused hosted project stay the way back
-(VPS-120). It loses nothing until the first real write on the server after its records moved: a
-restaurant's signup, a demo request or a payment's webhook (`/super`'s Restaurants, Leads and
-Webhooks show them; the owner's own setup in part 4 does not count, as hosted has its own). That
-write is the point of no return. Nothing is copied back to hosted, so going back after it loses what
-the server took: fix forward instead (Deploys on the VPS, Rolling back by hand; Backups and restore
-(VPS)), and go back only when the server cannot run, accepting the loss. If the server still answers
-then, note from `/super` whom it took (Leads, Restaurants), to contact them.
+For 14 days after the production night, Vercel and the paused hosted project stayed the way back
+(VPS-120): the apex and `www` back to Vercel's written-down values, DNS only, Vercel's cron jobs
+enabled again and the hosted project restored, losing what the server had taken since its first
+real write, the point of no return. The 14 days ended on Wed 16 Dec 2026, and the way back closed
+with them: part 6 retired the Vercel parts, and the owner deletes both Vercel projects and the
+paused hosted project. Production has no other host than the server: when it fails, fix forward
+(Deploys on the VPS, Rolling back by hand), recover from its own backups (Backups and restore
+(VPS)), or move to a new server (Backups and restore (VPS), Disaster recovery).
 
-1. **Disable the Live webhook**, once Razorpay live switch, step 5, has registered it: the Razorpay
-   Dashboard in Live Mode → Accounts & Settings → Website and app settings → Webhooks → the
-   `menumesh.in` webhook, disabled there (or deleted) (docs/DECISIONS.md VPS-164). The build and
-   the database the way back serves issue no GST invoices, so no payment may reach them (W-21.7):
-   while they serve, send no payment link and create no plan in Razorpay.
-2. Supabase → the paused production project → **Restore project**, then wait until its dashboard
-   shows it running. A paused free project can be restored for a limited time (90 days by
-   Supabase's note of 2024, a year by its current page): the 14 days are well inside it.
-3. Cloudflare → DNS: the apex and `www` back to Vercel's written-down values, DNS only, and the
-   `api` record deleted (Vercel's build never calls it). Resolvers holding the server's answer keep
-   it for up to 5 minutes.
-4. Vercel's production project: Schedules → Cron Jobs → **Enable Cron Jobs**.
-5. `BACKUP_PRODUCTION` `true`.
-6. On the server, production's `web` and `scheduler` stopped, so that nothing runs on its database
-   beside hosted's, and production's heartbeat monitors (`daily`, `digest`, `jobs`) paused:
-   `sudo app-compose menumesh stop web scheduler`. `db`, the Supabase services and `backup` keep
-   running, so that the nights keep what the server took. Staging stays on the server.
-7. `SMOKE_URL=https://menumesh.in EXPECTED_VERSION=<the commit Vercel serves> pnpm smoke`, every
-   test passed; then sign in with hosted's login and the authenticator's hosted entry.
+#### 6. After the 14 days: the Vercel parts retired
 
-A later production night is part 1's count and part 4 again, without the first admin's link and
-step 3 when the server's database still holds the first night's admin: sign in with that login
-instead. Step 4 then types again only what differs from hosted's `/super` that night (a setting,
-plan, Razorpay plan id, offer or team member changed while hosted served during the way back),
-compared with the server's `/super`. It comes once the server's trouble is fixed and
-`sudo app-compose menumesh up -d web scheduler` has brought them back.
+Done after Wed 16 Dec 2026, in a stop of its own, once the server had served production for the
+14 days (docs/DECISIONS.md VPS-121, VPS-166):
 
-#### 6. After the 14 days (a stop of its own)
-
-Not Stop D's: once the server has served production for the 14 days, the Vercel parts retire
-(VPS-121):
-
-- `CRON_SECRET` out of both Vercel projects.
 - `deploy.yml` (with `scripts/vercel-wait.mts`, its test and `pnpm vercel:wait`), `release.yml`,
-  the `staging` job of `ci.yml` and `vercel.json` deleted, and
-  `backup.yml` deleted or kept for its manual staging run (staging's database stays hosted),
-  decided then.
+  `backup.yml`, the `staging` job of `ci.yml` and `vercel.json` deleted. Staging deploys only
+  through **VPS build** and **VPS deploy staging**, and production releases go only through **VPS
+  release** and `app-deploy` on the server (Deploys on the VPS).
+- The four functions kept for Vercel's older deployments, `restaurant_export_finish`,
+  `menu_hindi_names_claim`, `menu_set_hindi_names` and `announcement_emails_due`, dropped by the
+  migration `20261214100000_drop_vercel_era_functions.sql`, its pgTAP tests changed with it
+  (VPS-25): the server runs one deployment per environment, so no older build calls them.
 - The Vercel-only parts of this runbook (Environments, Deploying, One-time setup per environment,
-  Environment variables (Vercel), Rolling back, the Vercel lines of Incidents, Rotating secrets,
-  Backups and restore, the Vercel lines of Razorpay live switch, the hosted way of The first
-  platform admin (production) and the Vercel lines of Launching the website), README's Deployment
-  and SPEC's §4 and §20, rewritten for the server.
-- The owner removes or downgrades the Vercel projects, and decides about the paused hosted project:
-  deleting it is permanent.
+  Environment variables, Rolling back, the Vercel lines of Incidents, Rotating secrets, Backups
+  and restore, the Vercel lines of Razorpay live switch, the hosted way of The first platform admin
+  (production) and the Vercel lines of Launching the website), README's Deployment and SPEC's §4
+  and §20, rewritten for the server.
 
-Apart from these, the four functions kept for Vercel's older deployments,
-`restaurant_export_finish`, `menu_hindi_names_claim`, `menu_set_hindi_names` and
-`announcement_emails_due`, drop in the first release after the production night, in a migration of
-its own, with pgTAP 440, 660 and 680 changed with it (VPS-25, VPS-121).
+The owner's cleanup, once the retirement is on `main` (on or after 16 Dec 2026):
+
+1. **GitHub** → Settings → Secrets and variables → Actions: the secrets nothing reads any more
+   deleted, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `STAGING_VERCEL_PROJECT_ID`,
+   `PRODUCTION_VERCEL_PROJECT_ID`, `STAGING_SUPABASE_ACCESS_TOKEN`,
+   `PRODUCTION_SUPABASE_ACCESS_TOKEN`, `STAGING_SUPABASE_DB_PASSWORD`,
+   `PRODUCTION_SUPABASE_DB_PASSWORD`, `STAGING_SUPABASE_PROJECT_REF`,
+   `PRODUCTION_SUPABASE_PROJECT_REF` and `BACKUP_PASSPHRASE`, and the variables `DEPLOY_STAGING`
+   and `BACKUP_PRODUCTION`. The rest stay, as the VPS workflows read them: the secrets
+   `SENTRY_AUTH_TOKEN`, `STAGING_SMOKE_BASIC_AUTH` and the `VPS_*` ones, and the variables
+   `POSTHOG_HOST`, `POSTHOG_KEY`, `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `STAGING_APP_URL`,
+   `PRODUCTION_APP_URL`, `STAGING_SUPABASE_URL`, `PRODUCTION_SUPABASE_URL`,
+   `STAGING_SUPABASE_PUBLISHABLE_KEY`, `PRODUCTION_SUPABASE_PUBLISHABLE_KEY`, `VPS_IMAGES` and
+   `VPS_DEPLOY_STAGING`.
+2. **Vercel:** both projects, `menumesh` and `menumesh-staging`, deleted, their `CRON_SECRET` and
+   every other value with them. Deleting them doesn't end the Pro team's plan, which the owner ends
+   or keeps in the team's billing settings.
+3. **Supabase:** the paused hosted production project deleted. Deleting it is permanent, and
+   nothing on it is needed, as production started fresh on the server (VPS-110). The hosted
+   staging project stays: it is staging's database, Storage and Auth for good, and is never
+   deleted.
+4. **Cloudflare** → DNS: the leftover `_vercel` TXT record, Vercel's domain verification, deleted.
+5. **The password manager:** Vercel's record values, written down as the way back (part 1, step 2),
+   deleted.
 
 ### Deploys on the VPS
 
 - **Staging** follows `main` once `VPS_IMAGES` and `VPS_DEPLOY_STAGING` are `true`, from the staging
-  night (The server rehearsal and the cut-over, part 3), which also turns `DEPLOY_STAGING` off;
-  until then each merge deploys staging on Vercel. A merge that
-  passes CI builds `staging-<sha>` and `migrate-<sha>` (**VPS build**) and deploys them (**VPS
-  deploy staging**): through the tunnel, `app-deploy` pulls them by digest, checks their labels,
-  runs `migrate-staging` on hosted staging's database and swaps `web-staging`; then the smoke tests
-  run against staging with its password. Inside the blackouts below the deploy job fails at once:
-  run it again after. `app-deploy` also refuses staging while hostwatch's throttle flag gives a
-  cause other than `host` (with `cause=host`, steal from the physical host's other tenants,
-  staging goes ahead with a warning, and production deploys only warn of a flag: docs/DECISIONS.md
-  VPS-165), and any deploy with under 5 GiB of disk free.
+  night (The server rehearsal and the cut-over, part 3) on. A merge that passes CI builds
+  `staging-<sha>` and `migrate-<sha>` (**VPS build**) and deploys them (**VPS deploy staging**):
+  through the tunnel, `app-deploy` pulls them by digest, checks their labels, runs `migrate-staging`
+  on hosted staging's database and swaps `web-staging`; then the smoke tests run against staging
+  with its password. Inside the blackouts below the deploy job fails at once: run it again after.
+  `app-deploy` also refuses staging while hostwatch's throttle flag gives a cause other than `host`
+  (with `cause=host`, steal from the physical host's other tenants, staging goes ahead with a
+  warning, and production deploys only warn of a flag: docs/DECISIONS.md VPS-165),
+  and any deploy with under 5 GiB of disk free.
 - **Production**, by the owner:
   1. Actions → **VPS release** → Run workflow: the version (`vX.Y.Z`, never one used before),
      optionally a commit of `main` whose CI passed, and `production` in the confirm box. Its summary
@@ -2427,8 +2376,8 @@ through Cloudflare (VPS-38). Times are UTC:
   which both mount, `scheduler` alone for `production.crontab` and `scheduler-staging` alone for
   `staging.crontab`. A new cron secret or heartbeat address in `.env` needs `up -d` of the scheduler
   that reads it, since `start.sh` writes the values when the container is made: `scheduler` for
-  production's, `scheduler-staging` for the `STAGING_*` ones once the staging night's step 5 has
-  made it (First install, step 20), each with its web container for a cron secret (Rotation).
+  production's, `scheduler-staging` for the `STAGING_*` ones, each with its web container for a
+  cron secret (Rotation).
 
 ### Backups and restore (VPS)
 
@@ -2681,7 +2630,10 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   at boot, so right after one only the copy may be there). Both hold one line,
   `<since> steal=N% cause=host` or `… cause=credits`. `host` is steal by other tenants of the
   physical host, which doesn't stop a restore test or a drill; `credits` is this server's own load
-  above 55% of all its vCPUs, which does, as does an older flag with no cause. So the line prints
+  above 55% of all its vCPUs, which does, as does an older flag with no cause. hostwatch gives the
+  cause `credits` when the server ran above 55% of all its vCPUs for 30 minutes in a row, and to any
+  throttle episode within the 24 hours after that; otherwise the cause is `host` (the server team's
+  `593bb21`). So the line prints
   `not throttled` when neither file is there or each one's line ends in ` cause=host`, and
   `throttled: stop` for any other flag, or when `sudo` fails. `throttled: stop` ends the sitting
   with the closing lines, and the run waits for another day.
@@ -3290,10 +3242,8 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
      `sudo app-compose menumesh up -d auth rest realtime storage api-gw backup` (on a new server
      this starts `backup`, stopped since step 4, after `db`).
   7. Production's image, by the admin form, and staging's; then
-     `sudo app-compose menumesh up -d scheduler scheduler-staging` (`scheduler` alone before the
-     staging night's step 5, on the same server or a new one: First install, step 20).
-     Production's release follows from the recovered state, whatever kind of recovery brought it
-     back, in this order:
+     `sudo app-compose menumesh up -d scheduler scheduler-staging`. Production's release follows
+     from the recovered state, whatever kind of recovery brought it back, in this order:
 
      1. **The release live then**: the one live at the recovered state's last transaction, a
         night's stamp, the point, or after `latest` the last transaction `pitr.sh` printed,
@@ -3892,10 +3842,8 @@ Supabase stack is only ever read.
 On the shared server, where production runs from the production night (The shared server (VPS),
 The server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14;
 Secrets (VPS)). No payment of any kind comes before GST invoices are live (docs/DECISIONS.md W-21.7,
-SA-101), so payments open with the GST invoices release, in the order below (VPS-164). Each step
-says what it does to the way back (The server rehearsal and the cut-over, part 5), which the first
-real payment ends. The release and the webhook's secret go in a deploy window (Deploys on the VPS,
-When to deploy).
+SA-101), so payments open with the GST invoices release, in the order below (VPS-164). The release
+and the webhook's secret go in a deploy window (Deploys on the VPS, When to deploy).
 
 Done before the production night: KYC approved, live mode enabled, and the live keys,
 `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, in `web.env`. Until step 7 send no payment link: one
@@ -3928,7 +3876,7 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
 1. **Nothing taken yet** (read-only, now and again before step 7): the Razorpay Dashboard in Live
    Mode shows no payment link and no payment of MenuMesh's (cancel any such link; the other
    product's own payments are expected, One account, two products), and `/super` → Money →
-   **Payments** has no row. Way back: not affected.
+   **Payments** has no row.
 2. **Staging, in Razorpay's Test Mode**, before the release. Razorpay's test-mode webhook for
    staging (the Razorpay dashboard in Test Mode → Webhooks → the staging endpoint) gets
    `refund.processed` and `refund.failed` too, then:
@@ -3947,20 +3895,17 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
      set up during a trial, Home lists no "Autopays with charges not recorded" for it;
    - the CA approves the sample invoice, credit note and emails.
 
-   Way back: not affected.
-
 3. **The release**, on the owner's go: the GST invoices PR merged, then a **VPS release** (such as
    `v1.1.0`; Deploys on the VPS, Production). Its migrations set the moment GST invoices begin,
    which Platform settings → **Invoices** shows. From that night the daily run's `razorpay check`
    step reads Razorpay Live, so **Payments → Subscriptions** must have been opened once in live
    mode by then: that switches the product on, and until it is on the step can fail each night and
-   step 7 fails (Incidents, Create … plan in Razorpay says `401`). Way back: still open; the
-   build and the database it goes back to hold no invoice to lose.
+   step 7 fails (Incidents, Create … plan in Razorpay says `401`).
 4. **The invoice settings**, `/super` → Platform settings → **Invoices**: the supplier's particulars
    as on the GST registration certificate, and both SACs 998313. Then the signature: first
    **Upload image** with the director's own (GST invoices, Signing modes) and check its preview,
    then signing "Signed with the director's signature image (no DSC)" and **Save invoice
-   settings**. Way back: still open.
+   settings**.
 5. **The Live webhook**, by the owner, in a deploy window: the Razorpay Dashboard in Live Mode →
    Accounts & Settings → Website and app settings → Webhooks → **+ Add New Webhook**:
    - **Webhook URL** `https://menumesh.in/api/webhooks/razorpay`.
@@ -3980,8 +3925,6 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
      `payment_link.*` events.
    - **Create Webhook**; an OTP it asks for is the owner's to type.
 
-   Way back: still open; from here part 5's first step disables this webhook.
-
 6. **The unsigned probe**, from this machine; it writes nothing:
 
    ```sh
@@ -3992,27 +3935,21 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
    the route answered, and the secret is set (`503` means it isn't: step 5's `up -d web`). Never
    send production a signed event. A wrong secret shows only at the first real event, as 400s
    that Razorpay retries for 24 hours and reports to the alert email: the same new secret in both
-   places within them lets the retries through. Way back: still open.
+   places within them lets the retries through.
 
 7. **Thu 17 Dec 2026 or later** (the owner's choice), after step 1's check again:
    `/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle (live plans are
    separate from test ones). The ids go into the database, read on every request: no change to
    `web.env` and no restart. From here every owner can subscribe and payment links may be sent.
-   Way back: still open until someone pays; the plan ids stay in the server's database.
-8. **The first real payment** is the point of no return (part 5): going back would lose it and its
-   invoice.
-9. **After it:** Razorpay's webhook page shows the delivery answered 200; `/super` → **Webhooks**
-   shows the event Processed; its tax invoice is in Money → **GST register**, Signed, its PDF with
-   the director's signature in the box, and nothing waits on Money → **To sign**; System health's
-   email log lists its email (Tax invoices); the owner downloads the PDF on Subscription; and the
-   month's export for the CA holds it.
+8. **After the first real payment:** Razorpay's webhook page shows the delivery answered 200;
+   `/super` → **Webhooks** shows the event Processed; its tax invoice is in Money → **GST
+   register**, Signed, its PDF with the director's signature in the box, and nothing waits on
+   Money → **To sign**; System health's email log lists its email (Tax invoices); the owner
+   downloads the PDF on Subscription; and the month's export for the CA holds it.
 
 The old step 7, subscribing a real test restaurant and cancelling it, is dropped: it would issue
 the real invoice `MM/2026-27/00001` for a sale that isn't one, then need a refund and a credit
 note. Step 2 on staging and step 6's probe take its place.
-
-While Vercel serves production (the way back), payments stay closed: its build and the hosted
-project issue no GST invoices.
 
 ## The first platform admin (production)
 
@@ -4113,14 +4050,11 @@ It prints `DELETE 1` when the lost answer had made the login, and `DELETE 0` whe
 once anyone has joined. Unlike step 2's commands, its command line, with the email in it, stays in
 sudo's journal for up to 187 days, and it is needed only after a lost answer.
 
-**On hosted Supabase**, for Vercel's production until its parts retire (The shared server (VPS),
-The server rehearsal and the cut-over, part 6):
-
-1. In Supabase → Authentication → Users, add the user (email and a strong password).
-2. In the SQL editor:
-   `insert into public.platform_admins (user_id) select id from auth.users where email = '…';`
-3. Log in at `https://menumesh.in/login`; the first visit to `/super` asks to enrol an
-   authenticator app.
+**On hosted Supabase**, which only staging still uses (hosted production went with the Vercel
+parts: The shared server (VPS), The server rehearsal and the cut-over, part 6), a login added in
+Supabase → Authentication → Users becomes a platform admin with its row,
+`insert into public.platform_admins (user_id) select id from auth.users where email = '…';` in the
+SQL editor, and its first visit to `/super` asks it to enrol an authenticator app.
 
 Offers (SA-77 to SA-81): to check one on staging with the Razorpay test keys, make a code in
 Settings → Offers for a plan whose cycle has a Razorpay plan, apply it on a test restaurant's
@@ -4141,7 +4075,8 @@ cost. Delivered standees tick the QR step of the restaurant's onboarding checkli
 
 Everyone after that is invited from Settings → Team (an Admin): the invite email needs
 `RESEND_API_KEY` and `EMAIL_FROM`, and without them the Admin sends the link shown on the page.
-Turning a member off there blocks their login; their lost phone is still fixed as in the README.
+Turning a member off there blocks their login; their lost phone is still fixed with the README's
+SQL, on production through `psql` in `db`, as A new link (above) runs it.
 
 ## Launching the website
 
@@ -4171,10 +4106,6 @@ production night (The shared server (VPS), The server rehearsal and the cut-over
    - PostHog's key and host need nothing on the server: every **VPS build**, the release's too,
      builds in the GitHub variables `POSTHOG_KEY` and `POSTHOG_HOST` (First install, step 17), the
      same project as staging (W-13).
-
-   While Vercel serves production, the settings above go in the production Vercel project instead,
-   `NEXT_PUBLIC_POSTHOG_KEY` and `_HOST` too, for step 5's Release.
-
 3. **Support email** (production `/super` → Platform settings), where each demo request is
    emailed when Resend is set; without it, requests are only kept in `/super/leads`.
 4. **DNS** (Cloudflare, for `menumesh.in`, whose zone moved there in The shared server (VPS), The
@@ -4187,11 +4118,9 @@ production night (The shared server (VPS), The server rehearsal and the cut-over
    - Google Search Console: add a Domain property for `menumesh.in` and the TXT record it asks
      for. It covers `www` and staging too.
 5. **Release:** a **VPS release** (The shared server (VPS), Deploys on the VPS, Production), whose
-   step 3 runs the smoke tests from this machine. While Vercel serves production, it is
-   Actions → Release, typing `production`, which runs them itself. They check the version, the home
-   page, the plans and prices, the policies, robots and the sitemap, that `menumesh.in` may be
-   indexed, and that PostHog loads without keeping anything (on `menumesh.in` it fails without
-   the PostHog key).
+   step 3 runs the smoke tests from this machine. They check the version, the home page, the plans
+   and prices, the policies, robots and the sitemap, that `menumesh.in` may be indexed, and that
+   PostHog loads without keeping anything (on `menumesh.in` it fails without the PostHog key).
 6. **After the release:**
    - In a normal browser, open `https://menumesh.in`, `/pricing` and `/contact`. Send one demo
      request, then find it in `/super/leads` and, when Resend is set, the support inbox.

@@ -43,14 +43,17 @@ Before the first pilot:
 - [x] Pick the app's domain: `menumesh.in`.
 - [x] Serve the app on `https://menumesh.in` and redirect `www.menumesh.in`, `menumesh.app` and
       `menumesh.co` to it.
-- [x] In Vercel → `menumesh` → Environment Variables, check that `NEXT_PUBLIC_APP_URL` is
-      `https://menumesh.in` and `STAFF_EMAIL_DOMAIN` is `menumesh.in`. **QR codes and staff logins
-      carry these, so print QR codes only after this check.**
-- [x] Staging: Supabase project (Mumbai), Vercel Pro team and `menumesh-staging` project on
-      `staging.menumesh.in`, GitHub repository secrets, Sentry and PostHog; tested on real devices.
-- [x] Production: a Supabase project (Mumbai; free plan to start, with nightly encrypted
-      backups), the Vercel `menumesh` project and the `PRODUCTION_` GitHub secrets, with separate
-      keys everywhere (`docs/RUNBOOK.md` → One-time setup).
+- [x] Check that production's `NEXT_PUBLIC_APP_URL` is `https://menumesh.in` and its
+      `STAFF_EMAIL_DOMAIN` is `menumesh.in` (checked in Vercel before the move; on the server they
+      are the GitHub variable `PRODUCTION_APP_URL`, which every **VPS release** builds in, and
+      `web.env`'s `STAFF_EMAIL_DOMAIN`). **QR codes and staff logins carry these, so print QR codes
+      only after this check.**
+- [x] Staging: Supabase project (Mumbai) on `staging.menumesh.in`, GitHub repository variables and
+      secrets, Sentry and PostHog; tested on real devices. Its app ran on Vercel until the staging
+      night of 1 December 2026 and runs on the shared server since, behind a password.
+- [x] Production: a hosted Supabase project (Mumbai) and the Vercel `menumesh` project until the
+      move, both retired after it (docs/DECISIONS.md VPS-166); since 2 December 2026 the shared
+      server, with separate keys everywhere (`docs/RUNBOOK.md` → One-time setup per environment).
 - [x] Production's database: self-hosted on the shared server since 2 December 2026, with nightly
       encrypted backups and WAL archiving (docs/RUNBOOK.md, The shared server (VPS)), instead of
       Supabase Pro.
@@ -77,8 +80,9 @@ Before the first pilot:
       `MENU_IMPORT_API_KEY` (Command Code) left empty (docs/DECISIONS.md W-22). Set `CRON_SECRET`
       (a long random string) so the daily photo cleanup runs. Without a key, menus import from
       CSV only.
-- [x] Make yourself a platform admin on production (a login, then one row in `platform_admins`, in
-      the Supabase SQL editor) and enrol an authenticator app on the first visit to `/super`.
+- [x] Make yourself a platform admin on production (on the server, from the one-time link of
+      `docs/RUNBOOK.md` → The first platform admin (production)) and enrol an authenticator app on
+      the first visit to `/super`.
 
 Before charging anyone (Phase 8):
 
@@ -109,8 +113,9 @@ Before charging anyone (Phase 8):
 - [ ] With Turnstile and Resend both set, self-serve signup opens on the website: on staging, sign
       up once with a real address, check the code and welcome emails arrive, and suspend the test
       restaurant from `/super` afterwards.
-- [ ] Launch the website on production: docs/RUNBOOK.md "Launching the website" (texts, production
-      variables, the support email, DMARC and Search Console, the Release, the checks after it).
+- [ ] Launch the website on production: docs/RUNBOOK.md "Launching the website" (texts,
+      production's settings in `web.env`, the support email, DMARC and Search Console, the VPS
+      release, the checks after it).
 
 ## Setting a restaurant up
 
