@@ -84,7 +84,7 @@ const systemSchema = z.object({
 export type SystemHealth = z.infer<typeof systemSchema>;
 export const parseSystem = (json: unknown) => systemSchema.parse(json);
 
-/** The jobs in vercel.json, by name in cron_runs. */
+/** The scheduler's daily jobs (deploy/vps/config/scheduler), by name in cron_runs. */
 export const JOB_LABELS: Record<string, string> = {
   daily: 'Nightly job (3:00 AM)',
   digest: 'Morning digest (8:45 AM)',

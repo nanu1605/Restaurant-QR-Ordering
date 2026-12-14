@@ -115,21 +115,10 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # Staging follows main once the tests pass (docs/DECISIONS.md P10-1). Off until
-  # the repository variable DEPLOY_STAGING is "true" (the accounts exist), and again once
-  # VPS_DEPLOY_STAGING is "true": staging then runs on the shared server (the two jobs below).
-  staging:
-    name: Deploy staging
-    needs: ci
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_STAGING == 'true' && vars.VPS_DEPLOY_STAGING != 'true'
-    uses: ./.github/workflows/deploy.yml
-    with:
-      target: STAGING
-    secrets: inherit
-
-  # The shared server's staging (docs/DECISIONS.md VPS-23, VPS-41). Both jobs are skipped, and bill
-  # nothing, until the repository variables are "true": VPS_IMAGES builds and pushes the images,
-  # VPS_DEPLOY_STAGING also deploys and smoke-tests them (and takes over from the Vercel job above).
+  # Staging follows main once the tests pass, on the shared server (docs/DECISIONS.md P10-1,
+  # VPS-23, VPS-41, VPS-166). Both jobs are skipped, and bill nothing, until the repository
+  # variables are "true": VPS_IMAGES builds and pushes the images, VPS_DEPLOY_STAGING also deploys
+  # and smoke-tests them.
   vps-build:
     name: Build the VPS images
     needs: ci

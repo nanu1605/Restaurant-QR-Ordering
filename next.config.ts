@@ -31,7 +31,7 @@ function storageImages(): { patterns: RemotePattern[]; local: boolean } {
 const images = storageImages();
 
 // Set by the Dockerfile only: the web image runs the standalone server (docs/DECISIONS.md VPS-13).
-// Without it nothing changes: Vercel, CI, e2e and smoke keep `next start`, and a Windows build
+// Without it nothing changes: CI, e2e and smoke keep `next start`, and a Windows build
 // makes no symlinks.
 const standalone = process.env.NEXT_OUTPUT === 'standalone';
 
@@ -49,9 +49,10 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: standalone ? 'standalone' : undefined,
-  // One ID per build, set by the deploy workflow. Vercel's Skew Protection uses
-  // it to send a page's server actions to the deployment that served the page,
-  // so tablets left open keep working through a deploy (docs/DECISIONS.md P10-11).
+  // One ID per build, set by the VPS build (.github/workflows/vps-build.yml). On Vercel, Skew
+  // Protection used it to send a page's server actions to the deployment that served the page
+  // (docs/DECISIONS.md P10-11); on the server a page from an older build gets the Refresh
+  // prompt instead (VPS-8).
   deploymentId: process.env.DEPLOYMENT_ID,
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];

@@ -11,7 +11,7 @@ const noStore = { 'Cache-Control': 'no-store' };
 export const maxDuration = 60;
 
 /**
- * The super-admin daily digest at 08:45 India time (vercel.json;
+ * The super-admin daily digest at 08:45 India time (deploy/vps/config/scheduler;
  * docs/DECISIONS.md SA-31), recorded in cron_runs as job "digest". Sent once
  * a day however often this runs.
  */
