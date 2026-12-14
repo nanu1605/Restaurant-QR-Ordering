@@ -14990,6 +14990,48 @@ entries below.
   against the server; `pnpm format:check` clean; the unit tests 1,989 in 109 files (`vps-runbook`
   84, none new; `vps-kit` 126).
 
+- **VPS-166 · Vercel retires (2026-12-14, merged once the way back closed on 2026-12-16):** the
+  stop VPS-121 set for after the 14 days, built on its branch from 14 Dec and merged after the 16th.
+  - **Workflows and config.** `deploy.yml`, `release.yml`, `vercel.json`, `scripts/vercel-wait.mts`
+    with its test and `pnpm vercel:wait`, and the `staging` job of `ci.yml` are deleted, and so is
+    `backup.yml`, by the owner's choice (2026-12-14) between deleting it and keeping it for a manual
+    staging run: with hosted production gone it could only export hosted staging, which holds no
+    customer data. The comments that named `vercel.json` as the scheduler now name
+    `deploy/vps/config/scheduler`, and `next.config.ts` says the VPS build sets `deploymentId`. In
+    `tests/unit/vps-kit.test.ts` the gate test now refuses a `staging` job in `ci.yml`.
+  - **The four functions.** `20261214100000_drop_vercel_era_functions.sql` drops
+    `restaurant_export_finish(uuid, bigint)`, `menu_hindi_names_claim(uuid, int)`,
+    `menu_set_hindi_names(jsonb)` and `announcement_emails_due(timestamptz)` (VPS-25); no code,
+    function, view or policy used them. Six pgTAP files used them, not the three VPS-121 named: 440
+    keeps what 691 doesn't cover (10 tests), 660 checks its due lists through
+    `announcement_emails_next` (70), 680 finishes its exports through the claim and
+    `restaurant_export_complete` or `restaurant_export_fail` (145), and 690 (123), 691 (62) and
+    692 (39) lose the previous build's sections; `010_schema_guards` gains a `hasnt_function` check
+    for each of the four (57). `src/types/database.ts`, generated again, loses exactly their four
+    entries.
+  - **The docs.** The RUNBOOK's Vercel-only parts (VPS-121's list), README's Deployment and its two
+    super-admin notes, SPEC §4, §14.6, §20 and §21, `docs/PILOT.md`, `deploy/vps/README.md`,
+    `docs/SUPER_ADMIN_PLAN.md`, `.env.example` and `deploy/vps/env/web.env.example` describe the
+    server. The cut-over's part 5 (the way back) is closed, and part 6 records this stop and the
+    owner's cleanup: the GitHub secrets and variables no workflow reads any more (listed there with
+    those that stay), both Vercel projects (deleting them doesn't end the Pro team's plan), the
+    paused hosted production project (deleting it is permanent; production started fresh, VPS-110),
+    Cloudflare's leftover `_vercel` TXT record and the way back's Vercel record values in the
+    password manager. Hosted staging stays, as staging's database, Storage and Auth for good. In
+    `tests/unit/vps-runbook.test.ts` two rules are new: `vercelRetired` (the words of parts 5 and
+    6; every secret or variable the list deletes is read by no workflow, and every one it keeps by
+    one; and no retired name as current outside the cut-over) and `throttleCause`.
+  - **VPS-165's causes, from the server team's code.** Their 593bb21 (2026-12-11), read here in
+    their repository, makes the cause `credits` for 24 hours after a run 30 minutes into a stretch
+    above 55% busy (that run's time is kept in `/var/lib/hostwatch/cpu-busy-last`), and `host`
+    otherwise; the RUNBOOK says so where the restore test explains the causes.
+  - **Checks.** The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31
+    to VPS-166. Unit tests 1,964 in 108 files (`vps-runbook` 86, two new; `vercel-wait`'s file
+    gone); pgTAP: the seven changed files pass, and the suite's two other failures on the shared
+    local database (520, 703) come from rows that earlier local runs left there; lint, typecheck
+    and `pnpm format:check` clean; `pnpm audit --prod --audit-level=high` passes (four moderate
+    advisories in `@sentry/nextjs`'s `glob` and `minimatch`, none from this change).
+
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
 their section 3 accepts the deviations we listed, 6,560 MiB with the 32m `scheduler-staging` and
