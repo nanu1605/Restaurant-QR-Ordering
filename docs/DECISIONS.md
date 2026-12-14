@@ -14990,8 +14990,9 @@ entries below.
   against the server; `pnpm format:check` clean; the unit tests 1,989 in 109 files (`vps-runbook`
   84, none new; `vps-kit` 126).
 
-- **VPS-166 · Vercel retires (2026-12-14, merged once the way back closed on 2026-12-16):** the
-  stop VPS-121 set for after the 14 days, built on its branch from 14 Dec and merged after the 16th.
+- **VPS-166 · Vercel retires (2026-12-14, merged on 2026-12-15, closing the way back a day
+  early):** the stop VPS-121 set for after the 14 days, built on its branch from 14 Dec and merged
+  on Tue 15 Dec (IST), a day before the 14 days ended, by the owner's choice.
   - **Workflows and config.** `deploy.yml`, `release.yml`, `vercel.json`, `scripts/vercel-wait.mts`
     with its test and `pnpm vercel:wait`, and the `staging` job of `ci.yml` are deleted, and so is
     `backup.yml`, by the owner's choice (2026-12-14) between deleting it and keeping it for a manual

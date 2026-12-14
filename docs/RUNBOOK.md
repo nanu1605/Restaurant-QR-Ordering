@@ -1663,13 +1663,13 @@ VPS-166), kept as the record: staging's night was 1 December 2026 and production
 to 04:25 IST). Production started fresh on the server: nothing was copied from hosted production,
 the first platform admin came from a one-time link made on the server, and the settings edited by
 hand in `/super` were typed again (VPS-110). Staging moved on a night of its own before
-production's. For 14 days after production's night, Vercel and the paused hosted project stayed the
-way back (part 5, closed after Wed 16 Dec 2026); then the Vercel parts went, in a stop of their own
-(part 6). The contract's order holds: rehearse with the limits and no site file, then install the
-site file, then change DNS last. Each step says what it must show and its way back. The server
-team's steps stay in their runbooks, named where they come: `edge.md` §3 (the Origin CA certificate
-from a CSR, authenticated origin pulls and their origin test), §5 (adding an app) and §6 (the leak
-test), `launch.md` and `cloudflare.md`.
+production's. For the 14 days after production's night, Vercel and the paused hosted project were to
+stay the way back (part 5, closed a day early, on Tue 15 Dec 2026); then the Vercel parts went, in a
+stop of their own (part 6). The contract's order holds: rehearse with the limits and no site file,
+then install the site file, then change DNS last. Each step says what it must show and its way back.
+The server team's steps stay in their runbooks, named where they come: `edge.md` §3 (the Origin CA
+certificate from a CSR, authenticated origin pulls and their origin test), §5 (adding an app) and §6
+(the leak test), `launch.md` and `cloudflare.md`.
 
 #### 1. Before the server (any day, each step reversible)
 
@@ -2168,21 +2168,21 @@ Then, in order:
 Everyone signs in again on the server: its keys and its session cookie (`sb-api-auth-token`,
 VPS-20) are not hosted's.
 
-#### 5. The way back (closed after Wed 16 Dec 2026)
+#### 5. The way back (closed on Tue 15 Dec 2026)
 
 For 14 days after the production night, Vercel and the paused hosted project stayed the way back
 (VPS-120): the apex and `www` back to Vercel's written-down values, DNS only, Vercel's cron jobs
 enabled again and the hosted project restored, losing what the server had taken since its first
-real write, the point of no return. The 14 days ended on Wed 16 Dec 2026, and the way back closed
-with them: part 6 retired the Vercel parts, and the owner deletes both Vercel projects and the
+real write, the point of no return. The owner closed it a day early, on Tue 15 Dec 2026: part 6
+retired the Vercel parts, and the owner deletes both Vercel projects and the
 paused hosted project. Production has no other host than the server: when it fails, fix forward
 (Deploys on the VPS, Rolling back by hand), recover from its own backups (Backups and restore
 (VPS)), or move to a new server (Backups and restore (VPS), Disaster recovery).
 
 #### 6. After the 14 days: the Vercel parts retired
 
-Done after Wed 16 Dec 2026, in a stop of its own, once the server had served production for the
-14 days (docs/DECISIONS.md VPS-121, VPS-166):
+Done on Tue 15 Dec 2026, in a stop of its own, by the owner's choice a day before the server had
+served production for the 14 days (docs/DECISIONS.md VPS-121, VPS-166):
 
 - `deploy.yml` (with `scripts/vercel-wait.mts`, its test and `pnpm vercel:wait`), `release.yml`,
   `backup.yml`, the `staging` job of `ci.yml` and `vercel.json` deleted. Staging deploys only
@@ -2198,7 +2198,7 @@ Done after Wed 16 Dec 2026, in a stop of its own, once the server had served pro
   (production) and the Vercel lines of Launching the website), README's Deployment and SPEC's §4
   and §20, rewritten for the server.
 
-The owner's cleanup, once the retirement is on `main` (on or after 16 Dec 2026):
+The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026):
 
 1. **GitHub** → Settings → Secrets and variables → Actions: the secrets nothing reads any more
    deleted, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `STAGING_VERCEL_PROJECT_ID`,

@@ -173,7 +173,7 @@ import { CADDY, SIGNING_PAIR_CHECK } from '../../scripts/vps-kit.mts';
  * whose line doesn't end in ` cause=host`; and since the server team's 593bb21 the restore test
  * says when hostwatch gives `credits`: 30 minutes in a row above 55% of all the vCPUs, and a
  * throttle episode within the 24 hours after. Since VPS-166 the way back is closed and the Vercel
- * parts retired: part 5 says it closed after Wed 16 Dec 2026, part 6 that the retirement is done,
+ * parts retired: part 5 says it closed on Tue 15 Dec 2026, part 6 that the retirement is done,
  * with the owner's cleanup (the secrets and variables no workflow reads any more, and only those,
  * both Vercel projects, the paused hosted project for good, the `_vercel` record and the way back's
  * record values); outside the cut-over's record no line names the deleted workflows, `vercel.json`,
@@ -2652,14 +2652,14 @@ function workflowReads(): { secrets: string[]; variables: string[] } {
   return { secrets: [...secrets].sort(), variables: [...variables].sort() };
 }
 
-/** Part 5's words: the way back closed with the 14 days (VPS-166). */
+/** Part 5's words: the way back closed a day before its 14 days ended (VPS-166). */
 const CLOSED_WORDS = [
-  '#### 5. The way back (closed after Wed 16 Dec 2026)',
-  'The 14 days ended on Wed 16 Dec 2026, and the way back closed with them',
+  '#### 5. The way back (closed on Tue 15 Dec 2026)',
+  'The owner closed it a day early, on Tue 15 Dec 2026: part 6 retired the Vercel parts',
 ];
 /** Part 6's words: the retirement done, and the owner's cleanup, item by item (VPS-166). */
 const CLEANUP_WORDS = [
-  'Done after Wed 16 Dec 2026, in a stop of its own',
+  'Done on Tue 15 Dec 2026, in a stop of its own',
   'VPS-121, VPS-166',
   '`backup.yml`, the `staging` job of `ci.yml` and `vercel.json` deleted',
   'production releases go only through **VPS release** and `app-deploy` on the server',
@@ -2698,7 +2698,7 @@ const RETIRED_NAMES: [string, RegExp][] = [
 ];
 
 /**
- * The Vercel parts retired (VPS-166). Part 5 says the way back closed after Wed 16 Dec 2026 and
+ * The Vercel parts retired (VPS-166). Part 5 says the way back closed on Tue 15 Dec 2026 and
  * keeps none of its steps; part 6 says the retirement is done and gives the owner's cleanup: the
  * secrets and variables that nothing reads any more deleted and the rest kept, both Vercel
  * projects, the paused hosted project for good while hosted staging stays, the leftover `_vercel`
@@ -6624,8 +6624,8 @@ const REWRAPPED = [
   'real write, the point of no return',
   'their `CRON_SECRET` and',
   '**After the first real payment:**',
-  'The 14 days ended on Wed 16 Dec 2026, and the way back closed',
-  'Done after Wed 16 Dec 2026, in a stop of its own',
+  'The owner closed it a day early, on Tue 15 Dec 2026: part 6',
+  'Done on Tue 15 Dec 2026, in a stop of its own',
   '`PRODUCTION_SUPABASE_PROJECT_REF` and `BACKUP_PASSPHRASE`, and the variables `DEPLOY_STAGING`',
   'and `BACKUP_PRODUCTION`. The rest stay, as the VPS workflows read them: the secrets',
   'both projects, `menumesh` and `menumesh-staging`, deleted',
@@ -9100,7 +9100,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     );
   });
 
-  it('says the way back closed after Wed 16 Dec 2026 and the Vercel parts retired, gives the owner’s cleanup, deleting only what no workflow reads, and names nothing of Vercel’s or hosted production’s outside the cut-over’s record (VPS-166)', () => {
+  it('says the way back closed on Tue 15 Dec 2026 and the Vercel parts retired, gives the owner’s cleanup, deleting only what no workflow reads, and names nothing of Vercel’s or hosted production’s outside the cut-over’s record (VPS-166)', () => {
     const reads = workflowReads();
     expect(vercelRetired(RUNBOOK, reads)).toEqual([]);
     // The workflows read every name part 6 keeps and none it deletes.
@@ -9125,7 +9125,7 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
     expect(problems).toHaveLength(CLOSED_WORDS.length + 1 + CLEANUP_WORDS.length);
     // Each of the cleanup's items taken out alone.
     for (const [from, words] of [
-      ['Done after Wed 16 Dec 2026, in a stop of its own', CLEANUP_WORDS[0]],
+      ['Done on Tue 15 Dec 2026, in a stop of its own', CLEANUP_WORDS[0]],
       ['`PRODUCTION_SUPABASE_ACCESS_TOKEN`, ', CLEANUP_WORDS[5]],
       [', and the variables `DEPLOY_STAGING`\n   and `BACKUP_PRODUCTION`', CLEANUP_WORDS[5]],
       [' and the `VPS_*` ones', CLEANUP_WORDS[6]],
