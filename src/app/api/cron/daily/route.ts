@@ -31,7 +31,7 @@ const step = <T>(admin: Admin, name: string, run: () => Promise<T>) =>
   cronStep(admin, 'daily', name, run);
 
 /**
- * Daily housekeeping, called by the scheduler in vercel.json (spec §14.6,
+ * Daily housekeeping, called by the server's scheduler (deploy/vps/config/scheduler; spec §14.6,
  * docs/DECISIONS.md P7-20, P8-12, HN-8): the super-admin snapshots (SA-9),
  * first, before signups are cleaned up; then menu import photo cleanup,
  * subscription reminder emails, then announcements on their first day (SA-83,

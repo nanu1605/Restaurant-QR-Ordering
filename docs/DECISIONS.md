@@ -14990,6 +14990,132 @@ entries below.
   against the server; `pnpm format:check` clean; the unit tests 1,989 in 109 files (`vps-runbook`
   84, none new; `vps-kit` 126).
 
+- **VPS-166 · Vercel retires (2026-12-14, merged on 2026-12-15, closing the way back a day
+  early):** the stop VPS-121 set for after the 14 days, built on its branch from 14 Dec and merged
+  on Tue 15 Dec (IST), a day before the 14 days ended, by the owner's choice.
+  - **Workflows and config.** `deploy.yml`, `release.yml`, `vercel.json`, `scripts/vercel-wait.mts`
+    with its test and `pnpm vercel:wait`, and the `staging` job of `ci.yml` are deleted, and so is
+    `backup.yml`, by the owner's choice (2026-12-14) between deleting it and keeping it for a manual
+    staging run: with hosted production gone it could only export hosted staging, which holds no
+    customer data. The comments that named `vercel.json` as the scheduler now name
+    `deploy/vps/config/scheduler`, and `next.config.ts` says the VPS build sets `deploymentId`. In
+    `tests/unit/vps-kit.test.ts` the gate test now refuses a `staging` job in `ci.yml`.
+  - **The four functions.** `20261214100000_drop_vercel_era_functions.sql` drops
+    `restaurant_export_finish(uuid, bigint)`, `menu_hindi_names_claim(uuid, int)`,
+    `menu_set_hindi_names(jsonb)` and `announcement_emails_due(timestamptz)` (VPS-25); no code,
+    function, view or policy used them. Six pgTAP files used them, not the three VPS-121 named: 440
+    keeps what 691 doesn't cover (10 tests), 660 checks its due lists through
+    `announcement_emails_next` (70), 680 finishes its exports through the claim and
+    `restaurant_export_complete` or `restaurant_export_fail` (145), and 690 (123), 691 (62) and
+    692 (39) lose the previous build's sections; `010_schema_guards` gains a `hasnt_function` check
+    for each of the four (57). `src/types/database.ts`, generated again, loses exactly their four
+    entries.
+  - **The docs.** The RUNBOOK's Vercel-only parts (VPS-121's list), README's Deployment and its two
+    super-admin notes, SPEC §4, §14.6, §20 and §21, `docs/PILOT.md`, `deploy/vps/README.md`,
+    `docs/SUPER_ADMIN_PLAN.md`, `.env.example` and `deploy/vps/env/web.env.example` describe the
+    server. The cut-over's part 5 (the way back) is closed, and part 6 records this stop and the
+    owner's cleanup: the GitHub secrets and variables no workflow reads any more (listed there with
+    those that stay), both Vercel projects (deleting them doesn't end the Pro team's plan), the
+    paused hosted production project (deleting it is permanent; production started fresh, VPS-110),
+    Cloudflare's leftover `_vercel` TXT record and the way back's Vercel record values in the
+    password manager. Hosted staging stays, as staging's database, Storage and Auth for good. In
+    `tests/unit/vps-runbook.test.ts` two rules are new: `vercelRetired` (the words of parts 5 and
+    6; every secret or variable the list deletes is read by no workflow, and every one it keeps by
+    one; and no retired name as current outside the cut-over) and `throttleCause`.
+  - **VPS-165's causes, from the server team's code.** Their 593bb21 (2026-12-11), read here in
+    their repository, makes the cause `credits` for 24 hours after a run 30 minutes into a stretch
+    above 55% busy (that run's time is kept in `/var/lib/hostwatch/cpu-busy-last`), and `host`
+    otherwise; the RUNBOOK says so where the restore test explains the causes.
+  - **Checks.** The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31
+    to VPS-166. Unit tests 1,964 in 108 files (`vps-runbook` 86, two new; `vercel-wait`'s file
+    gone); pgTAP: the seven changed files pass, and the suite's two other failures on the shared
+    local database (520, 703) come from rows that earlier local runs left there; lint, typecheck
+    and `pnpm format:check` clean; `pnpm audit --prod --audit-level=high` passes (four moderate
+    advisories in `@sentry/nextjs`'s `glob` and `minimatch`, none from this change).
+
+- **VPS-167 · December's restore test and drill passed on production (2026-12-14):** the monthly
+  sitting (Backups and restore (VPS)) on the evening of Monday 14 December, by the owner's choice:
+  the second weekend had passed, and the third's Saturday, which the RUNBOOK then gives, was held
+  for it with the server team, a hold the sitting's all-clear released. The owner's session on the
+  server opened at 14:27:23 UTC (19:57 IST) and the ramfs was first mounted at 14:32:18 (the server
+  team's sudo log, below); both runs came inside the server team's hold of merges, deploys,
+  `app-apply` runs and one-offs, from 14:45 UTC to our all-clear, and outside the RUNBOOK's
+  excluded minutes. The night:
+  `2026-12-13T2030Z-d5e7fefb`, 6 parts and 6,465,613 bytes, the month's copy
+  `2026-12-01T2030Z-265c8e49`; production ran `67b74ad`.
+  - **The restore test**, run at 14:47:35 UTC (`app-compose`'s journal): the seal signed by the
+    backup's key and its 5 parts read matching it (2,417,649 bytes), `postgres` with its 111 tables
+    and Storage with its 0 files as the manifest counted them, the settings archive's names, and
+    `restore test passed: the night of 2026-12-13T2030Z-d5e7fefb, from daily/`. The run took under
+    42 s: the closing lines' `rm -sf restore-db` came at 14:48:17 and named `menumesh-restore-db-1`
+    alone.
+  - **The drill**, to the latest WAL in the bucket, run at 14:48:50 UTC: the night's base backup of
+    the cluster `7712855369233989669`, ended at 2026-12-13T20:30:17Z, from
+    `000000010000005B00000067`; 1,111 WAL files and 0 timeline histories checked and kept
+    (1,286,124 bytes) through `000000010000005F000000BD`, 0 objects passed over, and the WAL in the
+    bucket ending there; 50 MiB unpacked; the replay 40 s for the 1,111 files (30 November's: 19 s
+    for 391), the cluster promoted to timeline 2 with 50 MiB, and its own log 217 restartpoints
+    done of 217 begun, which removed 1,104 WAL files; the migration `20261211100000` at the night
+    and at the point; and `pitr test passed`, its last transaction at 2026-12-14T15:01:18Z. That is
+    12 min 28 s after the drill began: its downloads kept reading what `db` archived while they
+    ran, 13 files past the `…B0` that `pg_stat_archiver` gave just before, until the bucket had no
+    more, and pitr.sh takes a last transaction up to 12 minutes before the start, so one after it
+    passes (pitr.sh:908-913).
+  - **What it left.** The project's eleven services alone, each `Up … (healthy)`, and no one-off;
+    dangling volumes `0` before and `0` after, the first count on record after a restore test;
+    `hostwatch check` clean; and `app-compose`'s journal from 14:30 to 15:30 UTC, seven lines: the
+    archiver's and the spool's `exec` before the key and again before the drill,
+    `run restore-test`, `rm`, `run pitr-test`, no `refused:` and none of the server team's. The
+    ramfs was mounted three times and written four times: twice on the first mount, at 14:33:40
+    and 14:35:12 UTC, the second over the first, and once on each of the others, at 14:41:33 and
+    14:45:09. The first two mounts did not hold the backups' key, which the key's check caught
+    (`:0`) before any run, and each time the closing lines took it off and the folder was gone
+    before the next mount; the third's check gave `:1` for both files. What the first three writes
+    held sat root-only on the ramfs for minutes and was never shown; on 2026-12-15 the owner chose
+    to replace none of it. After the key was off, the sitting also read the web container's journal
+    for the minutes of VPS-168's 500s.
+  - **The server team's check**, by their word (UNVERIFIED here), at 15:20 UTC from a 14:25
+    cutoff: no ramfs mounted, and neither `/run/age-menumesh` nor their own key folder; 17
+    containers with 11,296 MiB of limits between them and no one-off; `app-compose`'s lines as
+    above; hostwatch's 12 runs with no alert, the flag clear, 0 failed units, 0 OOM kills and its
+    confs' sums unchanged; and no 5xx at the edge since 14:25. Their sudo log has the times above,
+    the other mounts at 14:40:51 and 14:44:32, and the last `umount` and `rmdir` at 15:07:04 to
+    15:07:07 UTC, so the backups' key was on the server from 14:45:09 for about 22 minutes. The
+    ops user's shell history, counted without printing it, holds no key line in the 1,008 lines
+    before the session closed and no key or secret-shaped text in lines 1,009 to 1,113, written
+    once it had.
+  - **The RUNBOOK.** Backups and restore (VPS), on what the closing lines leave: the dangling
+    volumes' count after a restore test, UNVERIFIED until now (VPS-162), is this sitting's `0`.
+
+- **VPS-168 · Five 500s from a scanner's router state headers, left as they are (2026-12-14):**
+  the server team saw menumesh.in answer `500` to five GETs, `/api`, `/api/auth`, `/dashboard`,
+  `/app` and `/settings`, from 00:22:57 to 00:23:47 UTC on 14 December, each a 21-byte plain body,
+  inside one scanner sweep (00:17:53 to 00:30:01 UTC) whose other requests got the usual 404s and
+  redirects. Their edge log keeps no request headers, and they guessed CVE-2025-29927 from the
+  paths. The web container's journal from 00:20 to 00:27 UTC, read in VPS-167's sitting, holds
+  nothing but five pairs of `Error: The router state header was sent but could not be parsed.`,
+  with their stack lines, at those five times.
+  - **The cause, reproduced** on a production build of `67b74ad` on 127.0.0.1: `RSC: 1` with a
+    `Next-Router-State-Tree` that doesn't parse (junk, an empty value, `[]`, the header twice, or
+    Next 13 to 15's shape with `true` in its fifth place, where 16 takes a number or `null`), on a
+    path with no page, or on a page after its `?_rsc=` redirect. The render throws in
+    `next/dist/server/app-render/parse-and-validate-flight-router-state.js:33` (16.4.6), and the
+    base server, with no error page to fall back on in production, answers its static
+    `Internal Server Error` as `text/plain`, 21 bytes with `Cache-Control: private, no-store`
+    (`base-server.js:2163`), and the error is logged twice; `onRequestError`
+    (src/instrumentation.ts:28) hands it to Sentry. A tree over 16 KB gets Node's `431` instead.
+  - **Not CVE-2025-29927.** No file of next 16.4.6's `dist` names `x-middleware-subrequest`, every
+    variant of it got the normal 404 with the proxy running, the proxy's CSP and `X-Robots-Tag`
+    stayed on, and `/admin`, `/staff` and `/super` still redirected to `/login`. The answer holds
+    the error's text alone.
+  - **No change in the app.** A 400 from the proxy for `RSC: 1` with a tree that doesn't parse
+    would miss the paths under `/api/`, which the proxy's matcher skips, and the 500 serves
+    nothing; pages opened in a browser send a tree that parses. The RUNBOOK's Incidents names the
+    error, so the next burst is read in a minute.
+  - **Checks.** The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31
+    to VPS-168. The docs change ran nothing against the server; `pnpm format:check` clean; unit
+    tests 1,964 in 108 files, none new.
+
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
 their section 3 accepts the deviations we listed, 6,560 MiB with the 32m `scheduler-staging` and

@@ -386,6 +386,19 @@ select set_eq(
   'every security definer function pins its search_path'
 );
 
+-- ─── Dropped functions ──────────────────────────────────────────────────────
+-- The four functions kept for Vercel's older deployments stay gone (docs/DECISIONS.md VPS-25,
+-- VPS-121, VPS-166). What replaced them: 690_export_jobs, 691_hindi_names_lease and
+-- 692_announcement_email_jobs.
+select hasnt_function('public', 'restaurant_export_finish', array['uuid', 'bigint'],
+  'restaurant_export_finish(uuid, bigint) is gone');
+select hasnt_function('public', 'menu_hindi_names_claim', array['uuid', 'integer'],
+  'menu_hindi_names_claim(uuid, int) is gone');
+select hasnt_function('public', 'menu_set_hindi_names', array['jsonb'],
+  'menu_set_hindi_names(jsonb) is gone');
+select hasnt_function('public', 'announcement_emails_due', array['timestamp with time zone'],
+  'announcement_emails_due(timestamptz) is gone');
+
 -- ─── Tenant tables ──────────────────────────────────────────────────────────
 select col_not_null('public', t, 'restaurant_id', t || '.restaurant_id is not null')
 from unnest(array[

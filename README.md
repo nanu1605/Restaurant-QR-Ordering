@@ -153,16 +153,17 @@ platform admin nothing.
   last day, and the support phone and email; under **Invoices**, MenuMesh's particulars as printed
   on its tax invoices, the SACs and how documents are signed. Every change is in the audit log.
 
-A platform admin who loses their phone can't pass the second factor. Remove their authenticator in
-the Supabase SQL editor, and they enrol again on the next login:
+A platform admin who loses their phone can't pass the second factor. Remove their authenticator,
+and they enrol again on the next login: on staging in hosted staging's SQL editor, on production
+through `psql` in `db` on the server, which has no Studio (docs/RUNBOOK.md, Incidents):
 
 ```sql
 delete from auth.mfa_factors
 where user_id = (select id from auth.users where email = 'admin@example.com');
 ```
 
-To make someone a platform admin, create their login in Supabase Auth, then
-`insert into public.platform_admins (user_id) select id from auth.users where email = '…';`.
+To make someone a platform admin, invite them from `/super` → Settings → Team. Only the first admin
+of a new database comes another way (docs/RUNBOOK.md, The first platform admin (production)).
 
 ### Menu import
 
@@ -192,7 +193,8 @@ stay as typed. With neither key set, the Import menu page offers
 CSV only. A page costs about ₹0.30 with the
 default model; super-admin shows each import's tokens and cost. Five photo imports a day per
 restaurant. Photos are deleted 7 days after an import ends by `/api/cron/daily`, which needs
-`CRON_SECRET` (`Authorization: Bearer …`; Vercel's scheduler sends it, see `vercel.json`).
+`CRON_SECRET` (`Authorization: Bearer …`; the server's scheduler sends it, see
+`deploy/vps/config/scheduler/`).
 
 CSV columns (first row, any order): `category, name, description, food_type, price, variant_name,
 variant_price`. Rows with the same category and name and a `variant_name` are the options of one
@@ -266,10 +268,10 @@ A third route, `/api/cron/jobs`, is the every-minute job (docs/DECISIONS.md VPS-
 builds data exports that wait, writes the Hindi names that still wait, sends the emails of
 announcements that have started, and finishes GST tax invoices and credit notes (issues again those
 whose issuing failed, draws their PDFs and sends their emails, SA-109), so that work a restart cut
-off carries on within a minute or two. The scheduler on the VPS calls it; on Vercel nothing does,
-and the `after()` work and the daily cron do it as before. It takes the same `CRON_SECRET` bearer,
-answers at once with the kinds it started (`data_exports`, `hindi_names`, `announcement_emails`,
-`tax_documents`), and `?kinds=` keeps it to some of them. Run it by hand with
+off carries on within a minute or two. The scheduler on the VPS calls it; where nothing does, as
+locally, the `after()` work and the daily cron do it as before. It takes the same `CRON_SECRET`
+bearer, answers at once with the kinds it started (`data_exports`, `hindi_names`,
+`announcement_emails`, `tax_documents`), and `?kinds=` keeps it to some of them. Run it by hand with
 `curl -H "Authorization: Bearer <CRON_SECRET>" "http://localhost:3000/api/cron/jobs?kinds=data_exports"`.
 It works on every restaurant in your local database, so always name a kind.
 
@@ -331,14 +333,17 @@ an entry in the policy; `tests/e2e/security-headers.spec.ts` fails on any violat
 
 ### Deployment
 
-Staging and production each have their own Supabase project (Mumbai) and Vercel project.
-GitHub Actions migrates, then deploys, then runs the read-only smoke tests
-(`tests/smoke`): staging after every green CI run on `main`, production through the
-**Release** workflow, which only the repository owner can run. `docs/RUNBOOK.md` covers the setup, the
-environment variables, rollbacks, incidents, backups, secret rotation and the Razorpay live
-switch. `pnpm smoke` with `SMOKE_URL` checks any deployed site. The web app also builds as a Docker
-image (`Dockerfile`; `docs/RUNBOOK.md`, The web image) for the planned move to a VPS; Vercel stays
-the live host until then.
+Both environments run on one shared server in Mumbai behind Cloudflare (docs/DECISIONS.md VPS-1; the
+kit in `deploy/vps/`), from the web app's Docker image (`Dockerfile`; `docs/RUNBOOK.md`, The web
+image): staging at `staging.menumesh.in`, behind a password, with its database on its own hosted
+Supabase project, and production at `menumesh.in`, with its own Supabase on the same server. GitHub
+Actions builds the images: every green CI run on `main` builds staging's, deploys it (migrations
+first) and runs the read-only smoke tests (`tests/smoke`) against it; production goes out through
+the **VPS release** workflow, which only the repository owner can run, and the owner's `app-deploy`
+on the server. `docs/RUNBOOK.md` covers the setup, the environment variables, deploys and rollbacks,
+incidents, backups and restores, secret rotation and the Razorpay live switch. `pnpm smoke` with
+`SMOKE_URL` checks any deployed site. Until December 2026 both ran on Vercel with hosted Supabase
+projects (docs/DECISIONS.md VPS-166).
 
 Errors go to Sentry (errors only, no cookies, headers or request bodies; the browser SDK loads
 once the page is idle); staff and admin usage goes to PostHog, never from diners' phones. Both

@@ -211,6 +211,13 @@ select is(
 );
 
 -- ─── Emails ─────────────────────────────────────────────────────────────────
+-- That an email sent isn't due again, the order, refusals and who may list the
+-- emails: 692_announcement_email_jobs. A call lists the first 50 emails due, and
+-- a dev database's own Starter restaurants could fill them before Pune's: they
+-- move to Growth here, inside this test only.
+update public.restaurant_subscriptions
+  set plan_id = (select id from public.plans where code = 'growth')
+  where plan_id = (select id from public.plans where code = 'starter') and restaurant_id <> :'pune';
 select tests.authenticate_as_platform_admin(:'admin');
 select is(
   public.platform_save_announcement('{"email": true}', :'for_starter') - 'id',
@@ -221,7 +228,7 @@ select tests.clear_auth();
 select tests.as_service_role();
 select is(
   (select array_agg(d.restaurant_id::text || ' ' || array_to_string(d.recipients, ','))
-   from public.announcement_emails_due() d
+   from public.announcement_emails_next() d
    where d.restaurant_id in (:'jaipur', :'pune', :'other', :'shut')),
   array[:'pune' || ' sa660puneowner@sa660-pune.test'],
   'due: the plan''s restaurant, to its owner; nothing for one not started'
@@ -230,27 +237,25 @@ select is(
 select (((:'today'::date + 1)::timestamp + interval '3 hours') at time zone 'Asia/Kolkata')
   as tomorrow_run \gset
 select is(
-  (select count(*) from public.announcement_emails_due(
+  (select count(*) from public.announcement_emails_next(
      (:'today'::date + time '23:59') at time zone 'Asia/Kolkata')
    where announcement_id = :'tomorrow'),
   0::bigint,
   'the scheduled one isn''t due the day before'
 );
 select is(
-  (select count(*) from public.announcement_emails_due(:'tomorrow_run')
+  (select count(*) from public.announcement_emails_next(:'tomorrow_run')
    where announcement_id = :'tomorrow'),
   1::bigint,
   'on its first day the run sends it, before it starts: its active restaurant'
 );
 select ok(
-  not exists (select 1 from public.announcement_emails_due(:'tomorrow_run')
+  not exists (select 1 from public.announcement_emails_next(:'tomorrow_run')
     where restaurant_id = :'shut'),
   'never a suspended restaurant'
 );
 select public.announcement_email_sent(:'for_starter', :'pune');
 select public.announcement_email_sent(:'for_starter', :'pune');
-select is((select count(*) from public.announcement_emails_due() where announcement_id = :'for_starter'),
-  0::bigint, 'sent once, then not due again');
 select tests.clear_auth();
 select tests.authenticate_as_platform_admin(:'admin');
 select is(
@@ -258,10 +263,6 @@ select is(
    where x ->> 'title' = 'Starter only'),
   '1', 'the list counts restaurants emailed'
 );
-select tests.clear_auth();
-select tests.authenticate_as(:'owner');
-select throws_ok('select * from public.announcement_emails_due()', '42501', null,
-  'owners can''t list emails');
 select tests.clear_auth();
 
 -- ─── Standees: the record by role ───────────────────────────────────────────

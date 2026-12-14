@@ -287,29 +287,6 @@ select is((pg_temp.export(:'waiting')).status, 'failed', 'that one has failed');
 select ok(public.restaurant_export_complete(:'holding', (:'claim'::jsonb ->> 'claim_id')::uuid, 10),
   'and the build finishes');
 
--- ─── The previous build's finish ────────────────────────────────────────────
--- It builds the export it asked for itself, unclaimed (dropped next release).
-select tests.clear_auth();
-select pg_temp.queue(:'later_shop') as unclaimed \gset
-select tests.as_service_role();
-select public.restaurant_export_finish(:'unclaimed', 100);
-select is((pg_temp.export(:'unclaimed')).status, 'ready', 'the old finish completes an unclaimed export');
-select is((pg_temp.export(:'unclaimed')).expires_at, now() + interval '24 hours', 'for 24 hours');
-
-select tests.clear_auth();
-select pg_temp.queue(:'later_shop') as claimed \gset
-select tests.as_service_role();
-select public.restaurant_export_claim() ->> 'claim_id' as claimed_claim \gset
-select public.restaurant_export_finish(:'claimed', 100);
-select is((pg_temp.export(:'claimed')).status, 'building', 'but not a claimed one');
-select ok(public.restaurant_export_release(:'claimed', :'claimed_claim'), 'handed back');
-select public.restaurant_export_finish(:'claimed', 100);
-select public.restaurant_export_finish(:'claimed');
-select is((pg_temp.export(:'claimed')).status, 'queued', 'nor once a claim had it');
-select public.restaurant_export_claim() as claim \gset
-select ok(public.restaurant_export_complete(:'claimed', (:'claim'::jsonb ->> 'claim_id')::uuid, 10),
-  'which the next claim builds');
-
 -- ─── Only the server ────────────────────────────────────────────────────────
 select tests.authenticate_as(:'owner');
 select throws_ok('select public.restaurant_export_claim()', '42501', null, 'an owner can''t claim');

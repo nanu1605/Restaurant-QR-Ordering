@@ -3,7 +3,7 @@
 Everything MenuMesh needs on the shared server, and nothing the server team owns. The server runs
 their host scripts (`app-apply`, `app-compose`, `app-deploy`, `hostwatch`); this folder mirrors
 `/srv/menumesh/` and holds the files those scripts check and run. Why each piece is the way it is:
-`docs/DECISIONS.md` VPS-31 to VPS-165. Every step in detail: `docs/RUNBOOK.md`, "The shared server
+`docs/DECISIONS.md` VPS-31 to VPS-168. Every step in detail: `docs/RUNBOOK.md`, "The shared server
 (VPS)".
 
 ## What goes where
@@ -59,9 +59,10 @@ only.
   installs `compose.yml` and the site file through `app-apply`, starts the services with
   `app-compose`, and deploys production with `app-deploy`. Off the server, the owner makes the
   origin pulls' CA and client certificate and uploads the client pair at Cloudflare.
-- **CI** builds the images once the repository variable `VPS_IMAGES` is `true`, and deploys staging
-  through the tunnel once `VPS_DEPLOY_STAGING` is `true` as well, from the staging night (RUNBOOK,
-  The server rehearsal and the cut-over). Nothing in CI runs before then.
+- **CI** builds the images while the repository variable `VPS_IMAGES` is `true`, and deploys
+  staging through the tunnel while `VPS_DEPLOY_STAGING` is `true` as well, as both are since the
+  staging night (RUNBOOK, The server rehearsal and the cut-over). Production's releases are the
+  owner's: **VPS release**, then `app-deploy` on the server.
 
 ## The owner's tools
 
@@ -146,17 +147,18 @@ and a pair, naming the one to mend, as the RUNBOOK's disaster recovery and rotat
    create their own schemas at start, and the first migration needs them.
 4. The backup image (`app-deploy menumesh backup ...`) and the first deploys, which run the
    migrations; then `sudo app-compose menumesh up -d --no-deps scheduler`, production's alone, and
-   without converging what it depends on: `scheduler-staging` waits for the staging night, after
-   Vercel staging's cron jobs are disabled. Then a restore test and a point-in-time drill, once the
-   first night after production's first deploy has run, the first that holds the app's schema, and
-   the WAL has shipped for an hour (`restore-test`, then `pitr-test`, each under its own profile;
-   the RUNBOOK has the commands).
-5. Rehearse everything before the site file goes in. Then, at the staging night, `web-staging`
-   deployed by hand on the commit Vercel staging serves, the site file (the redact file is in since
-   the conf), the origin test of authenticated origin pulls for MenuMesh's hosts, the leak test
-   through a temporary record, staging's DNS, and `scheduler-staging` once Vercel staging's cron
-   jobs are disabled; production's DNS comes on a night of its own, with its first admin from
-   `tools/first-admin.mjs` (RUNBOOK, The server rehearsal and the cut-over).
+   without converging what it depends on (`scheduler-staging` started on the staging night, once
+   Vercel staging's cron jobs were disabled). Then a restore test and a point-in-time drill, once
+   the first night after production's first deploy has run, the first that holds the app's schema,
+   and the WAL has shipped for an hour (`restore-test`, then `pitr-test`, each under its own
+   profile; the RUNBOOK has the commands).
+5. Rehearse everything before the site file goes in. Then, at the staging night (1 December 2026),
+   `web-staging` deployed by hand on the commit Vercel staging served, the site file (the redact
+   file is in since the conf), the origin test of authenticated origin pulls for MenuMesh's hosts,
+   the leak test through a temporary record, staging's DNS, and `scheduler-staging` once Vercel
+   staging's cron jobs were disabled; production's DNS came on a night of its own (2 December), with
+   its first admin from `tools/first-admin.mjs`, and the Vercel parts retired after the 14 days of
+   the way back (RUNBOOK, The server rehearsal and the cut-over; docs/DECISIONS.md VPS-166).
 
 ## Changing a file later
 

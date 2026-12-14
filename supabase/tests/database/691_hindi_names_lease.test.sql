@@ -2,7 +2,7 @@
 -- for it, one restaurant at a time, and settles each batch when it answers. A settled name is
 -- stored for the name it was made from, counts as tried whether it was written or not, and is no
 -- longer leased; a lease that runs out frees its names; a rename starts a name again. The owner's
--- own Hindi name is never written, and the previous build's claim leaves leased names alone.
+-- own Hindi name is never written.
 begin;
 select no_plan();
 
@@ -343,27 +343,6 @@ select is(
    where i ->> 'id' = :'b_paneer'),
   'पनीर टिक्का (मालिक)', 'guests get it'
 );
-
--- ─── The previous build's claim ─────────────────────────────────────────────
-select pg_temp.free(:'rest_b');
-update public.menu_categories set name_hi_auto_tried_at = now() where restaurant_id = :'rest_b';
-update public.menu_items set name_hi_auto = null, name_hi_auto_tried_at = null
-  where restaurant_id = :'rest_b' and name_hi is null;
-select id as held from public.menu_hindi_names_lease(:'rest_b', 1) \gset
-select ok(
-  not exists (select 1 from public.menu_hindi_names_claim(:'rest_b') where id = :'held'),
-  'the previous build''s claim passes over a leased name'
-);
-select is(
-  (pg_temp.item(:'held')).name_hi_auto_tried_at, null, 'and does not stamp it'
-);
-update public.menu_items set name_hi_auto_lease_until = now() - interval '1 second'
-  where id = :'held';
-select ok(
-  exists (select 1 from public.menu_hindi_names_claim(:'rest_b') where id = :'held'),
-  'but takes it once the lease has run out'
-);
-select is((pg_temp.item(:'held')).name_hi_auto_tried_at, now(), 'stamping it, as it did');
 
 -- ─── What waits ─────────────────────────────────────────────────────────────
 select tests.clear_auth();

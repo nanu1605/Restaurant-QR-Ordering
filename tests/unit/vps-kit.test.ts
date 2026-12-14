@@ -6198,9 +6198,8 @@ describe('the VPS workflows', () => {
       jobIf(files.ci, 'vps-staging').includes("vars.VPS_DEPLOY_STAGING == 'true'")
         ? []
         : ['ci vps-staging']),
-      ...(jobIf(files.ci, 'staging').includes("vars.VPS_DEPLOY_STAGING != 'true'")
-        ? []
-        : ['ci staging']),
+      // Vercel's staging job is gone with Vercel (docs/DECISIONS.md VPS-166).
+      ...(jobs(files.ci).has('staging') ? ['ci staging'] : []),
       ...(jobIf(files.release, 'check') === "vars.VPS_IMAGES == 'true'" &&
       (jobs(files.release).get('build') ?? []).includes('    needs: check')
         ? []
@@ -6226,9 +6225,9 @@ describe('the VPS workflows', () => {
     expect(gates({ ...files, ci: swap(ci, "&& vars.VPS_IMAGES == 'true'\n", '\n') })).toContain(
       'ci vps-build',
     );
-    expect(gates({ ...files, ci: swap(ci, "&& vars.VPS_DEPLOY_STAGING != 'true'", '') })).toContain(
-      'ci staging',
-    );
+    expect(
+      gates({ ...files, ci: `${ci}\n  staging:\n    name: Deploy staging\n    needs: ci\n` }),
+    ).toContain('ci staging');
     expect(
       gates({ ...files, release: swap(release, "    if: vars.VPS_IMAGES == 'true'\n", '') }),
     ).toContain('vps-release');
