@@ -464,6 +464,12 @@ in `db`, as The first platform admin (production) runs it:
   code is the error's digest and matches the server's log line for it. **Try again** fetches the
   page again and **Refresh** reloads it. A page that says "A new version is ready" is not an
   error: see Deploying.
+- **A few 500s, each logged twice in the web container's lines (Deploys on the VPS, The journal)
+  as `Error: The router state header was sent but could not be parsed.`** (VPS-168): a scanner's
+  requests carrying Next.js's client-navigation headers, `RSC: 1` with a `Next-Router-State-Tree`
+  that doesn't parse. Next.js answers them with its plain 21-byte `Internal Server Error` instead
+  of the page or the 404, and Sentry gets the error; nothing else is served, and pages opened in a
+  browser send a header that parses. Nothing to do.
 - **Errors:** Sentry (errors only, no personal data). The server's `console.error` lines for
   unexpected database errors arrive there too.
 - **System health** (`/super` → **Health**, Admin and Support; SA-86 to SA-92): scheduled jobs
@@ -853,7 +859,7 @@ shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIO
 
 Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
 the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
-(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-166 for the kit). The server team's host
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-168 for the kit). The server team's host
 scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server
@@ -2684,12 +2690,13 @@ WAL every minute (WAL shipping, below), and a night is sealed with the signing k
   `menumesh_restore` may stay, empty (Compose's `rm` removes containers alone, UNVERIFIED here),
   and hostwatch reads only the edge networks (521411e:docker/host/hostwatch:813-869). The count of
   dangling volumes (the checks above) stayed as it was after a drill alone: `0` after the second
-  sitting of 2026-11-29, and before and after that of 2026-11-30. After a restore test it is
-  UNVERIFIED, as 2026-11-29's first sitting, the one that ran it, has no count on record.
-  `restore-test` runs the backup image, whose base declares a volume for a data folder, with no
-  tmpfs there, unlike `backup` and `pitr-test` (compose.yml:542-547, 654-686, 716-717), so one more
-  after it may be an anonymous volume made for its run, which holds none of the night's parts, as
-  they go to `/tmp` (deploy/vps/backup/restore.sh:241). Record both counts with the result.
+  sitting of 2026-11-29, and before and after that of 2026-11-30. After a restore test it stayed
+  as it was too: `0` before and after the sitting of 2026-12-14, a restore test and a drill
+  (docs/DECISIONS.md VPS-167). `restore-test` runs the backup image, whose base declares a volume
+  for a data folder, with no tmpfs there, unlike `backup` and `pitr-test` (compose.yml:542-547,
+  654-686, 716-717), so one more after it may be an anonymous volume made for its run, which holds
+  none of the night's parts, as they go to `/tmp` (deploy/vps/backup/restore.sh:241). Record both
+  counts with the result.
 
   The test checks the night's seal first, then restores the night into a throwaway database in
   memory, compares it with the manifest, lists the Storage archive and the settings archive's file

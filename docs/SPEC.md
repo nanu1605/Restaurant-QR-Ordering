@@ -1612,7 +1612,7 @@ Acceptance:
 
 | Item | Choice |
 |---|---|
-| App hosting | A Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-166); Vercel until the move of December 2026, retired after it (VPS-166) |
+| App hosting | A Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-168); Vercel until the move of December 2026, retired after it (VPS-166) |
 | Database | Production on self-hosted Supabase (release v0.8.4) on that VPS, with nightly encrypted backups, each sealed with a signature only the backup's key can make, the write-ahead log shipped to the bucket every minute so the database can be rewound to any minute of the last 14 days (a point-in-time recovery), and a monthly restore test and recovery drill (docs/DECISIONS.md VPS-1, VPS-34, VPS-40, VPS-43); staging on its hosted Supabase project. Hosted production, the database until the move, is retired (VPS-166) |
 | Region | Mumbai for both the VPS and the hosted staging project, and the encrypted backups in Cloudflare R2's Asia-Pacific location, outside India (docs/DECISIONS.md VPS-156) |
 | Domains | `menumesh.in` for the app (not `app.<domain>`), `api.menumesh.in` for production's Supabase, and `staging.menumesh.in` for staging; QR codes use `NEXT_PUBLIC_APP_URL` — print QR codes for real restaurants **only once production is live on `menumesh.in`** |
