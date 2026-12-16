@@ -44,6 +44,9 @@ describe('parseServerEnv', () => {
     expect(env.RESEND_API_URL).toBe('https://api.resend.com');
     // System health (14d): optional, with the real addresses by default.
     expect(env.RESEND_WEBHOOK_SECRET).toBeUndefined();
+    // Leads from ad lead forms (SA-116): off until set.
+    expect(env.LEADS_WEBHOOK_SECRET).toBeUndefined();
+    expect(env.GOOGLE_LEADS_KEY).toBeUndefined();
     expect(env.SENTRY_READ_TOKEN).toBeUndefined();
     expect(env.SENTRY_API_URL).toBe('https://sentry.io/api/0');
     expect(env.PRODUCTION_APP_URL).toBe('https://menumesh.in');
@@ -57,6 +60,16 @@ describe('parseServerEnv', () => {
     expect(() => parseServerEnv({ ...validServer, CUSTOMER_COOKIE_SECRET: 'short' })).toThrow(
       /CUSTOMER_COOKIE_SECRET/,
     );
+  });
+
+  it('starts with a short lead intake secret: its route stays off instead (docs/DECISIONS.md SA-116)', () => {
+    const env = parseServerEnv({
+      ...validServer,
+      LEADS_WEBHOOK_SECRET: 'short',
+      GOOGLE_LEADS_KEY: '',
+    });
+    expect(env.LEADS_WEBHOOK_SECRET).toBe('short');
+    expect(env.GOOGLE_LEADS_KEY).toBeUndefined();
   });
 
   it('requires the secret key and the cookie secret', () => {

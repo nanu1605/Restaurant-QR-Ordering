@@ -4,12 +4,16 @@ import { formatShare, sourceLabel } from '@/features/growth/funnel';
 import {
   followUpOverdue,
   fromIndiaInput,
+  HAND_CHANNELS,
+  LEAD_CHANNELS,
+  leadChannelLabel,
   leadEventLine,
   newLeadSchema,
   readLeadFilters,
   toIndiaInput,
   type LeadEvent,
 } from '@/features/growth/leads';
+import { readRestaurantFilters } from '@/features/platform/params';
 
 describe('the funnel', () => {
   it('shows a share with its fraction, and only the fraction below 5', () => {
@@ -135,5 +139,21 @@ describe('leads', () => {
         .safeParse({ ...lead, phone: '98765', channel: 'website_lead' })
         .error?.issues.map((issue) => issue.path[0]),
     ).toEqual(['phone', 'channel']);
+    expect(newLeadSchema.safeParse({ ...lead, channel: 'ad_form' }).success).toBe(false);
+  });
+
+  it('has a channel for ad lead forms that only the intake sets (SA-116)', () => {
+    expect(LEAD_CHANNELS.slice(0, 3)).toEqual(['website_lead', 'ad_form', 'field_visit']);
+    expect(leadChannelLabel('ad_form')).toBe('Ad lead form');
+    expect(HAND_CHANNELS).toEqual([
+      'field_visit',
+      'referral',
+      'phone',
+      'whatsapp',
+      'social',
+      'other',
+    ]);
+    expect(readLeadFilters({ channel: 'ad_form' })).toEqual({ channel: 'ad_form', page: 1 });
+    expect(readRestaurantFilters({ channel: 'ad_form' }).channel).toBe('ad_form');
   });
 });

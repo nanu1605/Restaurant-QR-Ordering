@@ -346,6 +346,7 @@ test('the daily cleanup deletes old import photos and refuses callers without th
   expect(response.status()).toBe(200);
   const body = await response.json();
   expect(body.menuImports.imports).toBeGreaterThanOrEqual(1);
+  expect(body.leadIntake.cleared).toBeGreaterThanOrEqual(0);
   // The super-admin snapshot runs first, and every step is logged (SA-9, SA-11).
   expect(body.snapshot.day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   const { data: logged } = await db
@@ -362,6 +363,8 @@ test('the daily cleanup deletes old import photos and refuses callers without th
       { step: 'support session cleanup', ok: true },
       // Email log rows past 30 days (14d).
       { step: 'email log cleanup', ok: true },
+      // The ad form log's details past 30 days (SA-116).
+      { step: 'lead intake tidy', ok: true },
     ]),
   );
 

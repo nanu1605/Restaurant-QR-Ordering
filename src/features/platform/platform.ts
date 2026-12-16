@@ -83,11 +83,13 @@ export const ACCESS_REASON_LABELS: Record<string, string> = {
   subscription_ended: 'Subscription ended',
 };
 
-// How a restaurant found MenuMesh (docs/DECISIONS.md SA-12). Signup sets the
-// first two itself; the onboarding wizard asks.
+// How a restaurant found MenuMesh (docs/DECISIONS.md SA-12). Signup sets website, or
+// the channel of the first lead with its mobile; the onboarding wizard asks. ad_form:
+// a lead an ad's lead form sent (SA-116).
 export const ACQUISITION_CHANNELS = [
   'website',
   'website_lead',
+  'ad_form',
   'field_visit',
   'referral',
   'phone',
@@ -99,6 +101,7 @@ export type AcquisitionChannel = (typeof ACQUISITION_CHANNELS)[number];
 export const ACQUISITION_CHANNEL_LABELS: Record<AcquisitionChannel, string> = {
   website: 'Signed up on the website',
   website_lead: 'Demo request on the website',
+  ad_form: 'Ad lead form',
   field_visit: 'Field visit',
   referral: 'Referral',
   phone: 'Phone call',

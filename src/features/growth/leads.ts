@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { describeSource } from '@/features/analytics/attribution';
 import {
   ACQUISITION_CHANNEL_LABELS,
   formatDateTime,
@@ -59,9 +60,13 @@ export const LOST_REASON_LABELS: Record<LostReason, string> = {
   other: 'Other',
 };
 
-/** How a lead came: a demo request on the website, or one the team added by hand. */
+/**
+ * How a lead came: a demo request on the website, an ad's lead form (SA-116), or one the team
+ * added by hand. The first two only ever come by themselves.
+ */
 export const LEAD_CHANNELS = [
   'website_lead',
+  'ad_form',
   'field_visit',
   'referral',
   'phone',
@@ -71,9 +76,54 @@ export const LEAD_CHANNELS = [
 ] as const satisfies readonly AcquisitionChannel[];
 export type LeadChannel = (typeof LEAD_CHANNELS)[number];
 export const HAND_CHANNELS = LEAD_CHANNELS.filter(
-  (channel): channel is Exclude<LeadChannel, 'website_lead'> => channel !== 'website_lead',
+  (channel): channel is Exclude<LeadChannel, 'website_lead' | 'ad_form'> =>
+    channel !== 'website_lead' && channel !== 'ad_form',
 );
 export const leadChannelLabel = (channel: LeadChannel) => ACQUISITION_CHANNEL_LABELS[channel];
+
+// ─── Ad lead forms (SA-116) ─────────────────────────────────────────────────
+/** The ad platforms the intake names by their slugs. */
+export const PLATFORM_LABELS: Record<string, string> = {
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  meta: 'Meta',
+  google: 'Google Ads',
+  linkedin: 'LinkedIn',
+  tiktok: 'TikTok',
+  youtube: 'YouTube',
+  snapchat: 'Snapchat',
+  pinterest: 'Pinterest',
+  x: 'X',
+  other: 'Other',
+};
+
+/** A platform's name, from its slug; one not listed above as written ("quora_ads" → "Quora ads"). */
+export function platformLabel(slug: string): string {
+  if (Object.hasOwn(PLATFORM_LABELS, slug)) return PLATFORM_LABELS[slug];
+  return (slug.charAt(0).toUpperCase() + slug.slice(1)).replaceAll('_', ' ');
+}
+
+/**
+ * Where a lead came from, as short lines for the team: an ad lead form's platform, campaign, ad
+ * and form ("Instagram lead form", "Campaign: Diwali offer"), then a website visit's tags.
+ */
+export function leadSourceLines(source: unknown): string[] {
+  const tags = (typeof source === 'object' && source !== null ? source : {}) as Record<
+    string,
+    unknown
+  >;
+  const tag = (key: string) => {
+    const value = tags[key];
+    return typeof value === 'string' ? value : '';
+  };
+  return [
+    tag('platform') ? `${platformLabel(tag('platform'))} lead form` : '',
+    tag('campaign') ? `Campaign: ${tag('campaign')}` : '',
+    tag('ad') ? `Ad: ${tag('ad')}` : '',
+    tag('form') ? `Form: ${tag('form')}` : '',
+    ...describeSource(source),
+  ].filter(Boolean);
+}
 
 export const LEAD_DUE = ['overdue', 'today'] as const;
 export type LeadDue = (typeof LEAD_DUE)[number];
