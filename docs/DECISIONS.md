@@ -4073,6 +4073,56 @@ stay at 13g, since nobody else gets `/super` before then.
   payment failed that hit a plan limit in the last 30 days, are at their table or staff limit
   now, or took 600 or more accepted orders in the last 30 business days (owner's choice,
   2026-10-15): why, the orders, Call and WhatsApp; most limit hits first, then the busiest, up to 100. The plan's optional Home alert for them is left out.
+- **SA-116 · Leads from ad lead forms (2026-12-17):** the owner runs ads with lead forms and wants
+  their leads in `/super` → Leads by themselves, as the website's demo requests are, not copied in
+  by hand. **Two routes:** Meta's Instant Forms (Instagram and Facebook), LinkedIn's and TikTok's
+  reach the app through a bridge the owner picks (Make, Pabbly or Zapier), which posts each lead to
+  `POST /api/webhooks/leads` with `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, checked before
+  the body is read; Google Ads lead forms post straight to `POST /api/webhooks/google-leads` with
+  the form's key in the body (`google_key`, `GOOGLE_LEADS_KEY`), and get an empty 200 for every
+  lead taken (added, a duplicate, not added or a test). Each secret is compared as a SHA-256
+  digest in constant time, each body is capped at 64 KB, and every answer is `no-store`. The bridge
+  contract (the fields, the aliases, the replies) is in docs/RUNBOOK.md, Leads from ad lead forms.
+  **Once per lead:** `lead_intake` logs every lead received under its platform and the platform's
+  own id for it (unique together), claimed before the lead is added, so the same lead sent again
+  is a `duplicate` and never a second lead; `intake_record_lead` (service role only) does both, up
+  to 500 leads a platform an hour (`RATE_LIMITED`: 429 to a bridge, 503 to Google, which sends it
+  again). **Added or not:** a lead with a name (80 characters at most, no hidden characters) and a
+  10-digit mobile (+91 or a leading 0 allowed) becomes a `site_leads` row on the channel
+  `ad_form`, stage New, its restaurant and city "Not given" when missing, an email that isn't one
+  left out, and its source the platform with the campaign, ad and form; one without is `rejected`
+  (the name checked before the mobile), and a test (`test: true`, Google's `is_test`) is logged
+  and never added. The pipeline and a lead's page show where it came from ("Instagram lead form",
+  "Campaign: …", "Ad: …", "Form: …"), and the first line of its history reads "came in from the
+  Instagram lead form". That line and the message label now follow the channel rather than who
+  added the lead, so a lead added by hand whose creator's login was deleted reads "added by a
+  former team member" and "What they need", no longer "sent from the website". **`ad_form`, "Ad
+  lead form",** is set only by the intake: adding a lead by hand neither offers nor takes it
+  (`HAND_CHANNELS`, `platform_create_lead`), but a restaurant's "Found us" may be it, as a signup
+  takes the channel of the earliest lead with its mobile (SA-54) and the team may choose it in the
+  wizard and on the Documents tab. The migration copies the five functions that list the channels
+  from their latest definitions with only `ad_form` added (checked by a diff), so the funnel's
+  channel table gives ad leads a row of their own, while its demo requests and its website arrivals
+  by source stay website-only. **The Ad form log**, the third tab of Leads (growth.manage, read
+  through row level security), lists the newest 200 leads ad forms sent in the last 30 days: Added
+  (with Open lead), Not added: no valid mobile, Not added: no name, or Test. One not added, and a
+  test, keep their cleaned fields in `details`, so the team can add them by hand; the daily run's
+  `lead intake tidy` step (`intake_tidy`) clears them 30 days after they came, and an added lead's
+  row keeps none, its data being in `site_leads`. **The email:** a lead added is emailed after the
+  answer (`after()`) to the support email, as a demo request is, as "Ad lead from <Platform>:
+  <restaurant>, <city>" with its campaign and form, the same link and idempotency key, and replies
+  to the lead's email; a duplicate, a lead not added and a test send none. **Off until the privacy
+  page covers it:** each route answers 503 while its secret is missing or under 32 characters, and
+  the env schema has no length rule, so a bad value never stops the app from starting. The owner
+  sets the secrets only once the privacy page covers leads from ad forms, the rule SA-57 keeps for
+  following up unfinished signups; its wording is drafted for the owner's approval. Staging's edge
+  lets both routes in without its password, as it does Razorpay's and Resend's webhooks, for test
+  leads only, and `pnpm vps:probe staging` checks that they reach the app. **Later:** a native Meta
+  webhook, after Meta's App Review, with a poller for the leads it misses, since Meta stops
+  retrying a delivery after 36 hours. Tests: pgTAP 708 (75), 610 and 010;
+  `tests/unit/lead-intake.test.ts` and `lead-intake-routes.test.ts`;
+  `tests/e2e/super-lead-intake.spec.ts`; and staging's exemption and the probe's two checks in
+  `tests/unit/vps-kit.test.ts` and `vps-probe.test.ts`.
 
 ### 13e · Usage analytics
 

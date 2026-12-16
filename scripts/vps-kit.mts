@@ -1412,6 +1412,7 @@ async function edge() {
         '/t/AbCdEfGhIjKlMnOp',
         '/login',
         '/api/webhooks/razorpay',
+        '/api/webhooks/leads',
         '/api/cron/jobs',
       ]) {
         await expectStatus('staging.menumesh.in', path, 401);
@@ -1431,7 +1432,12 @@ async function edge() {
         await expectStatus('staging.menumesh.in', path, 200);
       }
       await expectStatus('staging.menumesh.in', '/api/health', 200, { method: 'HEAD' });
-      for (const path of ['/api/webhooks/razorpay', '/api/webhooks/resend']) {
+      for (const path of [
+        '/api/webhooks/razorpay',
+        '/api/webhooks/resend',
+        '/api/webhooks/leads',
+        '/api/webhooks/google-leads',
+      ]) {
         const reply = seen(
           await expectStatus('staging.menumesh.in', path, 200, { method: 'POST', send: '{}' }),
         );

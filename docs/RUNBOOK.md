@@ -112,6 +112,7 @@ its migrations.
 | `SENTRY_ORG`, `SENTRY_PROJECT`                  | for readable stack traces       | same                       |
 | `SENTRY_READ_TOKEN`                             | optional, for System health     | same                       |
 | `RESEND_WEBHOOK_SECRET`                         | optional, bounce reports        | its own webhook's secret   |
+| `LEADS_WEBHOOK_SECRET`, `GOOGLE_LEADS_KEY`      | optional, off without them      | after the privacy update   |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `_HOST`              | the project key and region host | same                       |
 
 On the server, staging's values are in `env/web-staging.env` and production's in `env/web.env`
@@ -454,6 +455,8 @@ in `db`, as The first platform admin (production) runs it:
   issued, and any refunds of it still to record are listed, each with its own button. Then check
   that the Live webhook is enabled in the Razorpay Dashboard and that its secret is `web.env`'s
   (Razorpay live switch, steps 5 and 6). Details: GST invoices, The Razorpay check.
+- **A lead from an ad's lead form is missing** (not in `/super/leads`): Leads from ad lead forms,
+  The Ad form log.
 - **Invoice emails not delivered** (Home's "Invoice and credit note emails not delivered"): GST
   invoices, Email failures and Send again.
 - **Signing overdue** (Home's "Invoices and credit notes to sign" marked Overdue, the digest's "the
@@ -842,6 +845,8 @@ recreates them (a `restart` keeps the old values), so nothing keeps running with
 | `CRON_SECRET`                 | `.env` (`CRON_SECRET`, `STAGING_CRON_SECRET`) | Rotation: the web container and its scheduler `up -d` together.                                                                                                    |
 | `RESEND_API_KEY`, import keys | the provider, then the env file               | Create the new key, set, `up -d`, delete the old key.                                                                                                              |
 | `RESEND_WEBHOOK_SECRET`       | Resend webhook settings and the env file      | Roll it in Resend, set, `up -d`; reports in between are refused and retried by Resend.                                                                             |
+| `LEADS_WEBHOOK_SECRET`        | the env file, then each bridge's header       | A new one (Leads from ad lead forms, step 2), set, `up -d`, then each bridge's `Authorization`. Leads sent in between get 401: send them again from the bridge.    |
+| `GOOGLE_LEADS_KEY`            | the env file, then each Google lead form      | The same, then each form's webhook key. A lead refused in between (401) never reaches the Ad form log: add it by hand from the leads Google Ads keeps.             |
 | `SENTRY_READ_TOKEN`           | Sentry, then both env files                   | Create the new token, set, `up -d`, revoke the old one.                                                                                                            |
 | GitHub secrets                | GitHub repository secrets                     | Replace; the next run uses them. The VPS ones (the deploy key, the Access token, staging's password): Rotation.                                                    |
 
@@ -4093,6 +4098,175 @@ Everyone after that is invited from Settings → Team (an Admin): the invite ema
 `RESEND_API_KEY` and `EMAIL_FROM`, and without them the Admin sends the link shown on the page.
 Turning a member off there blocks their login; their lost phone is still fixed with the README's
 SQL, on production through `psql` in `db`, as A new link (above) runs it.
+
+## Leads from ad lead forms
+
+Leads that people send from the lead forms of MenuMesh's ads reach `/super` → **Leads** by
+themselves (docs/DECISIONS.md SA-116): Meta's Instant Forms (Instagram and Facebook), LinkedIn's
+and TikTok's through a bridge the owner picks (Make, Pabbly or Zapier), which posts each lead to
+`https://menumesh.in/api/webhooks/leads` (The bridge contract, below), and Google Ads lead forms
+straight to `https://menumesh.in/api/webhooks/google-leads`. A lead with a name and a 10-digit
+mobile becomes a lead on the **Ad lead form** channel, stage New, and is emailed to the support
+email (Platform settings) when Resend is set up; every lead sent, added or not, is listed on Leads
+→ **Ad form log** (below). Each route answers 503 until its secret is in the env file, 32
+characters or more: `LEADS_WEBHOOK_SECRET` for the bridges, `GOOGLE_LEADS_KEY` for Google.
+
+1. **The privacy page first.** No secret goes into `web.env`, and no ad's form is connected, until
+   the privacy page covers leads from ad forms: its new wording approved by the owner and live in a
+   release, the same rule as SA-57's. Until then both routes answer 503. Staging takes test leads
+   only: no live ad's form is ever connected to it.
+2. **The secrets**: one for each route, staging's apart from production's, each never used before,
+   made by the owner in Git Bash on their own machine (64 characters):
+
+   ```sh
+   openssl rand -hex 32
+   ```
+
+   Each is saved in the password manager first, then pasted only into the env file and into the
+   bridge or the Google form: never into a chat, a shared screen or any other file. Once pasted,
+   it is deleted from Windows' clipboard history (Win+V), and the terminal, which still shows it,
+   is closed.
+
+3. **Production**, by the owner, in a deploy window (Deploys on the VPS, When to deploy):
+   `LEADS_WEBHOOK_SECRET` and `GOOGLE_LEADS_KEY` in `web.env` (a line left empty keeps its route
+   off), the edited file installed again and its copy in `~/incoming` shredded (First install,
+   step 14), then `up -d web`, which recreates `web` with the new values, where a `restart` keeps
+   the old ones (Secrets (VPS), Rotation):
+
+   ```sh
+   sudo install -m 0600 -o root -g root ~/incoming/web.env /srv/menumesh/env/web.env
+   shred -u ~/incoming/web.env
+   sudo app-compose menumesh up -d web
+   ```
+
+   Nothing changes at the edge: Cloudflare's skip for `/api/webhooks/` (The shared server (VPS),
+   The server rehearsal and the cut-over, part 1, step 4) and Caddy let both routes through.
+
+4. **Staging**, for test leads: staging's own two values in `web-staging.env`, installed the same
+   way, then `sudo app-compose menumesh up -d web-staging`, outside the blackouts of When to deploy.
+   Neither a bridge, whose `Authorization` header carries its secret, nor Google can give staging's
+   password, so staging's site file lets both routes in by `POST`, as it does Razorpay's and
+   Resend's webhooks. The file goes to `~/incoming` from a commit that has them, after
+   `pnpm vps:check` and `pnpm vps:edge` passed on it (Checking the kit here), then
+   `sudo app-apply menumesh site ~/incoming/menumesh.caddy`, and Caddy reloads. Then, from this
+   machine, staging's pair typed at the prompt, as in the staging night (The server rehearsal and
+   the cut-over, part 3, step 7):
+
+   ```sh
+   read -rs SMOKE_BASIC_AUTH && export SMOKE_BASIC_AUTH
+   pnpm vps:probe staging
+   ```
+
+   Its lines for `/api/webhooks/leads` and `/api/webhooks/google-leads` say `ok`: the app
+   answered, with 401 for a call without the secret, or 503 before it is set.
+
+5. **The unsigned probes**, from this machine; they write nothing:
+
+   ```sh
+   curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' %{http_code}\n' https://menumesh.in/api/webhooks/leads
+   curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' %{http_code}\n' https://menumesh.in/api/webhooks/google-leads
+   ```
+
+   With both secrets set they print `{"error":"Unauthorized"} 401` and
+   `{"message":"Wrong key"} 401`: Cloudflare, Caddy and the route answered, and the route refuses a
+   call without its secret. `503` (`Lead intake is not set up`) means that route's value is missing
+   or under 32 characters: step 3's `up -d web`. On staging the same lines with
+   `staging.menumesh.in`, once step 4's site file is in.
+
+6. **Each form**, once its probe passes: the bridge's step as The bridge contract has it, its first
+   lead sent with `test: true`, or Google's webhook as Google Ads lead forms has it. A test lead
+   shows in the Ad form log as Test, and adds no lead.
+
+### The bridge contract
+
+For Meta (Instagram and Facebook), LinkedIn and TikTok: in the bridge, a step that sends each new
+lead of the form as `POST https://menumesh.in/api/webhooks/leads` (staging's, for test leads:
+`https://staging.menumesh.in/api/webhooks/leads` with staging's secret), with the headers
+`Authorization: Bearer <LEADS_WEBHOOK_SECRET>` and `Content-Type: application/json`, and a body
+like:
+
+```json
+{
+  "platform": "instagram",
+  "external_id": "1234567890",
+  "name": "Asha Verma",
+  "phone": "+91 98765 43210",
+  "email": "asha@example.com",
+  "restaurant_name": "Spice Court",
+  "city": "Indore",
+  "message": "Wants a demo next week",
+  "campaign": "Diwali offer",
+  "ad": "Reel 2",
+  "form": "Demo request form",
+  "test": false
+}
+```
+
+- `platform` and `external_id` are required. `platform` names the ad platform: `instagram`,
+  `facebook`, `linkedin` or `tiktok` (`ig` and `fb` work too, and another name of 2 to 30
+  lowercase letters, digits or `_` shows as written). `external_id` is the platform's own id for
+  the lead, text or a number, 1 to 200 characters.
+- `name` (80 characters at most) and a 10-digit Indian mobile (+91 or a leading 0 allowed) are
+  needed for the lead to be added; otherwise it shows in the Ad form log as not added, with what
+  came.
+- `restaurant_name` (or `restaurant`) and `city` become "Not given" when missing. An email that
+  isn't one is left out, and the lead still added.
+- `message`, `campaign`, `ad` and `form` are optional; the last three show on the lead as where it
+  came from. Values are text or numbers: another type counts as missing, and other keys are
+  dropped.
+- `test: true` logs the lead without adding it; `test` takes `true`, `false` or `null`.
+- When the same `platform` and `external_id` arrive again, they are ignored as a duplicate, so a
+  lead sent again is never added twice.
+- Replies:
+  - 200 with `{"result","lead_id","reason"}`, `result` set to `created`, `duplicate`, `rejected`
+    (`reason` `name` or `phone`) or `test`;
+  - 400 bad fields (`{"error":"Check the fields","fields":[…]}` names them; also `Not JSON` and
+    `Not a lead`); 401 wrong secret; 413 over 64 KB; 429 over 500 an hour per platform;
+  - 500 not saved (retry); 503 not set up.
+
+### Google Ads lead forms
+
+In Google Ads, each lead form's webhook: the URL `https://menumesh.in/api/webhooks/google-leads`
+and the key, `GOOGLE_LEADS_KEY`; then **Send test data**, which appears as Test in the Ad form
+log (staging's URL, `https://staging.menumesh.in/api/webhooks/google-leads` with staging's key,
+only ever gets test data). Google puts the key in each lead's body, and the route answers every
+lead it takes (added, a duplicate, not added or a test) with an empty 200 (`{}`): a wrong key
+gets 401, fields that don't fit 400, a body over 64 KB 413, and a lead past 500 an hour, or one
+sent before the route is set up, 503, for Google to send it again later. If Google sends its test
+lead with the same id each time, a second **Send test data** adds no row: a duplicate still
+answers 200. The route reads Full name (or First name and Last name), Phone number (or Work
+phone), Email (or Work email), Company name, as the restaurant, and City, and no other question;
+the lead shows its campaign, its ad (the creative, else the ad group) and its form as Google's
+ids.
+
+### What each form asks
+
+- Full name, phone number, city, the restaurant's name and, if wanted, email. The restaurant is a
+  custom question, "Restaurant name", which the bridge sends as `restaurant_name`; on Google it is
+  the **Company name** question instead, as the route reads no custom question.
+- The privacy policy, `https://menumesh.in/privacy`, linked on every form.
+
+### The Ad form log
+
+`/super` → **Leads** → **Ad form log** (growth.manage) lists every lead an ad form sent in the last
+30 days, the newest 200, with its platform and time: **Added** with **Open lead**,
+**Not added: no valid mobile**, **Not added: no name**, or **Test**. One not added, and a test,
+show what came (the name, `Mobile:` as given, the email, the restaurant and city, `Campaign:` and
+`Form:`), kept 30 days, after which the daily run's `lead intake tidy` step clears them. Such a lead
+is added by hand from **Add lead** once its name and mobile are known, on one of the channels
+offered there (Ad lead form is the intake's alone).
+
+- **A lead is not in the log:** it never reached the app. The bridge's run, or Google's delivery,
+  shows the answer (The bridge contract, Replies; Google Ads lead forms): 401, the secret or key
+  differs from the env file's (Rotating secrets); 400, the fields (the bridge's answer names them);
+  429, or Google's 503 `Too many leads`, past 500 leads an hour from one platform; 503
+  `Lead intake is not set up` (step 5's probes); 500, the web container's lines (Deploys on the
+  VPS, The journal) have `[webhooks/leads] could not save the lead <platform> <code>` or
+  `[webhooks/google-leads] could not save the lead <code>`, Sentry too. A lead refused this way is
+  safe to send again.
+- **Added, but no email came:** it goes to the support email in Platform settings, through Resend;
+  with either missing, the web container's lines say `[leads] not emailed: …`.
+- **The same lead twice:** the second is a duplicate and adds nothing; the log keeps the first.
 
 ## Launching the website
 

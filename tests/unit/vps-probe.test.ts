@@ -133,6 +133,8 @@ const STAGING_CHECKS = [
   'staging.menumesh.in/favicon.ico answers 200 without the pair',
   'staging.menumesh.in/api/webhooks/razorpay reaches the app without the pair',
   'staging.menumesh.in/api/webhooks/resend reaches the app without the pair',
+  'staging.menumesh.in/api/webhooks/leads reaches the app without the pair',
+  'staging.menumesh.in/api/webhooks/google-leads reaches the app without the pair',
   'staging.menumesh.in sends x-robots-tag noindex',
 ];
 
@@ -240,6 +242,22 @@ function fake(world: World = {}, pair = BASIC) {
       );
     }
     if (OPEN.includes(url.pathname)) return reply(200, common, 'x');
+    // The routes for leads from ad lead forms check their secret first (SA-116): the bridges'
+    // asks for a bearer, Google's names the key.
+    if (url.pathname === '/api/webhooks/leads' && method === 'POST') {
+      return reply(
+        401,
+        { ...common, 'content-type': 'application/json', 'www-authenticate': 'Bearer' },
+        '{"error":"Unauthorized"}',
+      );
+    }
+    if (url.pathname === '/api/webhooks/google-leads' && method === 'POST') {
+      return reply(
+        401,
+        { ...common, 'content-type': 'application/json' },
+        '{"message":"Wrong key"}',
+      );
+    }
     if (url.pathname.startsWith('/api/webhooks/') && method === 'POST') {
       return reply(
         400,
@@ -356,7 +374,7 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
     expect(production.result).toEqual({ checks: 31, failed: 0, skipped: 0 });
     const staging = await run(STAGING);
     expect(staging.lines).toEqual(expected('staging', {}));
-    expect(staging.result).toEqual({ checks: 22, failed: 0, skipped: 0 });
+    expect(staging.result).toEqual({ checks: 24, failed: 0, skipped: 0 });
   });
 
   it('skips what it was given nothing for, saying what to give, and names no version', async () => {
@@ -897,6 +915,34 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
         },
       ],
       [
+        'a route for ad leads behind the password',
+        STAGING,
+        {
+          answer: (request) =>
+            request.method === 'POST' && request.url.pathname === '/api/webhooks/leads'
+              ? reply(401, { 'www-authenticate': 'Basic realm="restricted"' })
+              : undefined,
+        },
+        {
+          'staging.menumesh.in/api/webhooks/leads reaches the app without the pair':
+            'answered 401: the edge asks for the password',
+        },
+      ],
+      [
+        'a route for ad leads that takes a body without its secret',
+        STAGING,
+        {
+          answer: (request) =>
+            request.method === 'POST' && request.url.pathname === '/api/webhooks/google-leads'
+              ? reply(200, { 'content-type': 'application/json' }, '{}')
+              : undefined,
+        },
+        {
+          'staging.menumesh.in/api/webhooks/google-leads reaches the app without the pair':
+            "answered 200, not the app's refusal (401, or 503 where it is not set up)",
+        },
+      ],
+      [
         'staging without noindex',
         STAGING,
         {
@@ -989,7 +1035,7 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
   it('gives each request a deadline, follows no redirect and names itself', async () => {
     for (const options of [PRODUCTION, STAGING]) {
       const { seen, upgrades } = await run(options);
-      expect(seen.length).toBe(options.environment === 'production' ? 25 : 18);
+      expect(seen.length).toBe(options.environment === 'production' ? 25 : 20);
       for (const request of seen) {
         expect(request.redirect, request.url.href).toBe('manual');
         expect(request.signal, request.url.href).toBeInstanceOf(AbortSignal);
@@ -1000,7 +1046,7 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
     }
   });
 
-  it('only reads: GET and HEAD, an action id no build has, and webhook bodies with no valid signature', async () => {
+  it('only reads: GET and HEAD, an action id no build has, and webhook bodies with no valid signature or secret', async () => {
     const production = await run(PRODUCTION);
     const staging = await run(STAGING);
     const seen = [...production.seen, ...staging.seen];
@@ -1017,6 +1063,8 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
       'staging.menumesh.in/ []',
       'staging.menumesh.in/api/webhooks/razorpay {}',
       'staging.menumesh.in/api/webhooks/resend {}',
+      'staging.menumesh.in/api/webhooks/leads {}',
+      'staging.menumesh.in/api/webhooks/google-leads {}',
     ]);
     // The action as Next.js's router sends one, with an id of a real id's length (409, not 400).
     for (const action of posts.filter((request) => request.url.pathname === '/')) {
@@ -1026,6 +1074,8 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
     }
     expect(posts[2].headers.get('x-razorpay-signature')).toBe('wrong');
     expect(posts[3].headers.has('svix-signature')).toBe(false);
+    // The routes for ad leads get no secret: no bearer, and the body `{}` names no google_key.
+    expect(posts[4].headers.has('authorization')).toBe(false);
     // The RSC request Next.js takes as it is, and the upgrade as a browser asks for one.
     const rsc = production.seen.filter((request) => request.headers.get('rsc') === '1');
     expect(rsc.map((request) => request.url.href)).toEqual([

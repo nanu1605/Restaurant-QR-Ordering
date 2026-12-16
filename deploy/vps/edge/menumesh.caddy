@@ -84,7 +84,7 @@ https://api.menumesh.in {
 }
 
 # Staging: basic auth on everything but what machines and app installs fetch without a password:
-# the health check, the install files and the two webhooks. The diners' pages are behind it too.
+# the health check, the install files and the webhooks. The diners' pages are behind it too.
 # The app sets noindex on every host but menumesh.in, so Caddy adds no header.
 https://staging.menumesh.in {
 	import site_common
@@ -103,7 +103,7 @@ https://staging.menumesh.in {
 		}
 		not {
 			method POST
-			path /api/webhooks/razorpay /api/webhooks/resend
+			path /api/webhooks/razorpay /api/webhooks/resend /api/webhooks/leads /api/webhooks/google-leads
 		}
 	}
 	basic_auth @protected {

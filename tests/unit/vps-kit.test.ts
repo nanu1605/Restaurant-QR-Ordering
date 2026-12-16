@@ -1596,7 +1596,10 @@ const streams = (text: string) => {
     .map((line) => `no ${line}`);
 };
 
-/** Staging: basic auth on all but health, the install files and the two webhooks (owner, Q3). */
+/**
+ * Staging: basic auth on all but health, the install files and the webhooks (owner, Q3):
+ * Razorpay's, Resend's and the two for leads from ad lead forms (docs/DECISIONS.md SA-116).
+ */
 const STAGING_GATE = [
   '@protected {',
   'not {',
@@ -1605,7 +1608,7 @@ const STAGING_GATE = [
   '}',
   'not {',
   'method POST',
-  'path /api/webhooks/razorpay /api/webhooks/resend',
+  'path /api/webhooks/razorpay /api/webhooks/resend /api/webhooks/leads /api/webhooks/google-leads',
   '}',
   '}',
   'basic_auth @protected {',
@@ -1739,6 +1742,17 @@ describe('the edge files (deploy/vps/edge)', () => {
     refuses(
       stagingGate,
       swap(site, '\t\t\tmethod POST\n', '\t\t\tmethod GET POST\n'),
+      'not exactly',
+    );
+    // As before SA-116: the routes for ad lead forms behind the password, where neither a bridge
+    // nor Google Ads can give it.
+    refuses(
+      stagingGate,
+      swap(
+        site,
+        ' /api/webhooks/resend /api/webhooks/leads /api/webhooks/google-leads\n',
+        ' /api/webhooks/resend\n',
+      ),
       'not exactly',
     );
   });

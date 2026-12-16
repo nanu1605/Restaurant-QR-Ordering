@@ -352,6 +352,9 @@ export const FILES: FileSpec[] = [
       'SENTRY_PROJECT',
     ],
     optional: [
+      // Off until the privacy page covers leads from ad lead forms (docs/DECISIONS.md SA-116).
+      'LEADS_WEBHOOK_SECRET',
+      'GOOGLE_LEADS_KEY',
       'MENU_IMPORT_BASE_URL',
       'MENU_IMPORT_MODEL',
       'MENU_IMPORT_FALLBACK_BASE_URL',
@@ -388,6 +391,8 @@ export const FILES: FileSpec[] = [
       'SENTRY_READ_TOKEN',
       'SENTRY_ORG',
       'SENTRY_PROJECT',
+      'LEADS_WEBHOOK_SECRET',
+      'GOOGLE_LEADS_KEY',
       'PRODUCTION_APP_URL',
       'STAGING_APP_URL',
       'PLATFORM_TRIAL_DAYS',
