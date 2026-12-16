@@ -4434,8 +4434,9 @@ const VERCEL_ONLY = /\bVercel\b|Actions → Release\b|\bSupabase Pro\b/;
  * are live, so payments open in the order the section gives; the live keys already in web.env; the
  * release; the Live webhook in a deploy window, at its address, with a new secret put in web.env,
  * installed again as Rotation has it, then up -d web, which recreates it; the alert email and the
- * events, the refund events among them; the unsigned probe and its 400; the Live plans; and the
- * checks after the first real payment, the way back's point of no return until it closed (VPS-166).
+ * events, the refund events among them; the unsigned probe and its 400; the Live plans, all but
+ * yearly Pro's, which is sold by payment link (SA-115); and the checks after the first real
+ * payment, the way back's point of no return until it closed (VPS-166).
  */
 const RAZORPAY_WORDS = [
   'On the shared server, where production runs from the production night (The shared server (VPS), The server rehearsal and the cut-over, part 4), with its keys in `web.env` (First install, step 14; Secrets (VPS))',
@@ -4451,7 +4452,7 @@ const RAZORPAY_WORDS = [
   '**Active events**: `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.completed`, `subscription.updated`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.paused`, `subscription.resumed`, `payment_link.paid`, `refund.processed` and `refund.failed`',
   '**The unsigned probe**',
   'It prints `{"error":"Invalid signature"} 400`',
-  '`/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle',
+  '`/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle except Pro yearly',
   '**After the first real payment:**',
 ];
 /**
@@ -11379,10 +11380,11 @@ describe('the RUNBOOK’s VPS steps that no script runs', () => {
       ['6. **The unsigned probe**', '6. **A probe**', razorpay],
       ['It prints `{"error":"Invalid signature"} 400`', 'It prints `400`', razorpay],
       [
-        '**Create … plan in Razorpay** for each plan and cycle (live plans are',
-        '**Create … plan in Razorpay** (live plans are',
+        '**Create … plan in Razorpay** for each plan and cycle except Pro yearly,',
+        '**Create … plan in Razorpay** except Pro yearly,',
         razorpay,
       ],
+      ['and cycle except Pro yearly,', 'and cycle,', razorpay],
       ['**After the first real payment:**', '**After it:**', razorpay],
       [
         ', on the shared server, where production runs from the\nproduction night (The shared server (VPS), The server rehearsal and the cut-over, part 4):',
