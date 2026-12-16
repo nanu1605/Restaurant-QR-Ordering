@@ -114,9 +114,9 @@ Before charging anyone (Phase 8):
       `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in each env file, so the website's "Book a
       demo" form appears; set the support email in `/super` → Platform settings to receive each
       request. Done by 2026-12-04.
-- [ ] With Turnstile and Resend both set, self-serve signup opens on the website: on staging, sign
+- [x] With Turnstile and Resend both set, self-serve signup opens on the website: on staging, sign
       up once with a real address, check the code and welcome emails arrive, and suspend the test
-      restaurant from `/super` afterwards.
+      restaurant from `/super` afterwards. Done by 2026-12-16; the emails then got the brand (B-8).
 - [x] Launch the website on production: docs/RUNBOOK.md "Launching the website" (texts,
       production's settings in `web.env`, the support email, DMARC and Search Console, the VPS
       release, the checks after it). Done 2026-12-04.
