@@ -1,7 +1,7 @@
 import 'server-only';
 
-import { APP_NAME } from '@/lib/config';
-import { emailConfig, escapeHtml, sendEmail } from '@/lib/email/resend';
+import { emailButton, emailLayout, emailRows } from '@/lib/email/layout';
+import { emailConfig, sendEmail } from '@/lib/email/resend';
 import { getPublicEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -37,21 +37,18 @@ export function supportRequestEmail(request: EmailedRequest, appUrl: string) {
     ['Screenshot', request.screenshot ? 'Attached in the inbox' : 'None'],
   ];
   const link = `${appUrl.replace(/\/+$/, '')}/super/support/${request.id}`;
+  const subject = `Support request: ${request.restaurantName}, ${SUPPORT_TOPIC_LABELS[request.topic]}`;
   return {
-    subject: `Support request: ${request.restaurantName}, ${SUPPORT_TOPIC_LABELS[request.topic]}`,
+    subject,
     text: [rows.map(([label, value]) => `${label}: ${value}`).join('\n'), `Open it: ${link}`].join(
       '\n\n',
     ),
-    html: [
-      '<table cellpadding="4">',
-      ...rows.map(
-        ([label, value]) =>
-          `<tr><th align="left" valign="top">${label}</th><td style="white-space:pre-wrap">${escapeHtml(value)}</td></tr>`,
-      ),
-      '</table>',
-      `<p><a href="${escapeHtml(link)}">Open the request</a></p>`,
-      `<p>— ${APP_NAME}</p>`,
-    ].join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: `${request.name}: ${request.message}`.slice(0, 140),
+      heading: subject,
+      body: [emailRows(rows), emailButton('Open the request', link)].join('\n'),
+    }),
   };
 }
 

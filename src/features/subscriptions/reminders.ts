@@ -3,7 +3,8 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { APP_NAME } from '@/lib/config';
-import { escapeHtml, sendEmail, type EmailConfig } from '@/lib/email/resend';
+import { emailButton, emailLayout, emailParagraphs } from '@/lib/email/layout';
+import { sendEmail, type EmailConfig } from '@/lib/email/resend';
 import type { Database } from '@/types/database';
 
 import { formatDay, lastDay } from './summary';
@@ -68,11 +69,14 @@ export function reminderEmail(reminder: DueReminder, appUrl: string) {
   return {
     subject,
     text: [...paragraphs, `Subscription page: ${link}`, `— ${APP_NAME}`].join('\n\n'),
-    html: [
-      ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
-      `<p><a href="${escapeHtml(link)}">Open the subscription page</a></p>`,
-      `<p>— ${APP_NAME}</p>`,
-    ].join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: paragraphs[0]!,
+      heading: subject,
+      body: [emailParagraphs(paragraphs), emailButton('Open the subscription page', link)].join(
+        '\n',
+      ),
+    }),
   };
 }
 

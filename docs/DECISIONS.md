@@ -2900,6 +2900,39 @@ screen until closed, and in-app browsers that can't install no longer offer it. 
 also noted, and B-7 accepts, that catching `beforeinstallprompt` hides Chrome's mini-infobar on
 Android. Chrome's own menu still offers Install.
 
+### Emails (2026-12-16)
+
+The owner's signup test on staging found the code and welcome emails plain: no logo, no colour,
+and the text against the left edge.
+
+- **B-8 · Emails take the brand:** every email the app sends is drawn by
+  `src/lib/email/layout.ts`. The logo and the name sit above a white card, at most 560 px wide
+  and centred on the paper colour, with a 4 px logo-orange line along its top. Headings and text
+  are in ink, links in `--brand`, and the main link is a button in the logo orange with ink text
+  (6.0:1, B-2). A one-time code sits large in a light-orange box, its digits one word so a long
+  press copies them, and the short code emails centre their text. Under the card, a small grey
+  line says what to do if the email wasn't expected, then "MenuMesh · menumesh.in".
+  - The logo is `/icon/192` (the hexagon on transparent, B-1), loaded from https://menumesh.in
+    and never from the sending app's own address: staging is behind a login, so mail apps
+    couldn't load images from it. The name beside it is text, so the header still reads when
+    images are off.
+  - Mail apps run no scripts and keep few styles, so the layout is tables and inline styles,
+    with two `<style>` blocks: one for phones, one for dark mode (B-3's colours, read by Apple
+    Mail and Outlook). They are kept apart so that an app that drops the dark one keeps the
+    rest.
+  - No animation and no 3D: mail apps run no JavaScript, only Apple Mail plays CSS animation,
+    and a code email is read once, straight away.
+  - Every email's plain-text part is unchanged. The site dictionary's `emails` lines became
+    named keys (`heading`, `yourCode`, `useIt` and `ignore`; `greeting`, `ready`, `login`,
+    `loginButton` and `staffCode`), so the HTML can treat each line on its own; the text is the
+    lines in order, as before. `fillHtml` puts HTML (a link, the restaurant code) into a slot
+    wherever each language puts it.
+  - The sender's picture that Gmail shows beside an email isn't part of the email. Gmail takes
+    it from a Google Account on the sending address, or from BIMI (DMARC at quarantine or
+    reject, plus a paid mark certificate).
+  - `tests/unit/email-layout.test.ts` checks the layout's escaping, the preview text, the two
+    style blocks and the logo's address, and that `src/app/icon.tsx` still draws the 192 px icon.
+
 ## Phase 11 · Owner requests (from 2026-10-12)
 
 After reviewing the Hindi website, the owner asked for guests to see their bill, a launch screen

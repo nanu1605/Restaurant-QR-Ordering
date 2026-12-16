@@ -56,14 +56,18 @@ describe('forgot password', () => {
     ).toEqual([['password', 'Use a shorter password.']]);
   });
 
-  it('emails the code in the subject and in bold', () => {
+  it('emails the code in the subject and large in the HTML', () => {
     const email = passwordResetEmail('042917');
     expect(email.subject).toBe('042917 is your MenuMesh password reset code');
-    expect(email.text).toContain('It works for 15 minutes.');
-    expect(email.text).toContain('Your password stays the same.');
-    expect(email.html).toContain(
-      '<strong style="font-size:24px;letter-spacing:4px">042917</strong>',
+    expect(email.text).toBe(
+      [
+        'Use this code to set a new MenuMesh password: 042917',
+        'It works for 15 minutes.',
+        'If you didn’t ask for this, ignore this email. Your password stays the same.',
+      ].join('\n\n'),
     );
+    expect(email.html).toMatch(/class="mm-code"[^>]*>042917<\/td>/);
+    expect(email.html).toContain('>Reset your MenuMesh password</h1>');
     expect(email.html).toContain('didn’t ask for this');
   });
 

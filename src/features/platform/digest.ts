@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { APP_NAME } from '@/lib/config';
 import { addDays } from '@/lib/date-range';
+import { emailButton, emailLayout } from '@/lib/email/layout';
 import { EmailError, escapeHtml, sendEmail, type EmailConfig } from '@/lib/email/resend';
 import { formatINR } from '@/lib/money';
 import type { Database } from '@/types/database';
@@ -87,8 +88,9 @@ export function digestEmail(digest: Digest, appUrl: string, now = new Date()) {
       ? 'Nothing needs attention today.'
       : `Needs attention today: ${attention.total}.`;
   const link = `${appUrl.replace(/\/+$/, '')}/super`;
+  const subject = `${APP_NAME} on ${day}: ${attention.total} ${attention.total === 1 ? 'thing needs' : 'things need'} attention`;
   return {
-    subject: `${APP_NAME} on ${day}: ${attention.total} ${attention.total === 1 ? 'thing needs' : 'things need'} attention`,
+    subject,
     text: [
       `Yesterday, ${day}`,
       numbers.join('\n'),
@@ -96,18 +98,21 @@ export function digestEmail(digest: Digest, appUrl: string, now = new Date()) {
       `Home: ${link}`,
       `— ${APP_NAME}`,
     ].join('\n\n'),
-    html: [
-      `<p><strong>Yesterday, ${escapeHtml(day)}</strong></p>`,
-      `<ul>${numbers.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`,
-      `<p><strong>${escapeHtml(needs)}</strong></p>`,
-      groups.length > 0
-        ? `<ul>${groups.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
-        : '',
-      `<p><a href="${escapeHtml(link)}">Open Home</a></p>`,
-      `<p>— ${APP_NAME}</p>`,
-    ]
-      .filter(Boolean)
-      .join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: needs,
+      heading: `Yesterday, ${day}`,
+      body: [
+        `<ul>${numbers.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`,
+        `<p><strong>${escapeHtml(needs)}</strong></p>`,
+        groups.length > 0
+          ? `<ul>${groups.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
+          : '',
+        emailButton('Open Home', link),
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }),
   };
 }
 

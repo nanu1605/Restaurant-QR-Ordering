@@ -3,6 +3,15 @@ import 'server-only';
 import { cookies } from 'next/headers';
 
 import { APP_NAME } from '@/lib/config';
+import {
+  emailButton,
+  emailChip,
+  emailCode,
+  emailLayout,
+  emailParagraphs,
+  emailSteps,
+  fillHtml,
+} from '@/lib/email/layout';
 import { emailConfig, escapeHtml } from '@/lib/email/resend';
 import { getPublicEnv } from '@/lib/env';
 import { turnstileConfig } from '@/lib/turnstile';
@@ -47,26 +56,25 @@ export function slugFromName(name: string, suffix?: string): string {
   return suffix ? `${slug}-${suffix}` : slug;
 }
 
-const paragraphs = (lines: string[]) =>
-  lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n');
-
-/** Marks an email's language, so mail apps read and hyphenate it right. */
-const inLang = (lang: SiteLang, html: string) => `<div lang="${lang}">\n${html}\n</div>`;
-
-/** The email with the 6-digit code. */
+/** The email with the 6-digit code; its language marks the whole email (emailLayout). */
 export function signupCodeEmail(code: string, lang: SiteLang) {
   const t = SITE[lang].emails.code;
-  const lines = t.lines.map((line) => fill(line, { app: APP_NAME, code }));
+  const line = (template: string) => fill(template, { app: APP_NAME, code });
+  const subject = line(t.subject);
+  const useIt = line(t.useIt);
+  const ignore = line(t.ignore);
   return {
-    subject: fill(t.subject, { app: APP_NAME, code }),
-    text: lines.join('\n\n'),
-    html: inLang(
+    subject,
+    text: [line(t.yourCode), useIt, ignore].join('\n\n'),
+    html: emailLayout({
       lang,
-      paragraphs(lines).replace(
-        escapeHtml(code),
-        `<strong style="font-size:24px;letter-spacing:4px">${escapeHtml(code)}</strong>`,
-      ),
-    ),
+      title: subject,
+      preview: useIt,
+      heading: line(t.heading),
+      body: [emailCode(code), emailParagraphs([useIt])].join('\n'),
+      centered: true,
+      note: ignore,
+    }),
   };
 }
 
@@ -83,39 +91,43 @@ export function welcomeEmail(input: {
 }) {
   const t = SITE[input.lang].emails.welcome;
   const app = input.appUrl.replace(/\/+$/, '');
+  const loginUrl = `${app}/login`;
   const steps = t.steps.map((step, index): [string, string] => [
     step,
     `${app}${STEP_PATHS[index]}`,
   ]);
-  const intro = t.intro.map((line) =>
-    fill(line, {
-      owner: input.ownerName,
-      restaurant: input.restaurantName,
-      app: APP_NAME,
-      url: `${app}/login`,
-      slug: input.slug,
-    }),
-  );
+  const slots = {
+    owner: input.ownerName,
+    restaurant: input.restaurantName,
+    app: APP_NAME,
+    url: loginUrl,
+    slug: input.slug,
+  };
+  const subject = fill(t.subject, { app: APP_NAME, restaurant: input.restaurantName });
+  const ready = fill(t.ready, slots);
   return {
-    subject: fill(t.subject, { app: APP_NAME, restaurant: input.restaurantName }),
+    subject,
     text: [
-      ...intro,
+      ...[t.greeting, t.ready, t.login, t.staffCode].map((line) => fill(line, slots)),
       [t.firstSteps, ...steps.map(([step, url], index) => `${index + 1}. ${step}: ${url}`)].join(
         '\n',
       ),
     ].join('\n\n'),
-    html: inLang(
-      input.lang,
-      [
-        paragraphs(intro),
-        `<p>${escapeHtml(t.firstSteps)}</p>`,
-        '<ol>',
-        ...steps.map(
-          ([step, url]) => `<li><a href="${escapeHtml(url)}">${escapeHtml(step)}</a></li>`,
-        ),
-        '</ol>',
+    html: emailLayout({
+      lang: input.lang,
+      title: subject,
+      preview: ready,
+      // The sentence as the heading, without its full stop.
+      heading: ready.replace(/[.।]$/, ''),
+      body: [
+        emailParagraphs([fill(t.greeting, slots)]),
+        `<p>${fillHtml(t.login, slots, { url: `<a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a>` })}</p>`,
+        emailButton(t.loginButton, loginUrl),
+        `<p>${fillHtml(t.staffCode, slots, { slug: emailChip(input.slug) })}</p>`,
+        `<p><strong>${escapeHtml(t.firstSteps)}</strong></p>`,
+        emailSteps(steps),
       ].join('\n'),
-    ),
+    }),
   };
 }
 

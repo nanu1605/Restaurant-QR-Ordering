@@ -3,6 +3,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { APP_NAME } from '@/lib/config';
+import { emailButton, emailLayout } from '@/lib/email/layout';
 import { escapeHtml, sendEmail, sendFailure, type EmailConfig } from '@/lib/email/resend';
 import type { JobRun } from '@/lib/jobs';
 import type { Database } from '@/types/database';
@@ -23,15 +24,19 @@ export function announcementEmail(announcement: Pick<DueEmail, 'title' | 'body'>
     .map((paragraph) => paragraph.trim())
     .filter(Boolean);
   const link = `${appUrl.replace(/\/+$/, '')}/admin`;
+  const subject = `${APP_NAME}: ${announcement.title}`;
   return {
-    subject: `${APP_NAME}: ${announcement.title}`,
+    subject,
     text: [announcement.title, ...paragraphs, `Admin panel: ${link}`, `— ${APP_NAME}`].join('\n\n'),
-    html: [
-      `<p><strong>${escapeHtml(announcement.title)}</strong></p>`,
-      ...paragraphs.map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`),
-      `<p><a href="${escapeHtml(link)}">Open the admin panel</a></p>`,
-      `<p>— ${APP_NAME}</p>`,
-    ].join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: paragraphs[0] ?? announcement.title,
+      heading: announcement.title,
+      body: [
+        ...paragraphs.map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`),
+        emailButton('Open the admin panel', link),
+      ].join('\n'),
+    }),
   };
 }
 

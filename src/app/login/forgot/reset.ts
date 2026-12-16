@@ -3,7 +3,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 
 import { APP_NAME } from '@/lib/config';
-import { escapeHtml } from '@/lib/email/resend';
+import { emailCode, emailLayout, emailParagraphs } from '@/lib/email/layout';
 import { getPublicEnv } from '@/lib/env';
 
 /** "Forgot password" (docs/DECISIONS.md P11-6): the reset in progress, and its email. */
@@ -43,20 +43,20 @@ export async function resetFromCookie(): Promise<PendingReset | null> {
 
 /** The email with the 6-digit code (English, like the login page). */
 export function passwordResetEmail(code: string) {
-  const lines = [
-    `Use this code to set a new ${APP_NAME} password: ${code}`,
-    'It works for 15 minutes.',
-    'If you didn’t ask for this, ignore this email. Your password stays the same.',
-  ];
+  const use = `Use this code to set a new ${APP_NAME} password`;
+  const works = 'It works for 15 minutes.';
+  const ignore = 'If you didn’t ask for this, ignore this email. Your password stays the same.';
+  const subject = `${code} is your ${APP_NAME} password reset code`;
   return {
-    subject: `${code} is your ${APP_NAME} password reset code`,
-    text: lines.join('\n\n'),
-    html: lines
-      .map((line) => `<p>${escapeHtml(line)}</p>`)
-      .join('\n')
-      .replace(
-        escapeHtml(code),
-        `<strong style="font-size:24px;letter-spacing:4px">${escapeHtml(code)}</strong>`,
-      ),
+    subject,
+    text: [`${use}: ${code}`, works, ignore].join('\n\n'),
+    html: emailLayout({
+      title: subject,
+      preview: works,
+      heading: `Reset your ${APP_NAME} password`,
+      body: [emailParagraphs([`${use}:`]), emailCode(code), emailParagraphs([works])].join('\n'),
+      centered: true,
+      note: ignore,
+    }),
   };
 }

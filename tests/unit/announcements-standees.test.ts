@@ -114,8 +114,9 @@ describe('the announcement form', () => {
       'https://menumesh.in/',
     );
     expect(email.subject).toBe('MenuMesh: Prices <soon>');
-    expect(email.html).toContain('<strong>Prices &lt;soon&gt;</strong>');
+    expect(email.html).toContain('>Prices &lt;soon&gt;</h1>');
     expect(email.html).toContain('<p>One &amp; two<br>lines</p>\n<p>Next</p>');
+    expect(email.html).toContain('class="mm-button" href="https://menumesh.in/admin"');
     expect(email.text).toContain('Admin panel: https://menumesh.in/admin');
   });
 });
