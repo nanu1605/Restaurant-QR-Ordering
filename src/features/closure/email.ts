@@ -2,7 +2,8 @@ import 'server-only';
 
 import { formatDay } from '@/features/subscriptions/summary';
 import { APP_NAME } from '@/lib/config';
-import { escapeHtml, sendEmail, type EmailConfig } from '@/lib/email/resend';
+import { emailLayout, emailParagraphs } from '@/lib/email/layout';
+import { sendEmail, type EmailConfig } from '@/lib/email/resend';
 import type { createAdminClient } from '@/lib/supabase/admin';
 
 export type ClosedRestaurant = {
@@ -25,10 +26,16 @@ export function closureEmail(
     `To reopen it, or to get a copy of your data, contact ${contact} by ${day}. After that, names, phone numbers, email addresses and logins are removed for good.`,
     'Bills, invoices and payment records are kept, as tax law requires.',
   ];
+  const subject = `${closed.name}: your ${APP_NAME} account is closed`;
   return {
-    subject: `${closed.name}: your ${APP_NAME} account is closed`,
+    subject,
     text: [...paragraphs, `— ${APP_NAME}`].join('\n\n'),
-    html: [...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`), `<p>— ${APP_NAME}</p>`].join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: paragraphs[0]!,
+      heading: subject,
+      body: emailParagraphs(paragraphs),
+    }),
   };
 }
 

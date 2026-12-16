@@ -178,7 +178,9 @@ describe('daily digest email', () => {
     expect(email.text).toContain('- Payment failed: 3');
     expect(email.text).toContain('- No orders in 14 days: 1');
     expect(email.text).toContain('Home: https://menumesh.in/super');
-    expect(email.html).toContain('<a href="https://menumesh.in/super">Open Home</a>');
+    expect(email.html).toContain('>Yesterday, 13 Oct 2026</h1>');
+    expect(email.html).toContain('class="mm-button" href="https://menumesh.in/super"');
+    expect(email.html).toContain('>Open Home</a>');
   });
 
   it('says when nothing needs attention', () => {

@@ -3,7 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 
 import { APP_NAME } from '@/lib/config';
-import { escapeHtml } from '@/lib/email/resend';
+import { emailButton, emailLayout, emailParagraphs } from '@/lib/email/layout';
 import { formatINR } from '@/lib/money';
 
 import { TAX_DOCUMENT_KINDS } from './documents';
@@ -73,14 +73,19 @@ function creditNoteParagraphs(doc: CreditNoteSnapshot): string[] {
 export function taxDocumentEmail(doc: TaxDocumentSnapshot, appUrl: string) {
   const paragraphs = doc.kind === 'invoice' ? invoiceParagraphs(doc) : creditNoteParagraphs(doc);
   const link = `${appUrl.replace(/\/+$/, '')}/admin/subscription`;
+  const title = `${doc.kind === 'invoice' ? 'Tax invoice' : 'Credit note'} ${doc.number}`;
+  const subject = `${title} from ${APP_NAME}`;
   return {
-    subject: `${doc.kind === 'invoice' ? 'Tax invoice' : 'Credit note'} ${doc.number} from ${APP_NAME}`,
+    subject,
     text: [...paragraphs, `Subscription page: ${link}`, `— ${APP_NAME}`].join('\n\n'),
-    html: [
-      ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
-      `<p><a href="${escapeHtml(link)}">Open the subscription page</a></p>`,
-      `<p>— ${APP_NAME}</p>`,
-    ].join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: paragraphs[0]!,
+      heading: title,
+      body: [emailParagraphs(paragraphs), emailButton('Open the subscription page', link)].join(
+        '\n',
+      ),
+    }),
   };
 }
 

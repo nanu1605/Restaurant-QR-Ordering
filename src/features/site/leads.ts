@@ -4,8 +4,8 @@ import { createHmac } from 'node:crypto';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { APP_NAME } from '@/lib/config';
-import { escapeHtml, sendEmail, type EmailConfig } from '@/lib/email/resend';
+import { emailButton, emailLayout, emailRows } from '@/lib/email/layout';
+import { sendEmail, type EmailConfig } from '@/lib/email/resend';
 import { getServerEnv } from '@/lib/env.server';
 import type { Database } from '@/types/database';
 
@@ -28,22 +28,19 @@ export function leadEmail(lead: Lead, planName: string | null, appUrl: string, l
     ['Message', lead.message ?? '—'],
   ];
   const link = `${appUrl.replace(/\/+$/, '')}/super/leads/${leadId}`;
+  const subject = `Demo request: ${lead.restaurantName}, ${lead.city}`;
   return {
-    subject: `Demo request: ${lead.restaurantName}, ${lead.city}`,
+    subject,
     text: [
       rows.map(([label, value]) => `${label}: ${value}`).join('\n'),
       `Open the lead: ${link}`,
     ].join('\n\n'),
-    html: [
-      '<table cellpadding="4">',
-      ...rows.map(
-        ([label, value]) =>
-          `<tr><th align="left" valign="top">${label}</th><td style="white-space:pre-wrap">${escapeHtml(value)}</td></tr>`,
-      ),
-      '</table>',
-      `<p><a href="${escapeHtml(link)}">Open the lead</a></p>`,
-      `<p>— ${APP_NAME}</p>`,
-    ].join('\n'),
+    html: emailLayout({
+      title: subject,
+      preview: `${lead.name}, ${lead.restaurantName}, ${lead.city}`,
+      heading: subject,
+      body: [emailRows(rows), emailButton('Open the lead', link)].join('\n'),
+    }),
   };
 }
 

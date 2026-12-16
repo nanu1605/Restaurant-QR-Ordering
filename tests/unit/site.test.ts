@@ -237,8 +237,16 @@ describe('the self-serve signup', () => {
   it('emails the code and the welcome with everything escaped', () => {
     const code = signupCodeEmail('042917', 'en');
     expect(code.subject).toBe('042917 is your MenuMesh code');
-    expect(code.text).toContain('It works for 15 minutes.');
-    expect(code.html).toContain('<strong');
+    expect(code.text).toBe(
+      [
+        'Your MenuMesh code is 042917.',
+        'Enter it on the sign-up page to create your restaurant. It works for 15 minutes.',
+        'If you didn’t sign up for MenuMesh, you can ignore this email.',
+      ].join('\n\n'),
+    );
+    expect(code.html).toContain('>Your MenuMesh code</h1>');
+    expect(code.html).toMatch(/class="mm-code"[^>]*>042917<\/td>/);
+    expect(code.html).toContain('didn’t sign up for MenuMesh');
 
     const welcome = welcomeEmail({
       ownerName: 'Asha <b>',
@@ -252,15 +260,38 @@ describe('the self-serve signup', () => {
     expect(welcome.text).toContain(
       '1. Add your menu, or import it from a photo: https://menumesh.in/admin/menu',
     );
+    expect(welcome.text).toBe(
+      [
+        'Hi Asha <b>,',
+        'Tom & Jerry is ready on MenuMesh.',
+        'Log in at https://menumesh.in/login with this email and your password.',
+        'Your restaurant code is tom-and-jerry. Your staff need it, with their own username and password, to log in.',
+        [
+          'First steps:',
+          '1. Add your menu, or import it from a photo: https://menumesh.in/admin/menu',
+          '2. Add your tables and print their QR codes: https://menumesh.in/admin/tables',
+          '3. Give your staff their logins: https://menumesh.in/admin/staff',
+          '4. Set up autopay before your free trial ends: https://menumesh.in/admin/subscription',
+        ].join('\n'),
+      ].join('\n\n'),
+    );
     expect(welcome.html).toContain('Asha &lt;b&gt;');
     expect(welcome.html).not.toContain('<b>');
-    expect(code.html).toMatch(/^<div lang="en">/);
-    expect(welcome.html).toMatch(/^<div lang="en">/);
+    expect(welcome.html).toContain('>Tom &amp; Jerry is ready on MenuMesh</h1>');
+    expect(welcome.html).toContain('class="mm-button" href="https://menumesh.in/login"');
+    expect(welcome.html).toContain('>tom-and-jerry</span>');
+    expect(welcome.html).toContain('href="https://menumesh.in/admin/menu"');
+    expect(code.html).toMatch(/^<!doctype html>\n<html lang="en"/);
+    expect(welcome.html).toMatch(/^<!doctype html>\n<html lang="en"/);
   });
 
   it('emails a Hindi visitor in Hindi', () => {
     const code = signupCodeEmail('042917', 'hi');
-    expect(code.html).toMatch(/^<div lang="hi">[^]*042917<\/strong>[^]*<\/div>$/);
+    expect(code.html).toMatch(
+      /^<!doctype html>\n<html lang="hi"[^]*class="mm-code"[^>]*>042917<\/td>[^]*<\/html>$/,
+    );
+    expect(code.html).toContain('<div role="article" aria-roledescription="email"');
+    expect(code.html).toMatch(/aria-label="[^"]*" lang="hi"/);
     expect(code.text).toMatch(/\p{Script=Devanagari}/u);
     const welcome = welcomeEmail({
       ownerName: 'Asha',
@@ -269,7 +300,9 @@ describe('the self-serve signup', () => {
       appUrl: 'https://menumesh.in',
       lang: 'hi',
     });
-    expect(welcome.html).toMatch(/^<div lang="hi">/);
+    expect(welcome.html).toMatch(/^<!doctype html>\n<html lang="hi"/);
+    expect(welcome.html).toContain('>Swad अब MenuMesh पर तैयार है</h1>');
+    expect(welcome.html).toContain('>लॉग इन करें</a>');
     expect(welcome.text).toMatch(/\p{Script=Devanagari}/u);
     expect(welcome.text).toContain('swad');
   });

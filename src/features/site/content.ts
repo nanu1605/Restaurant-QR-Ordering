@@ -670,24 +670,27 @@ const en = {
     },
   },
 
-  /** The visitor's emails (signup.ts); the team's lead email stays English. */
+  /**
+   * The visitor's emails (signup.ts); the team's lead email stays English. The plain text is
+   * the other lines in order; `heading` and `loginButton` are the HTML's alone (docs/DECISIONS.md
+   * B-8).
+   */
   emails: {
     code: {
       subject: '{code} is your {app} code',
-      lines: [
-        'Your {app} code is {code}.',
-        'Enter it on the sign-up page to create your restaurant. It works for 15 minutes.',
-        'If you didn’t sign up for {app}, you can ignore this email.',
-      ],
+      heading: 'Your {app} code',
+      yourCode: 'Your {app} code is {code}.',
+      useIt: 'Enter it on the sign-up page to create your restaurant. It works for 15 minutes.',
+      ignore: 'If you didn’t sign up for {app}, you can ignore this email.',
     },
     welcome: {
       subject: 'Welcome to {app}, {restaurant}',
-      intro: [
-        'Hi {owner},',
-        '{restaurant} is ready on {app}.',
-        'Log in at {url} with this email and your password.',
+      greeting: 'Hi {owner},',
+      ready: '{restaurant} is ready on {app}.',
+      login: 'Log in at {url} with this email and your password.',
+      loginButton: 'Log in',
+      staffCode:
         'Your restaurant code is {slug}. Your staff need it, with their own username and password, to log in.',
-      ],
       firstSteps: 'First steps:',
       /** By position: menu, tables, staff, subscription. */
       steps: [

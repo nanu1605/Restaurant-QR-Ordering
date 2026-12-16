@@ -2603,6 +2603,8 @@ const RETIRED_SECRETS = [
   'STAGING_SUPABASE_PROJECT_REF',
   'PRODUCTION_SUPABASE_PROJECT_REF',
   'BACKUP_PASSPHRASE',
+  'MENU_IMPORT_API_KEY',
+  'MENU_IMPORT_FALLBACK_API_KEY',
 ];
 const RETIRED_VARIABLES = ['DEPLOY_STAGING', 'BACKUP_PRODUCTION'];
 /** Those the VPS workflows still read, which stay: these secrets and every `VPS_*` one. */
@@ -6626,7 +6628,7 @@ const REWRAPPED = [
   '**After the first real payment:**',
   'The owner closed it a day early, on Tue 15 Dec 2026: part 6',
   'Done on Tue 15 Dec 2026, in a stop of its own',
-  '`PRODUCTION_SUPABASE_PROJECT_REF` and `BACKUP_PASSPHRASE`, and the variables `DEPLOY_STAGING`',
+  '`MENU_IMPORT_FALLBACK_API_KEY`, and the variables `DEPLOY_STAGING`',
   'and `BACKUP_PRODUCTION`. The rest stay, as the VPS workflows read them: the secrets',
   'both projects, `menumesh` and `menumesh-staging`, deleted',
   'the paused hosted production project deleted. Deleting it is permanent',

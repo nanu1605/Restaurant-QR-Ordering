@@ -360,9 +360,10 @@ describe('the request to Resend', () => {
 
 describe('the emails', () => {
   it('say what a tax invoice is for, paid when, with the Razorpay note', () => {
-    expect(taxDocumentEmail(intraInvoice(), APP)).toEqual({
-      subject: 'Tax invoice MM/2026-27/00001 from MenuMesh',
-      text: [
+    const email = taxDocumentEmail(intraInvoice(), APP);
+    expect(email.subject).toBe('Tax invoice MM/2026-27/00001 from MenuMesh');
+    expect(email.text).toBe(
+      [
         'MenuMesh has issued tax invoice MM/2026-27/00001 to Sample Kitchen Private Limited, dated 4 Dec 2026.',
         'It is for ₹1,060.82, paid on 4 Dec 2026: MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027.',
         'The invoice is attached as a PDF, and it is also on your Subscription page.',
@@ -371,16 +372,21 @@ describe('the emails', () => {
         'Subscription page: https://menumesh.test/admin/subscription',
         '— MenuMesh',
       ].join('\n\n'),
-      html: [
+    );
+    expect(email.html).toContain('>Tax invoice MM/2026-27/00001</h1>');
+    expect(email.html).toContain(
+      [
         '<p>MenuMesh has issued tax invoice MM/2026-27/00001 to Sample Kitchen Private Limited, dated 4 Dec 2026.</p>',
         '<p>It is for ₹1,060.82, paid on 4 Dec 2026: MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027.</p>',
         '<p>The invoice is attached as a PDF, and it is also on your Subscription page.</p>',
         '<p>Razorpay’s payment receipt is not a tax invoice.</p>',
         '<p>Reply to this email with questions.</p>',
-        '<p><a href="https://menumesh.test/admin/subscription">Open the subscription page</a></p>',
-        '<p>— MenuMesh</p>',
       ].join('\n'),
-    });
+    );
+    expect(email.html).toContain(
+      'class="mm-button" href="https://menumesh.test/admin/subscription"',
+    );
+    expect(email.html).toContain('>Open the subscription page</a>');
   });
 
   it('leave out the Razorpay note for money recorded by hand, and the day paid when unknown', () => {
@@ -396,9 +402,10 @@ describe('the emails', () => {
   });
 
   it('say which invoice a credit note credits, how much, and when the refund went back', () => {
-    expect(taxDocumentEmail(refundCreditNote(), APP)).toEqual({
-      subject: 'Credit note CN/2026-27/00001 from MenuMesh',
-      text: [
+    const email = taxDocumentEmail(refundCreditNote(), APP);
+    expect(email.subject).toBe('Credit note CN/2026-27/00001 from MenuMesh');
+    expect(email.text).toBe(
+      [
         'MenuMesh has issued credit note CN/2026-27/00001 to Sample Kitchen Private Limited, dated 9 Dec 2026.',
         'It credits ₹300.00 against tax invoice MM/2026-27/00003 dated 4 Dec 2026, for the refund made on 9 Dec 2026.',
         'The credit note is attached as a PDF, and it is also on your Subscription page.',
@@ -406,15 +413,19 @@ describe('the emails', () => {
         'Subscription page: https://menumesh.test/admin/subscription',
         '— MenuMesh',
       ].join('\n\n'),
-      html: [
+    );
+    expect(email.html).toContain('>Credit note CN/2026-27/00001</h1>');
+    expect(email.html).toContain(
+      [
         '<p>MenuMesh has issued credit note CN/2026-27/00001 to Sample Kitchen Private Limited, dated 9 Dec 2026.</p>',
         '<p>It credits ₹300.00 against tax invoice MM/2026-27/00003 dated 4 Dec 2026, for the refund made on 9 Dec 2026.</p>',
         '<p>The credit note is attached as a PDF, and it is also on your Subscription page.</p>',
         '<p>Reply to this email with questions.</p>',
-        '<p><a href="https://menumesh.test/admin/subscription">Open the subscription page</a></p>',
-        '<p>— MenuMesh</p>',
       ].join('\n'),
-    });
+    );
+    expect(email.html).toContain(
+      'class="mm-button" href="https://menumesh.test/admin/subscription"',
+    );
   });
 
   it('say why a credit note with no refund was issued', () => {
@@ -440,7 +451,8 @@ describe('the emails', () => {
     expect(html).toContain(
       'href="https://menumesh.test/?a=&quot;b&quot;&amp;c=&lt;d&gt;/admin/subscription"',
     );
-    expect(html).not.toMatch(/<(?!\/?(p|a)[ >])/);
+    // None of the values' own tags reach the HTML.
+    expect(html).not.toMatch(/<\/?(?:b|d|foods)\b/i);
     expect(text).toContain('to Sample <Foods> & "Sons" LLP\'s, dated');
   });
 });
