@@ -62,10 +62,10 @@ Before the first pilot:
 - [x] Buy or borrow an 80 mm and a 58 mm thermal printer and print a test bill from the browser.
       Done by 2026-12-15.
 - [ ] Design and print the QR standees for each table.
-- [ ] Ask a CA about GST registration for the SaaS business, and about the tax defaults shown to
-      restaurants.
-- [ ] Write the Terms of Service and Privacy Policy (India's DPDP Act) and put them in place of
-      the `/terms` and `/privacy` placeholders.
+- [x] Ask a CA about GST registration for the SaaS business, and about the tax defaults shown to
+      restaurants. Done by 2026-12-16.
+- [x] Write the Terms of Service and Privacy Policy (India's DPDP Act) and put them in place of
+      the `/terms` and `/privacy` placeholders. Done by 2026-12-01.
 - [ ] Recruit 2–3 pilot restaurants.
 - [x] Read the Hindi customer screens (tap हिन्दी on a menu, add a dish with options, order,
       cancel) and send corrections for anything that reads oddly. The owner approved the Hindi
@@ -87,8 +87,9 @@ Before the first pilot:
 
 Before charging anyone (Phase 8):
 
-- [ ] Razorpay account, KYC with a registered business, bank account, GST details in the Razorpay
+- [x] Razorpay account, KYC with a registered business, bank account, GST details in the Razorpay
       dashboard (Razorpay's receipts carry them), test and live keys, and the webhook URL and secret.
+      Done by 2026-12-16.
 - [x] With the test keys on staging (Razorpay can reach its webhook there; locally only
       `pnpm razorpay:event` can): open Subscriptions once in the Razorpay dashboard in test
       mode (it switches the product on), create the Razorpay plans from `/super` → Plans, then

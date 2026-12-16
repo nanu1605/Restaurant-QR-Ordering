@@ -2198,28 +2198,33 @@ served production for the 14 days (docs/DECISIONS.md VPS-121, VPS-166):
   (production) and the Vercel lines of Launching the website), README's Deployment and SPEC's §4
   and §20, rewritten for the server.
 
-The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026):
+The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026; done 16 Dec 2026):
 
 1. **GitHub** → Settings → Secrets and variables → Actions: the secrets nothing reads any more
    deleted, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `STAGING_VERCEL_PROJECT_ID`,
    `PRODUCTION_VERCEL_PROJECT_ID`, `STAGING_SUPABASE_ACCESS_TOKEN`,
    `PRODUCTION_SUPABASE_ACCESS_TOKEN`, `STAGING_SUPABASE_DB_PASSWORD`,
    `PRODUCTION_SUPABASE_DB_PASSWORD`, `STAGING_SUPABASE_PROJECT_REF`,
-   `PRODUCTION_SUPABASE_PROJECT_REF` and `BACKUP_PASSPHRASE`, and the variables `DEPLOY_STAGING`
+   `PRODUCTION_SUPABASE_PROJECT_REF`, `BACKUP_PASSPHRASE`, `MENU_IMPORT_API_KEY` and
+   `MENU_IMPORT_FALLBACK_API_KEY`, and the variables `DEPLOY_STAGING`
    and `BACKUP_PRODUCTION`. The rest stay, as the VPS workflows read them: the secrets
    `SENTRY_AUTH_TOKEN`, `STAGING_SMOKE_BASIC_AUTH` and the `VPS_*` ones, and the variables
    `POSTHOG_HOST`, `POSTHOG_KEY`, `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `STAGING_APP_URL`,
    `PRODUCTION_APP_URL`, `STAGING_SUPABASE_URL`, `PRODUCTION_SUPABASE_URL`,
    `STAGING_SUPABASE_PUBLISHABLE_KEY`, `PRODUCTION_SUPABASE_PUBLISHABLE_KEY`, `VPS_IMAGES` and
-   `VPS_DEPLOY_STAGING`.
+   `VPS_DEPLOY_STAGING`. Under Settings → Environments, the three that Vercel's GitHub app made
+   (`Production`, `Production – menumesh` and `Production – menumesh-staging`) deleted too, and
+   the old deployment records it left on the repository with them, through the API
+   (`gh api -X DELETE repos/{owner}/{repo}/deployments/{id}`; each was already inactive).
 2. **Vercel:** both projects, `menumesh` and `menumesh-staging`, deleted, their `CRON_SECRET` and
    every other value with them. Deleting them doesn't end the Pro team's plan, which the owner ends
-   or keeps in the team's billing settings.
+   or keeps in the team's billing settings: the team moved to the free Hobby plan.
 3. **Supabase:** the paused hosted production project deleted. Deleting it is permanent, and
    nothing on it is needed, as production started fresh on the server (VPS-110). The hosted
    staging project stays: it is staging's database, Storage and Auth for good, and is never
    deleted.
 4. **Cloudflare** → DNS: the leftover `_vercel` TXT record, Vercel's domain verification, deleted.
+   The menumesh.app zone had one too, deleted the same day.
 5. **The password manager:** Vercel's record values, written down as the way back (part 1, step 2),
    deleted.
 
