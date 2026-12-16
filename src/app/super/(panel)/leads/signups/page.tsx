@@ -41,7 +41,7 @@ export default async function UnfinishedSignupsPage() {
     <>
       <PageHeader
         title="Leads"
-        description="Demo requests from the website and leads the team added. Times are India time."
+        description="Demo requests from the website, leads from ad forms and leads the team added. Times are India time."
       />
       <LeadsSections current="/super/leads/signups" />
       <div className="flex flex-col gap-1 text-sm text-ink">

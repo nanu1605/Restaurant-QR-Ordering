@@ -20,7 +20,7 @@ export default async function NewLeadPage() {
       <Breadcrumbs items={[{ href: '/super/leads', label: 'Leads' }]} />
       <PageHeader
         title="Add lead"
-        description="Someone the team met, spoke to or was told about. Demo requests from the website come in by themselves."
+        description="Someone the team met, spoke to or was told about. Demo requests from the website and leads from ad forms come in by themselves."
       />
       <NewLeadForm
         me={team.some((member) => member.user_id === user.id) ? user.id : ''}

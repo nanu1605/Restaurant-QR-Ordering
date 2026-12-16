@@ -6,8 +6,10 @@ import {
   fromIndiaInput,
   HAND_CHANNELS,
   LEAD_CHANNELS,
+  leadArrivalLine,
   leadChannelLabel,
   leadEventLine,
+  leadMessageLabel,
   newLeadSchema,
   readLeadFilters,
   toIndiaInput,
@@ -119,6 +121,29 @@ describe('leads', () => {
     expect(leadEventLine(event({ kind: 'follow_up', actor: null }))).toBe(
       'Follow-up cleared, by a former team member',
     );
+  });
+
+  it('says how a lead came, by its channel, and whose words its message is', () => {
+    const lead = { created_by: null, source: null };
+    expect(leadArrivalLine({ ...lead, channel: 'website_lead' })).toBe('sent from the website');
+    expect(
+      leadArrivalLine({ ...lead, channel: 'ad_form', source: { platform: 'instagram' } }),
+    ).toBe('came in from the Instagram lead form');
+    expect(leadArrivalLine({ ...lead, channel: 'ad_form', source: { platform: 'google' } })).toBe(
+      'came in from the Google Ads lead form',
+    );
+    expect(leadArrivalLine({ ...lead, channel: 'ad_form' })).toBe(
+      'came in from the Other lead form',
+    );
+    expect(
+      leadArrivalLine({ ...lead, channel: 'field_visit', created_by: 'asha@menumesh.test' }),
+    ).toBe('added by asha@menumesh.test');
+    // Added by hand by someone no longer on the team: not a website lead.
+    expect(leadArrivalLine({ ...lead, channel: 'referral' })).toBe('added by a former team member');
+
+    expect(leadMessageLabel('website_lead')).toBe('Their message');
+    expect(leadMessageLabel('ad_form')).toBe('Their message');
+    expect(leadMessageLabel('phone')).toBe('What they need');
   });
 
   it('takes a lead added by hand with a mobile written any way', () => {

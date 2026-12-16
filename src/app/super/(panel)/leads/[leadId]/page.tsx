@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
-import { describeSource } from '@/features/analytics/attribution';
 import { addLeadNote } from '@/features/growth/actions';
 import { LeadStageBadge, OverdueBadge } from '@/features/growth/components/lead-badges';
 import {
@@ -13,8 +12,11 @@ import {
 import {
   followUpOverdue,
   LEAD_STAGE_LABELS,
+  leadArrivalLine,
   leadChannelLabel,
   leadEventLine,
+  leadMessageLabel,
+  leadSourceLines,
 } from '@/features/growth/leads';
 import { getLead } from '@/features/growth/queries';
 import { Breadcrumbs } from '@/features/platform/components/breadcrumbs';
@@ -102,14 +104,11 @@ export default async function LeadPage({ params }: PageProps<'/super/leads/[lead
           <Section title="Notes and history">
             <ol className="flex flex-col gap-3 text-sm">
               <li className="text-ink-muted">
-                {formatDateTime(lead.created_at)}:{' '}
-                {lead.created_by ? `added by ${lead.created_by}` : 'sent from the website'}
+                {formatDateTime(lead.created_at)}: {leadArrivalLine(lead)}
               </li>
               {lead.message && (
                 <li className="rounded-md border border-line p-3">
-                  <p className="text-xs text-ink-muted">
-                    {lead.created_by ? 'What they need' : 'Their message'}
-                  </p>
+                  <p className="text-xs text-ink-muted">{leadMessageLabel(lead.channel)}</p>
                   <p className="[overflow-wrap:anywhere] whitespace-pre-line text-ink">
                     {lead.message}
                   </p>
@@ -147,7 +146,7 @@ export default async function LeadPage({ params }: PageProps<'/super/leads/[lead
                 ['Plan asked about', lead.plan_code ?? '—'],
                 ['Came from', leadChannelLabel(lead.channel)],
                 ...(lead.source
-                  ? [['Source', describeSource(lead.source).join('. ') || '—'] as [string, string]]
+                  ? [['Source', leadSourceLines(lead.source).join('. ') || '—'] as [string, string]]
                   : []),
                 ['Demo', formatDateTime(lead.demo_at)],
               ]}

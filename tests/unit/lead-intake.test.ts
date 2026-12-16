@@ -9,14 +9,19 @@ import {
   secretMatches,
   type Intake,
 } from '@/features/growth/intake';
-import { leadSourceLines, platformLabel } from '@/features/growth/leads';
+import {
+  intakeResultLabel,
+  leadSourceLines,
+  parseIntakeLog,
+  platformLabel,
+} from '@/features/growth/leads';
 import { adLeadEmail, leadEmail } from '@/features/site/leads';
 import { leadSchema } from '@/features/site/schemas';
 import type { Database } from '@/types/database';
 
 // Leads from ad lead forms (docs/DECISIONS.md SA-116): what a bridge and Google Ads send, read
-// into the lead intake_record_lead takes; the secrets; and how the team sees where a lead came
-// from. The routes are in lead-intake-routes.test.ts.
+// into the lead intake_record_lead takes; the secrets; how the team sees where a lead came from,
+// and the ad form log. The routes are in lead-intake-routes.test.ts.
 
 /** The bridge contract's example (docs/RUNBOOK.md). */
 const bridgeLead = {
@@ -337,6 +342,39 @@ describe('where a lead came from', () => {
     ).toEqual(['newsletter / email', 'Campaign: launch']);
     expect(leadSourceLines(null)).toEqual([]);
     expect(leadSourceLines({ platform: 7 })).toEqual([]);
+  });
+});
+
+describe('the ad form log', () => {
+  const row = {
+    id: 'i1',
+    platform: 'facebook',
+    status: 'rejected',
+    reason: 'phone',
+    lead_id: null,
+    details: { name: 'Meena', phone: '12345', city: 'Bhopal' },
+    received_at: '2026-12-17T10:00:00+00:00',
+  };
+
+  it('reads the rows as the table gives them', () => {
+    expect(parseIntakeLog({ total: 1, rows: [row] })).toEqual({ total: 1, rows: [row] });
+    // One added keeps no details; one not added may have none to keep, or had them cleared.
+    const added = { ...row, status: 'created', reason: null, lead_id: 'l1', details: null };
+    expect(parseIntakeLog({ total: 2, rows: [added, { ...row, details: {} }] }).rows).toEqual([
+      added,
+      { ...row, details: {} },
+    ]);
+    expect(() => parseIntakeLog({ total: 1, rows: [{ ...row, status: 'spam' }] })).toThrow();
+    expect(() => parseIntakeLog({ total: 1, rows: [{ ...row, details: { name: 7 } }] })).toThrow();
+  });
+
+  it('says what became of each lead', () => {
+    expect(intakeResultLabel({ status: 'created', reason: null })).toBe('Added');
+    expect(intakeResultLabel({ status: 'rejected', reason: 'phone' })).toBe(
+      'Not added: no valid mobile',
+    );
+    expect(intakeResultLabel({ status: 'rejected', reason: 'name' })).toBe('Not added: no name');
+    expect(intakeResultLabel({ status: 'test', reason: null })).toBe('Test');
   });
 });
 

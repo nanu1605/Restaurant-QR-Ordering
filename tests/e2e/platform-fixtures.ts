@@ -153,9 +153,10 @@ export async function supportRequestPaths(prefix: string) {
 }
 
 /**
- * A contacted lead with an overdue follow-up and a note, and the Growth pages
- * (13d): the pipeline as a table and a board, adding a lead, the lead,
- * unfinished signups and the funnel, for the sweeps over every super-admin page.
+ * A contacted lead with an overdue follow-up and a note, logged as added from
+ * an ad form, and the Growth pages (13d): the pipeline as a table and a board,
+ * adding a lead, the lead, unfinished signups, the ad form log and the funnel,
+ * for the sweeps over every super-admin page.
  */
 export async function growthPaths(prefix: string) {
   const admin = adminClient();
@@ -169,12 +170,28 @@ export async function growthPaths(prefix: string) {
     .limit(1)
     .maybeSingle();
   const id = found.data?.id ?? (await sweepLead(name));
+  // Received again each sweep, so it stays in the log's 30 days. Added, so it
+  // keeps no details for the daily tidy to clear (and count).
+  await admin
+    .from('lead_intake')
+    .upsert(
+      {
+        platform: 'instagram',
+        external_id: `sweep-${prefix}`,
+        status: 'created',
+        lead_id: id,
+        received_at: new Date().toISOString(),
+      },
+      { onConflict: 'platform,external_id' },
+    )
+    .throwOnError();
   return [
     '/super/leads',
     '/super/leads?view=board',
     '/super/leads/new',
     `/super/leads/${id}`,
     '/super/leads/signups',
+    '/super/leads/intake',
     '/super/funnel',
   ];
 }

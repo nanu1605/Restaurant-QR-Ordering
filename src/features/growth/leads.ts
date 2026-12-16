@@ -275,6 +275,22 @@ function stageLabel(value: string | null): string {
   return `${label} (${(LOST_REASON_LABELS[reason as LostReason] ?? reason).toLowerCase()})`;
 }
 
+/** The first line of a lead's history: how it came. */
+export function leadArrivalLine(lead: Pick<LeadRow, 'channel' | 'created_by' | 'source'>): string {
+  switch (lead.channel) {
+    case 'website_lead':
+      return 'sent from the website';
+    case 'ad_form':
+      return `came in from the ${platformLabel(lead.source?.platform || 'other')} lead form`;
+    default:
+      return `added by ${lead.created_by ?? 'a former team member'}`;
+  }
+}
+
+/** A lead's message: theirs when it came by itself, the team's note when added by hand. */
+export const leadMessageLabel = (channel: LeadChannel) =>
+  channel === 'website_lead' || channel === 'ad_form' ? 'Their message' : 'What they need';
+
 /** One change in a lead's history (notes are shown on their own). */
 export function leadEventLine(event: LeadEvent): string {
   const who = event.automatic
@@ -403,3 +419,48 @@ const unfinishedSchema = z.object({
 });
 export type UnfinishedSignups = z.infer<typeof unfinishedSchema>;
 export const parseUnfinishedSignups = (json: unknown) => unfinishedSchema.parse(json);
+
+// ─── The ad form log (SA-116) ───────────────────────────────────────────────
+/** The log reaches back this many days, and a lead not added keeps its details as long. */
+export const INTAKE_LOG_DAYS = 30;
+/** The most it shows, newest first. */
+export const INTAKE_LOG_LIMIT = 200;
+
+const intakeLogSchema = z.object({
+  total: z.number(),
+  rows: z.array(
+    z.object({
+      id: z.string(),
+      platform: z.string(),
+      status: z.enum(['created', 'rejected', 'test']),
+      reason: z.enum(['name', 'phone']).nullable(),
+      /** The lead it became; null when it wasn't added, or once that lead is deleted. */
+      lead_id: z.string().nullable(),
+      /** What one not added, or a test, came with; null for one added, and once cleared. */
+      details: z
+        .object({
+          name: z.string().optional(),
+          phone: z.string().optional(),
+          email: z.string().optional(),
+          restaurant_name: z.string().optional(),
+          city: z.string().optional(),
+          message: z.string().optional(),
+          campaign: z.string().optional(),
+          ad: z.string().optional(),
+          form: z.string().optional(),
+        })
+        .nullable(),
+      received_at: z.string(),
+    }),
+  ),
+});
+export type IntakeLog = z.infer<typeof intakeLogSchema>;
+export type IntakeRow = IntakeLog['rows'][number];
+export const parseIntakeLog = (json: unknown) => intakeLogSchema.parse(json);
+
+/** What became of a lead an ad form sent. */
+export function intakeResultLabel({ status, reason }: Pick<IntakeRow, 'status' | 'reason'>) {
+  if (status === 'created') return 'Added';
+  if (status === 'test') return 'Test';
+  return reason === 'name' ? 'Not added: no name' : 'Not added: no valid mobile';
+}

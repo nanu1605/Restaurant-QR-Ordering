@@ -21,6 +21,7 @@ const PATHS = [
   '/super/leads',
   '/super/leads?view=board',
   '/super/leads/signups',
+  '/super/leads/intake',
   '/super/funnel',
   '/super/funnel?from=2025-10-15&to=2026-10-15',
   '/super/usage',

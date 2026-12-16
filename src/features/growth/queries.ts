@@ -5,7 +5,15 @@ import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 
 import { parseFunnel, parseUpgrades } from './funnel';
-import { parseLead, parseLeadList, parseUnfinishedSignups, type LeadFilters } from './leads';
+import {
+  INTAKE_LOG_DAYS,
+  INTAKE_LOG_LIMIT,
+  parseIntakeLog,
+  parseLead,
+  parseLeadList,
+  parseUnfinishedSignups,
+  type LeadFilters,
+} from './leads';
 
 /** The leads pipeline (docs/DECISIONS.md SA-55): a page of the table, or the board. */
 export async function listLeads(filters: LeadFilters) {
@@ -34,6 +42,24 @@ export async function getUnfinishedSignups() {
   const { data, error } = await supabase.rpc('platform_unfinished_signups');
   if (error) throw new Error(`Could not load the unfinished signups: ${error.message}`);
   return parseUnfinishedSignups(data);
+}
+
+/**
+ * The ad form log (docs/DECISIONS.md SA-116): the newest leads ad forms sent in the last 30 days,
+ * and how many there were. The team reads it through RLS (growth.manage).
+ */
+export async function getIntakeLog() {
+  const supabase = await createClient();
+  const since = new Date(Date.now() - INTAKE_LOG_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error, count } = await supabase
+    .from('lead_intake')
+    .select('id, platform, status, reason, lead_id, details, received_at', { count: 'exact' })
+    .gte('received_at', since)
+    .order('received_at', { ascending: false })
+    .order('id')
+    .limit(INTAKE_LOG_LIMIT);
+  if (error) throw new Error(`Could not load the ad form log: ${error.message}`);
+  return parseIntakeLog({ total: count ?? 0, rows: data });
 }
 
 export async function getFunnel(from: string, to: string) {
