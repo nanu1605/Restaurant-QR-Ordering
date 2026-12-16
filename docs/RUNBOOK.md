@@ -3950,9 +3950,13 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
    places within them lets the retries through.
 
 7. **Thu 17 Dec 2026 or later** (the owner's choice), after step 1's check again:
-   `/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle (live plans are
-   separate from test ones). The ids go into the database, read on every request: no change to
-   `web.env` and no restart. From here every owner can subscribe and payment links may be sent.
+   `/super` → **Plans** → **Create … plan in Razorpay** for each plan and cycle except Pro yearly,
+   five in all (live plans are separate from test ones). Pro yearly gets no Razorpay plan
+   (DECISIONS SA-115): its charge is above ₹15,000, so the payer would have to approve every one.
+   Its Subscription page then shows **Not available yearly**, and a restaurant that wants it pays
+   by a 12-month **Send payment link** instead. The ids go into the database, read on every
+   request: no change to `web.env` and no restart. From here every owner can subscribe to the
+   other plans and cycles, and payment links may be sent.
 8. **After the first real payment:** Razorpay's webhook page shows the delivery answered 200;
    `/super` → **Webhooks** shows the event Processed; its tax invoice is in Money → **GST
    register**, Signed, its PDF with the director's signature in the box, and nothing waits on

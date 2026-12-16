@@ -101,8 +101,10 @@ Before charging anyone (Phase 8):
       `RAZORPAY_WEBHOOK_SECRET` (test keys in `web-staging.env`, live keys in `web.env`).
       Staging done 2026-10-13; production 2026-12-10 (docs/RUNBOOK.md "Razorpay live switch",
       steps 5-6).
-- [ ] Ask Razorpay whether yearly Pro (₹17,990, above the ₹15,000 e-mandate limit) renews
+- [x] Ask Razorpay whether yearly Pro (₹17,990, above the ₹15,000 e-mandate limit) renews
       without asking the owner to approve it each year; test mode can't show a renewal.
+      Answered 2026-12-16: no, every charge above ₹15,000 needs the payer's approval, mandate or
+      not. So yearly Pro has no autopay and is sold by payment link (DECISIONS SA-115).
 - [x] Decide the setup fee: ₹999 with ₹500 off for now (2026-10-13, DECISIONS P11-19), set by
       the release. To end the offer, set the discount to 0 or give the offer a last day in
       `/super` → Platform settings (DECISIONS SA-5).

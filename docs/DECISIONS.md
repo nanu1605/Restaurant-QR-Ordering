@@ -1166,6 +1166,7 @@ out of order, and can't be delivered to localhost; plans can't be edited once cr
   custom subscription invoices (§14.7). Yearly Pro (₹17,990) is above the ₹15,000 e-mandate limit,
   so its renewals may ask the owner to approve each year: to confirm in Razorpay test mode.
   _Superseded in part on 2026-12-05 by SA-101: MenuMesh issues its own GST tax invoices._
+  _Superseded in part on 2026-12-16 by SA-115: yearly Pro has no autopay._
 
 ### Review fixes (Stop A)
 
@@ -4646,6 +4647,23 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   before its checkout is saved fails the same way and must stay reprocessable (P8-11). Tests:
   pgTAP 707 (32, each case above, Home's count before and after a reprocess), and
   `tests/e2e/razorpay-admin.spec.ts`, where the route answers `ignored` for a link with no notes.
+- **SA-115 · Yearly Pro is sold by payment link, not autopay (2026-12-16):** Razorpay answered
+  the owner's ticket: a charge above ₹15,000 needs the payer's approval every time, even with the
+  e-mandate on. Yearly Pro is ₹17,990 before GST, ₹21,228.20 charged, so each of its charges would
+  wait for the restaurant to approve it, the first one too (autopay set up during a trial charges
+  at the trial's end), and a missed approval shows as Payment failed. Every other charge is below
+  the limit with GST: Starter yearly ₹4,708.20, Growth yearly ₹10,608.20, Pro monthly ₹2,122.82,
+  and the monthly Starter and Growth less. The owner chose to keep yearly Pro off autopay rather
+  than ask for an approval each year or cut its price to ₹12,711 or less: at the live switch it
+  gets no Razorpay plan (RUNBOOK "Razorpay live switch", step 7), so the Subscription page shows
+  it as **Not available yearly**, with no code change. A restaurant that wants it is sent a
+  12-month **Send payment link** (`sendPaymentLink`), a one-off link that needs no Razorpay plan;
+  the dialog suggests the price with GST, and the payment extends the paid period and is invoiced
+  like any link payment. No email reminds the restaurant before a link-paid year or a trial ends
+  (`reminders.ts` has none for it); `/super` Home lists it under **Needs a payment within 7 days**
+  or **Trial ends in 3 days, no autopay** (both open Dues), and the team sends the link then. The
+  pricing page still lists the yearly Pro price. To revisit if Razorpay offers a mandate without
+  the per-charge approval, or if a renewal reminder email is built.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
