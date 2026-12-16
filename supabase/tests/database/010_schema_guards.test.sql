@@ -356,6 +356,23 @@ select set_eq(
   'the tax documents job''s functions are executable by the server only'
 );
 
+-- Leads from ad lead forms are recorded, and their details cleared, by the server (the service role)
+-- alone: the intake routes and the daily cron (SA-116).
+select set_eq(
+  $$
+    select n.nspname || '.' || p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('intake_record_lead', 'intake_tidy')
+      and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+  $$,
+  $$ values ('public.intake_record_lead'), ('public.intake_tidy') $$,
+  'the ad lead intake''s functions are executable by the server only'
+);
+
 -- Customers never call the database themselves: the server does, as service_role.
 select set_eq(
   $$
