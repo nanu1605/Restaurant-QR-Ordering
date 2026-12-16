@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import { notifyLead } from '@/features/site/leads';
-import { normalizePhone } from '@/features/site/schemas';
+import { leadSchema, normalizePhone } from '@/features/site/schemas';
 import { dbErrorCode } from '@/lib/db-errors';
 import { emailConfig } from '@/lib/email/resend';
 import { getPublicEnv } from '@/lib/env';
@@ -76,7 +76,8 @@ const cut = (text: string, max: number) =>
 
 /**
  * The fields given, cut, and the mobile as its 10 digits when it has them. One that hasn't stays
- * as it came, so intake_record_lead refuses it (reason phone) and the log keeps what was sent.
+ * as it came, so intake_record_lead refuses it (reason phone) and the log keeps what was sent. The
+ * email is kept only whole and as the website's form would take it: the lead's page links to it.
  */
 function intakeLead(fields: Partial<Record<LeadField, unknown>>): IntakeLead {
   const lead: IntakeLead = {};
@@ -88,6 +89,9 @@ function intakeLead(fields: Partial<Record<LeadField, unknown>>): IntakeLead {
     const digits = normalizePhone(lead.phone);
     if (/^[0-9]{10}$/.test(digits)) lead.phone = digits;
   }
+  const email = leadSchema.shape.email.safeParse(given(fields.email) ?? '').data;
+  if (email) lead.email = email;
+  else delete lead.email;
   return lead;
 }
 

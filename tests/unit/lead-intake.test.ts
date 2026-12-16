@@ -160,6 +160,22 @@ describe('a lead a bridge sends', () => {
     expect(phone('call me')).toBe('call me');
   });
 
+  it('keeps an email only whole and as the website’s form would take it', () => {
+    const email = (value: unknown) =>
+      genericLeadSchema.parse({ ...bridgeLead, email: value }).lead.email;
+    expect(email(' Asha.Verma+ads@Example.co.in ')).toBe('asha.verma+ads@example.co.in');
+    // Never one a mailto: link would read as more headers, nor one too long to keep whole.
+    for (const value of [
+      'owner@corp.com?bcc=me%40evil.test&body=Hi',
+      'a?to=victim%40corp.com&bcc=x%40evil.test&x=@example.com',
+      `${'a'.repeat(64)}@${'b'.repeat(186)}.co.uk`,
+      'asha@localhost',
+      'call me',
+    ]) {
+      expect(email(value)).toBeUndefined();
+    }
+  });
+
   it('cuts long fields generously, never inside a character', () => {
     const lead = genericLeadSchema.parse({
       ...bridgeLead,
