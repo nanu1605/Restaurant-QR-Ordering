@@ -1,7 +1,8 @@
 -- Leads from ad lead forms (docs/DECISIONS.md SA-116). A lead someone sends from the lead form of
 -- one of MenuMesh's ads reaches the leads pipeline by itself: Meta (Facebook and Instagram) forms
--- through a bridge, Make, that posts it to /api/webhooks/leads, Google Ads forms straight to
--- /api/webhooks/google-leads. Both routes call intake_record_lead as the server. Every lead
+-- through Meta's own webhook to /api/webhooks/meta-leads, which reads each lead from Meta's Graph
+-- API, Google Ads forms straight to /api/webhooks/google-leads, and a bridge's, though none is in
+-- use, to /api/webhooks/leads. Each route calls intake_record_lead as the server. Every lead
 -- received is logged in lead_intake once per platform and the platform's id for it, so one sent
 -- again is a duplicate. One with a name and an Indian mobile becomes a lead on the new ad_form
 -- channel; the others stay in the log (the Ad form log on /super → Leads) with their details for

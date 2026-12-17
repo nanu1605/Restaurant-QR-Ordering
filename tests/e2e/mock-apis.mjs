@@ -25,7 +25,12 @@
 // - Sentry's issues under /sentry/api/0 (SA-89): two fixed issues.
 // - The other deployments' /api/health under /deploy (SA-92): production is
 //   up on a fixed commit, staging answers that its database is down.
-import { createHash, randomUUID } from 'node:crypto';
+// - Meta's Graph API under /graph (SA-116): POST /graph/__e2e/leads {id, ...}
+//   keeps a lead as the Graph API would give it; GET /graph/<version>/<id>
+//   gives back its id and the fields asked for, only with the e2e Page token
+//   and its appsecret_proof (an OAuthException otherwise), and answers for a
+//   lead it doesn't keep as Meta does for one gone.
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.MOCK_APIS_PORT ?? 3190);
@@ -59,6 +64,9 @@ const SENTRY_ISSUES = [
   },
 ];
 const PRODUCTION_SHA = 'abc1234def5678abc1234def5678abc1234def56';
+/** The e2e Meta app's secret and its Page token (playwright.config.ts). */
+const META_APP_SECRET = 'e2e-meta-app-secret-0123456789abcdef';
+const META_PAGE_TOKEN = 'EAAe2emetapagetoken0123456789abcdefABCDEF';
 /** Words the Hindi name stand-in knows (tests/e2e/admin-menu.spec.ts). */
 const HINDI_WORDS = { masala: 'मसाला', chai: 'चाय', kadak: 'कड़क' };
 
@@ -156,6 +164,7 @@ const payments = new Map(); // payment id → payment
 const invoices = new Map(); // invoice id → invoice
 const refunds = new Map(); // refund id → refund
 const emails = new Map(); // Idempotency-Key → email
+const metaLeads = new Map(); // leadgen id → lead
 
 function razorpay(request, response, path) {
   if (request.headers.authorization !== RAZORPAY_AUTH) {
@@ -452,6 +461,49 @@ function attachment({ filename, content }) {
   return { filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
+/** A Graph API error, as Meta's error handling page shows one. */
+const graphError = (code, type, message, subcode) => ({
+  error: { message, type, code, ...(subcode ? { error_subcode: subcode } : {}), fbtrace_id: 'E2E' },
+});
+
+function graph(request, response, path) {
+  if (request.method === 'POST' && path === '/__e2e/leads') {
+    readJson(request, (body) => {
+      if (!/^[0-9]+$/.test(String(body?.id ?? ''))) {
+        send(response, 400, { error: { message: 'A lead needs an id of digits' } });
+        return;
+      }
+      metaLeads.set(String(body.id), body);
+      send(response, 200, { id: String(body.id) });
+    });
+    return;
+  }
+  const lead = request.method === 'GET' && path.match(/^\/v[0-9]+\.[0-9]+\/([0-9]+)$/);
+  if (!lead) {
+    send(response, 400, graphError(100, 'GraphMethodException', 'Unknown path components', 2500));
+    return;
+  }
+  const query = new URL(request.url ?? '/', 'http://mock').searchParams;
+  const proof = createHmac('sha256', META_APP_SECRET).update(META_PAGE_TOKEN).digest('hex');
+  if (query.get('access_token') !== META_PAGE_TOKEN || query.get('appsecret_proof') !== proof) {
+    send(response, 400, graphError(190, 'OAuthException', 'Invalid OAuth access token.'));
+    return;
+  }
+  const kept = metaLeads.get(lead[1]);
+  if (!kept) {
+    send(response, 400, graphError(100, 'GraphMethodException', 'Unsupported get request.', 33));
+    return;
+  }
+  const fields = (query.get('fields') ?? '').split(',');
+  send(
+    response,
+    200,
+    Object.fromEntries(
+      Object.entries(kept).filter(([field]) => field === 'id' || fields.includes(field)),
+    ),
+  );
+}
+
 function turnstile(request, response, path) {
   if (request.method !== 'POST' || path !== '/siteverify') {
     send(response, 404, { success: false, 'error-codes': ['bad-request'] });
@@ -492,6 +544,10 @@ const server = createServer((request, response) => {
   }
   if (path.startsWith('/turnstile/')) {
     turnstile(request, response, path.slice('/turnstile'.length));
+    return;
+  }
+  if (path.startsWith('/graph/')) {
+    graph(request, response, path.slice('/graph'.length));
     return;
   }
   if (path.startsWith('/sentry/api/0/organizations/')) {

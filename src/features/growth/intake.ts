@@ -15,10 +15,12 @@ import type { Database } from '@/types/database';
 import { platformLabel } from './leads';
 
 /**
- * Leads from ad lead forms (docs/DECISIONS.md SA-116), as the two intake routes take them: a
- * bridge, Make, passes on Meta's (Facebook and Instagram) at /api/webhooks/leads, and Google Ads
- * sends its own to /api/webhooks/google-leads. Both end in intake_record_lead, which logs each
- * lead once and adds the ones it can to the leads.
+ * Leads from ad lead forms (docs/DECISIONS.md SA-116), as the three intake routes take them: Meta's
+ * webhook tells /api/webhooks/meta-leads of each lead from a Facebook or Instagram form, which the
+ * route then reads from the Graph API (./meta.ts); Google Ads sends its own to
+ * /api/webhooks/google-leads; and a bridge may pass on others at /api/webhooks/leads, though none
+ * is in use. All end in intake_record_lead, which logs each lead once and adds the ones it can to
+ * the leads.
  */
 
 type Admin = SupabaseClient<Database>;
@@ -60,7 +62,7 @@ type LeadField = keyof typeof FIELD_LIMITS;
 /** The fields intake_record_lead takes; each one given is text. */
 export type IntakeLead = Partial<Record<LeadField, string>>;
 
-/** A lead as both routes pass it on. */
+/** A lead as each route passes it on. */
 export type Intake = { platform: string; externalId: string; lead: IntakeLead; test: boolean };
 
 /** A field's text: a string trimmed, or a number written out. Anything else, or blank, is none. */
@@ -197,6 +199,74 @@ export const googleLeadSchema = z
       test: data.is_test === true,
     };
   });
+
+/** A question's name as the answers are matched: lower case, each run of other characters a _. */
+const questionKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+/**
+ * Meta's Lead Ads Testing Tool fills a test lead's answers with dummy text, seen as "<test lead:
+ * dummy data for email>"; Meta's pages read for SA-116 don't name the marker. A test lead given
+ * real-looking answers there passes as a real one.
+ */
+const TEST_ANSWER = /^<test lead\b/i;
+
+/** The ids Meta's notification gives of a lead's form and ad (meta.ts, leadgenChanges). */
+export type MetaNotice = { formId?: string; adId?: string };
+
+/**
+ * A lead as Meta's Graph API gives it (GET /{leadgen-id}, the meta-leads route), with its id from
+ * the notification. The answers come by question (field_data, each a name and its values), read by
+ * the question's name in any case and spacing: full_name (or first_name and last_name),
+ * phone_number (or phone, mobile_number, work_phone_number), email (or work_email), city, the
+ * custom "Restaurant name" (or company_name) and a custom "Message"; other questions are ignored.
+ * The platform is Facebook or Instagram by its value (fb or ig), else Meta. The campaign and ad
+ * are named where the token may read their names, else given by id, and the form by id.
+ */
+export function metaIntake(
+  leadgenId: string,
+  lead: Record<string, unknown>,
+  notice: MetaNotice,
+): Intake {
+  const answers = new Map<string, string>();
+  let test = false;
+  for (const question of Array.isArray(lead.field_data) ? lead.field_data : []) {
+    if (typeof question !== 'object' || question === null) continue;
+    const { name, values } = question as { name?: unknown; values?: unknown };
+    const value = (Array.isArray(values) ? values : [values]).map(given).find(Boolean);
+    if (typeof name !== 'string' || value === undefined) continue;
+    if (TEST_ANSWER.test(value)) test = true;
+    const key = questionKey(name);
+    if (!answers.has(key)) answers.set(key, value);
+  }
+  const answer = (...keys: string[]) =>
+    keys.map((key) => answers.get(key)).find((value) => value !== undefined);
+  const name =
+    answer('full_name', 'name') ??
+    ([answer('first_name'), answer('last_name')].filter(Boolean).join(' ') || undefined);
+  const platform = given(lead.platform)?.toLowerCase() ?? '';
+  const slug = PLATFORM_ALIASES.get(platform) ?? platform;
+  return {
+    platform: slug === 'facebook' || slug === 'instagram' ? slug : 'meta',
+    externalId: leadgenId,
+    lead: intakeLead({
+      name,
+      phone: answer('phone_number', 'phone', 'mobile_number', 'work_phone_number'),
+      email: answer('email', 'work_email'),
+      restaurant_name: answer('restaurant_name', 'restaurant', 'company_name'),
+      city: answer('city'),
+      message: answer('message'),
+      campaign: given(lead.campaign_name) ?? given(lead.campaign_id),
+      ad: given(lead.ad_name) ?? given(lead.ad_id) ?? notice.adId,
+      form: given(lead.form_id) ?? notice.formId,
+    }),
+    test,
+  };
+}
 
 // ─── Saving it ───────────────────────────────────────────────────────────────
 const resultSchema = z.object({

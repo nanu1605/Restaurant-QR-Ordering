@@ -27,6 +27,7 @@ x-sinkhole: &sinkhole
   api.commandcode.ai: 0.0.0.0
   openrouter.ai: 0.0.0.0
   challenges.cloudflare.com: 0.0.0.0
+  graph.facebook.com: 0.0.0.0
   sentry.io: 0.0.0.0
   us.sentry.io: 0.0.0.0
   de.sentry.io: 0.0.0.0

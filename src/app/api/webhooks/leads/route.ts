@@ -30,8 +30,9 @@ const fieldNames = (error: z.ZodError) => [
 ];
 
 /**
- * Leads from ad lead forms that a bridge passes on: Meta's Instant Forms (Facebook and Instagram)
- * through Make (docs/DECISIONS.md SA-116; the contract is in docs/RUNBOOK.md).
+ * Leads from ad lead forms that a bridge passes on (docs/DECISIONS.md SA-116; the contract is in
+ * docs/RUNBOOK.md). No bridge is in use: Facebook's and Instagram's leads come from Meta's own
+ * webhook (../meta-leads), and Google Ads sends its own (../google-leads).
  * `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, then intake_record_lead logs the lead once per
  * platform and id, and adds it when it has a name and a mobile. Every lead logged gets a 200 with
  * the result (created, duplicate, rejected or test), so only a failure to save it asks for a

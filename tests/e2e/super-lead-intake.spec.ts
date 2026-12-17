@@ -1,14 +1,20 @@
+import { createHmac } from 'node:crypto';
+
 import { type APIRequestContext, expect, test } from '@playwright/test';
 
 import { adminClient } from './helpers';
 import { createPlatformAdmin, logInAsPlatformAdmin } from './platform-fixtures';
 
-// Leads from ad lead forms (docs/DECISIONS.md SA-116): what a bridge and Google Ads send reaches
-// /super/leads on the Ad lead form channel, once, and the Ad form log lists every lead an ad form
-// sent, added or not. playwright.config.ts gives the server both secrets.
+// Leads from ad lead forms (docs/DECISIONS.md SA-116): what a bridge, Google Ads and Meta's webhook
+// send reaches /super/leads on the Ad lead form channel, once, and the Ad form log lists every
+// lead an ad form sent, added or not. playwright.config.ts gives the server the secrets, and
+// Meta's values with the stand-in Graph API of tests/e2e/mock-apis.mjs.
 
 const LEADS_SECRET = 'e2e-leads-webhook-secret-0123456789abcdef';
 const GOOGLE_KEY = 'e2e-google-leads-key-0123456789abcdef';
+const META_VERIFY_TOKEN = 'e2e-meta-verify-token-0123456789abcdef';
+const META_APP_SECRET = 'e2e-meta-app-secret-0123456789abcdef';
+const MOCK = 'http://127.0.0.1:3190';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // A mobile no other run has: a first digit of its own, the clock and three random digits.
@@ -271,6 +277,150 @@ test('Google Ads: a lead with the right key is added, one with a wrong key refus
     await expect(logged).toContainText('Added');
   } finally {
     await admin.from('lead_intake').delete().eq('platform', 'google').eq('external_id', googleId);
+    await admin.from('site_leads').delete().eq('phone', phone);
+  }
+});
+
+/** Meta's notification of a new lead by its id, signed as Meta signs it, with the app's secret. */
+function notifyMeta(request: APIRequestContext, leadgenId: string, secret = META_APP_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const body = JSON.stringify({
+    object: 'page',
+    entry: [
+      {
+        id: '111000000002',
+        time: now,
+        changes: [
+          {
+            field: 'leadgen',
+            value: {
+              leadgen_id: leadgenId,
+              page_id: '111000000002',
+              form_id: '444000000002',
+              adgroup_id: '555000000002',
+              ad_id: '555000000002',
+              created_time: now,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const signature = createHmac('sha256', secret).update(body).digest('hex');
+  return request.post('/api/webhooks/meta-leads', {
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': `sha256=${signature}` },
+    data: body,
+  });
+}
+
+test('Meta: a signed notice’s lead is read from the Graph API and added once', async ({
+  page,
+  request,
+}) => {
+  const probe = await request.post('/api/webhooks/meta-leads', { data: {} });
+  test.skip(probe.status() === 503, 'The running server lacks the E2E env (Meta’s values).');
+  // Unsigned: refused before it is read.
+  expect(probe.status()).toBe(401);
+
+  const admin = adminClient();
+  const phone = mobile('9');
+  const leadgenId = `9${phone}`;
+  const name = `Meena ${phone}`;
+  const restaurant = `E2E Meta Cafe ${phone}`;
+  // The lead as the Graph API keeps it: Meta's notice names it by its id only.
+  const kept = await request.post(`${MOCK}/graph/__e2e/leads`, {
+    data: {
+      id: leadgenId,
+      platform: 'ig',
+      form_id: '444000000002',
+      ad_id: '555000000002',
+      ad_name: 'Reel 3',
+      campaign_id: '333000000002',
+      campaign_name: 'Winter offer',
+      created_time: '2026-12-17T08:00:00+0000',
+      field_data: [
+        { name: 'full_name', values: [name] },
+        { name: 'phone_number', values: [`+91${phone}`] },
+        { name: 'email', values: ['meena@example.com'] },
+        { name: 'city', values: ['Pune'] },
+        { name: 'restaurant_name', values: [restaurant] },
+      ],
+    },
+  });
+  expect(kept.ok()).toBe(true);
+
+  try {
+    // The handshake Meta makes when the callback URL is saved.
+    const handshake = (token: string) =>
+      request.get(
+        `/api/webhooks/meta-leads?${new URLSearchParams({
+          'hub.mode': 'subscribe',
+          'hub.verify_token': token,
+          'hub.challenge': '1158201444',
+        }).toString()}`,
+      );
+    const verified = await handshake(META_VERIFY_TOKEN);
+    expect(verified.status()).toBe(200);
+    expect(await verified.text()).toBe('1158201444');
+    expect((await handshake('not-the-verify-token')).status()).toBe(403);
+
+    // Signed with another secret: refused, nothing read.
+    const forged = await notifyMeta(request, leadgenId, 'not-the-app-secret-0123456789abcdef');
+    expect(forged.status()).toBe(401);
+
+    const sent = await notifyMeta(request, leadgenId);
+    expect(sent.status()).toBe(200);
+    const { leads } = (await sent.json()) as { leads: Array<{ lead_id: string }> };
+    expect(leads).toEqual([
+      {
+        leadgen_id: leadgenId,
+        result: 'created',
+        lead_id: expect.stringMatching(UUID),
+        reason: null,
+      },
+    ]);
+
+    // Sent again, as Meta does without a 200: a duplicate, still one lead.
+    const again = await notifyMeta(request, leadgenId);
+    expect(again.status()).toBe(200);
+    expect(await again.json()).toEqual({
+      leads: [
+        { leadgen_id: leadgenId, result: 'duplicate', lead_id: leads[0]!.lead_id, reason: null },
+      ],
+    });
+    const { data: lead } = await admin
+      .from('site_leads')
+      .select('id, name, restaurant_name, city, email, channel, source')
+      .eq('phone', phone)
+      .single()
+      .throwOnError();
+    expect(lead).toEqual({
+      id: leads[0]!.lead_id,
+      name,
+      restaurant_name: restaurant,
+      city: 'Pune',
+      email: 'meena@example.com',
+      channel: 'ad_form',
+      source: {
+        platform: 'instagram',
+        campaign: 'Winter offer',
+        ad: 'Reel 3',
+        form: '444000000002',
+      },
+    });
+
+    await logInAsPlatformAdmin(page, await createPlatformAdmin('e2e-intake'));
+    await page.goto(`/super/leads?channel=ad_form&q=${phone}`);
+    const row = page.getByRole('row').filter({ hasText: restaurant });
+    await expect(row).toContainText('Ad lead form');
+    await expect(row).toContainText('Instagram lead form');
+    await expect(row).toContainText('Campaign: Winter offer');
+  } finally {
+    await admin
+      .from('lead_intake')
+      .delete()
+      .eq('platform', 'instagram')
+      .eq('external_id', leadgenId);
     await admin.from('site_leads').delete().eq('phone', phone);
   }
 });

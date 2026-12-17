@@ -5,6 +5,7 @@ import {
   genericLeadSchema,
   googleLeadSchema,
   intakeSecret,
+  metaIntake,
   recordIntakeLead,
   secretMatches,
   type Intake,
@@ -19,9 +20,10 @@ import { adLeadEmail, leadEmail } from '@/features/site/leads';
 import { leadSchema } from '@/features/site/schemas';
 import type { Database } from '@/types/database';
 
-// Leads from ad lead forms (docs/DECISIONS.md SA-116): what a bridge and Google Ads send, read
-// into the lead intake_record_lead takes; the secrets; how the team sees where a lead came from,
-// and the ad form log. The routes are in lead-intake-routes.test.ts.
+// Leads from ad lead forms (docs/DECISIONS.md SA-116): what a bridge and Google Ads send, and
+// what Meta's Graph API gives, read into the lead intake_record_lead takes; the secrets; how the
+// team sees where a lead came from, and the ad form log. The routes are in
+// lead-intake-routes.test.ts.
 
 /** The bridge contract's example (docs/RUNBOOK.md). */
 const bridgeLead = {
@@ -299,6 +301,144 @@ describe('a lead Google Ads sends', () => {
     expect(fields(googleLeadSchema.safeParse({ ...googleLead, is_test: 'true' }))).toEqual([
       'is_test',
     ]);
+  });
+});
+
+describe('a lead Meta’s Graph API gives', () => {
+  const answers = (...pairs: Array<[string, unknown]>) => ({
+    field_data: pairs.map(([name, values]) => ({ name, values })),
+  });
+  const lead = (given: Record<string, unknown>, notice = {}) =>
+    metaIntake('1234567890123456', given, notice);
+
+  it('reads the answers by question, in any case and spacing, the first given of each', () => {
+    expect(
+      lead(
+        {
+          ...answers(
+            ['Full Name', ['Asha Verma']],
+            ['full_name', ['Someone Else']],
+            ['phone_number', ['', null, '+91 98765 43210']],
+            ['EMAIL', ['Asha@Example.com']],
+            ['restaurant_name?', ['Spice Court']],
+            [' City ', ['Indore']],
+            ['Message', ['Wants a demo\nnext week']],
+            ['budget', ['10000']],
+          ),
+          platform: 'IG',
+        },
+        { formId: '444', adId: '555' },
+      ),
+    ).toEqual<Intake>({
+      platform: 'instagram',
+      externalId: '1234567890123456',
+      lead: {
+        name: 'Asha Verma',
+        phone: '9876543210',
+        email: 'asha@example.com',
+        restaurant_name: 'Spice Court',
+        city: 'Indore',
+        message: 'Wants a demo\nnext week',
+        ad: '555',
+        form: '444',
+      },
+      test: false,
+    });
+  });
+
+  it('falls back to the other names of each question', () => {
+    expect(
+      lead(answers(['first_name', ['Ravi']], ['last_name', ['Kumar']], ['phone', ['9000012345']]))
+        .lead,
+    ).toEqual({ name: 'Ravi Kumar', phone: '9000012345' });
+    expect(lead(answers(['last_name', ['Kumar']], ['mobile_number', ['9000012345']])).lead).toEqual(
+      {
+        name: 'Kumar',
+        phone: '9000012345',
+      },
+    );
+    expect(
+      lead(
+        answers(
+          ['name', ['Meena']],
+          ['work_phone_number', ['+919000012345']],
+          ['work_email', ['meena@example.com']],
+          ['restaurant', ['Meena Cafe']],
+          ['company_name', ['Meena Foods']],
+        ),
+      ).lead,
+    ).toEqual({
+      name: 'Meena',
+      phone: '9000012345',
+      email: 'meena@example.com',
+      restaurant_name: 'Meena Cafe',
+    });
+    expect(lead(answers(['company_name', ['Meena Foods']])).lead).toEqual({
+      restaurant_name: 'Meena Foods',
+    });
+  });
+
+  it('names the campaign and ad where it can, else gives their ids, and the form by id', () => {
+    expect(
+      lead(
+        {
+          campaign_name: 'Diwali offer',
+          campaign_id: '333',
+          ad_name: 'Reel 2',
+          ad_id: '555',
+          form_id: '444',
+        },
+        { formId: '1', adId: '2' },
+      ).lead,
+    ).toEqual({ campaign: 'Diwali offer', ad: 'Reel 2', form: '444' });
+    expect(lead({ campaign_id: '333', ad_id: 555, form_id: 444 }).lead).toEqual({
+      campaign: '333',
+      ad: '555',
+      form: '444',
+    });
+    expect(lead({}, { formId: '1', adId: '2' }).lead).toEqual({ ad: '2', form: '1' });
+    expect(lead({}).lead).toEqual({});
+  });
+
+  it('is Facebook or Instagram by its platform value, else Meta', () => {
+    const platforms: Array<[unknown, string]> = [
+      ['fb', 'facebook'],
+      ['FB', 'facebook'],
+      ['facebook', 'facebook'],
+      ['ig', 'instagram'],
+      [' Instagram ', 'instagram'],
+      ['messenger', 'meta'],
+      ['whatsapp', 'meta'],
+      ['', 'meta'],
+      [undefined, 'meta'],
+      [7, 'meta'],
+    ];
+    for (const [platform, slug] of platforms) {
+      expect(lead({ platform }).platform, String(platform)).toBe(slug);
+    }
+  });
+
+  it('is a test when an answer carries the testing tool’s dummy text', () => {
+    expect(lead(answers(['full_name', ['<test lead: dummy data for full_name>']])).test).toBe(true);
+    expect(lead(answers(['city', ['<TEST LEAD: dummy data for city>']])).test).toBe(true);
+    expect(lead(answers(['full_name', ['Asha <test lead>']])).test).toBe(false);
+    expect(lead(answers(['full_name', ['Asha Verma']])).test).toBe(false);
+  });
+
+  it('counts answers that aren’t text or numbers, and questions without a name, as not given', () => {
+    expect(
+      lead({
+        field_data: [
+          null,
+          'full_name',
+          { name: 'full_name', values: [{ text: 'Asha' }] },
+          { values: ['Asha Verma'] },
+          { name: 'city', values: 'Indore' },
+          { name: 'phone_number', values: [98765_43210] },
+        ],
+      }).lead,
+    ).toEqual({ city: 'Indore', phone: '9876543210' });
+    expect(lead({ field_data: 'Asha' }).lead).toEqual({});
   });
 });
 

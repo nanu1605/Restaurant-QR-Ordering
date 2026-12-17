@@ -117,6 +117,12 @@ export default defineConfig({
         // Turn on the ad lead form intake (docs/DECISIONS.md SA-116): each needs 32 characters.
         LEADS_WEBHOOK_SECRET: 'e2e-leads-webhook-secret-0123456789abcdef',
         GOOGLE_LEADS_KEY: 'e2e-google-leads-key-0123456789abcdef',
+        // Meta's webhook: the handshake's token, the app secret that signs the test's
+        // notifications, and the Page token the stand-in Graph API takes.
+        META_LEADS_VERIFY_TOKEN: 'e2e-meta-verify-token-0123456789abcdef',
+        META_LEADS_APP_SECRET: 'e2e-meta-app-secret-0123456789abcdef',
+        META_LEADS_PAGE_TOKEN: 'EAAe2emetapagetoken0123456789abcdefABCDEF',
+        META_GRAPH_API_URL: `http://127.0.0.1:${MOCK_APIS_PORT}/graph`,
         SENTRY_READ_TOKEN: 'e2e-sentry-token',
         SENTRY_ORG: 'menumesh',
         SENTRY_PROJECT: 'menumesh-web',
