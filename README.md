@@ -320,12 +320,11 @@ free trial and opens autopay with the plan they picked (docs/DECISIONS.md W-9). 
 | `TURNSTILE_VERIFY_URL` | Defaults to Cloudflare's siteverify (tests use a mock) |
 
 Leads from the lead forms of MenuMesh's ads come in by themselves too (docs/DECISIONS.md SA-116):
-Meta's (Instagram and Facebook), LinkedIn's and TikTok's through a bridge (Make, Pabbly or Zapier)
-to `/api/webhooks/leads`, and Google Ads' straight to `/api/webhooks/google-leads`. A lead with a
-name and a 10-digit mobile is added to `/super/leads` on the Ad lead form channel, and every lead
-sent, added or not, is listed on Leads → Ad form log. Each route answers 503 until its secret is
-set, 32 characters or more; the bridge contract and the setup are in `docs/RUNBOOK.md`, Leads from
-ad lead forms.
+Meta's (Facebook and Instagram) through Make, the bridge, to `/api/webhooks/leads`, and Google Ads'
+straight to `/api/webhooks/google-leads`. A lead with a name and a 10-digit mobile is added to
+`/super/leads` on the Ad lead form channel, and every lead sent, added or not, is listed on Leads →
+Ad form log. Each route answers 503 until its secret is set, 32 characters or more; the bridge
+contract and the setup are in `docs/RUNBOOK.md`, Leads from ad lead forms.
 
 | Variable               | What it is                                                           |
 | ---------------------- | -------------------------------------------------------------------- |

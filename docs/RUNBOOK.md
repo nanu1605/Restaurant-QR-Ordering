@@ -4102,14 +4102,14 @@ SQL, on production through `psql` in `db`, as A new link (above) runs it.
 ## Leads from ad lead forms
 
 Leads that people send from the lead forms of MenuMesh's ads reach `/super` → **Leads** by
-themselves (docs/DECISIONS.md SA-116): Meta's Instant Forms (Instagram and Facebook), LinkedIn's
-and TikTok's through a bridge the owner picks (Make, Pabbly or Zapier), which posts each lead to
+themselves (docs/DECISIONS.md SA-116): Meta's Instant Forms (Facebook and Instagram) through Make,
+the bridge the owner chose (Setting up Make, below), which posts each lead to
 `https://menumesh.in/api/webhooks/leads` (The bridge contract, below), and Google Ads lead forms
 straight to `https://menumesh.in/api/webhooks/google-leads`. A lead with a name and a 10-digit
 mobile becomes a lead on the **Ad lead form** channel, stage New, and is emailed to the support
 email (Platform settings) when Resend is set up; every lead sent, added or not, is listed on Leads
 → **Ad form log** (below). Each route answers 503 until its secret is in the env file, 32
-characters or more: `LEADS_WEBHOOK_SECRET` for the bridges, `GOOGLE_LEADS_KEY` for Google.
+characters or more: `LEADS_WEBHOOK_SECRET` for the bridge, `GOOGLE_LEADS_KEY` for Google.
 
 1. **The privacy page first.** No secret goes into `web.env`, and no ad's form is connected, until
    the privacy page covers leads from ad forms: its new wording approved by the owner and live in a
@@ -4173,14 +4173,16 @@ characters or more: `LEADS_WEBHOOK_SECRET` for the bridges, `GOOGLE_LEADS_KEY` f
    or under 32 characters: step 3's `up -d web`. On staging the same lines with
    `staging.menumesh.in`, once step 4's site file is in.
 
-6. **Each form**, once its probe passes: the bridge's step as The bridge contract has it, its first
-   lead sent with `test: true`, or Google's webhook as Google Ads lead forms has it. A test lead
-   shows in the Ad form log as Test, and adds no lead.
+6. **Each form**, once its probe passes: a Facebook or Instagram form in Make as Setting up Make
+   has it, its first lead on production sent with `test: true`, or a Google Ads form's webhook as
+   Google Ads lead forms has it. A test lead shows in the Ad form log as Test, and adds no lead.
 
 ### The bridge contract
 
-For Meta (Instagram and Facebook), LinkedIn and TikTok: in the bridge, a step that sends each new
-lead of the form as `POST https://menumesh.in/api/webhooks/leads` (staging's, for test leads:
+For any bridge that can post JSON with a header: Make, for Facebook and Instagram (Setting up Make,
+below). A platform the privacy page doesn't name (today, anything but Facebook, Instagram and
+Google) waits until it does (step 1). In the bridge, a step that sends each new lead of the form as
+`POST https://menumesh.in/api/webhooks/leads` (staging's, for test leads:
 `https://staging.menumesh.in/api/webhooks/leads` with staging's secret), with the headers
 `Authorization: Bearer <LEADS_WEBHOOK_SECRET>` and `Content-Type: application/json`, and a body
 like:
@@ -4202,10 +4204,10 @@ like:
 }
 ```
 
-- `platform` and `external_id` are required. `platform` names the ad platform: `instagram`,
-  `facebook`, `linkedin` or `tiktok` (`ig` and `fb` work too, and another name of 2 to 30
-  lowercase letters, digits or `_` shows as written). `external_id` is the platform's own id for
-  the lead, text or a number, 1 to 200 characters.
+- `platform` and `external_id` are required. `platform` names the ad platform: `instagram` or
+  `facebook` (`ig` and `fb` work too, and another name of 2 to 30 lowercase letters, digits or `_`
+  shows as written). `external_id` is the platform's own id for the lead, text or a number, 1 to
+  200 characters.
 - `name` (80 characters at most) and a 10-digit Indian mobile (+91 or a leading 0 allowed) are
   needed for the lead to be added; otherwise it shows in the Ad form log as not added, with what
   came.
@@ -4224,6 +4226,102 @@ like:
     `Not a lead`); 401 wrong secret; 413 over 64 KB; 429 over 500 an hour per platform;
   - 500 not saved (retry); 503 not set up.
 
+### Setting up Make
+
+Make carries the leads of Meta's Instant Forms to the app (docs/DECISIONS.md SA-116, Bridge and
+platforms): Meta tells Make of each new lead with its ids only, Make fetches the answers, and the
+scenario's HTTP module posts them as The bridge contract has it. Every step is the owner's, in Make
+unless it says otherwise, with the labels as Make's and Meta's pages gave them on 2026-12-17. The
+staging test (step 10) needs staging's secret in place (Leads from ad lead forms, step 4), and
+going live (step 11) waits for steps 1 and 3 there.
+
+1. **The account and its region**: read Make's Master Services Agreement and its Data Processing
+   Agreement (the DPA), both on `https://www.make.com/en/terms-and-conditions` (as read for
+   SA-116: the MSA of March 2026, the DPA of 3 May 2024), then create the account, which accepts
+   them. When creating the organization, choose **European Union (EU)** as its data center
+   location: it can't be changed afterwards, and the address in the browser then starts with
+   `eu1.make.com` or `eu2.make.com`.
+2. **A signed DPA**: the DPA ends with a link that generates a signed copy of it. Generate one and
+   keep it with the company's records.
+3. **The plan**: Free to start: 1,000 credits a month, 2 active scenarios, history kept 7 days. A
+   lead costs about 2 credits, the trigger's and the HTTP request's, or 3 with Get Lead Details
+   (step 6), so Free carries about 500 leads a month, or 333. Near that, move to the **Make** plan:
+   $9 a month, or 15% less yearly, for 5,000 credits ($1.80 per 1,000 more) and 30 days of
+   history. Make's pricing page doesn't say whether an instant trigger runs on Free: the staging
+   test (step 10) shows whether it runs on the plan you're on.
+4. **The secrets in Make**: two keychains of the **API key** kind for the HTTP module's
+   **Credentials** (step 7), one with staging's `LEADS_WEBHOOK_SECRET` and one with production's,
+   each pasted as Leads from ad lead forms, step 2, says. Make doesn't document whether this
+   keychain can send `Authorization: Bearer <secret>`: check its form. If it takes a header name
+   (the label may differ), the name is `Authorization` and the value `Bearer <secret>`. If it
+   doesn't, set **Authentication type** to **No authentication** and add that header in the module
+   instead; the secret is then part of the scenario, so never export or share its blueprint.
+5. **Meta's side**: whoever connects Make and sends the test leads has a role of Advertiser or
+   higher on the form's Page, which Meta's Lead Ads Testing Tool needs. Then, in Meta Business
+   Manager: **Settings** → **Integrations** → **Leads Access**, under **CRMs**, **Assign CRMs** →
+   select **Make** → **Assign**.
+6. **The trigger**: a new scenario whose first module is **Facebook Lead Ads** → **New Lead**:
+   **Create a webhook**, then **Create a connection** (its own client credentials are optional:
+   leave them empty, and no Meta app or App Review of ours is needed), then choose the Page and the
+   form. New Lead's output isn't documented: after the first test lead (step 10), look for the
+   form's answers in its bundle, and only if they're missing add **Get Lead Details** after it and
+   map from that.
+7. **The HTTP module**: **HTTP** → **Make a request**, after the trigger:
+   - URL `https://staging.menumesh.in/api/webhooks/leads`, staging's, until going live (step 11);
+     method `POST`; **Authentication type** **API key**, with staging's keychain (step 4);
+   - **Body content type** `application/json` and **Body input method** **Data structure**, which
+     escapes JSON's reserved characters itself (**JSON string** doesn't), with The bridge
+     contract's fields;
+   - mapped: `platform` from the bundle's platform value (`fb` or `ig`; the label may differ) if it
+     has one, else the text `facebook`, so an Instagram lead then shows as Facebook; `external_id`
+     from the lead's id; `name`, `phone`, `email` and `city` from their answers; the custom
+     "Restaurant name" answer to `restaurant_name`; a message, if the form asks one, to `message`;
+     `campaign`, `ad` and `form` as names if the bundle has them, else as ids; and `test` true
+     while testing, as JSON `true` (the text `"true"` gets a 400 naming `test`);
+   - **Parse response** Yes, and **Return error if HTTP request fails** Yes, so a 4xx or 5xx
+     answer becomes an error for step 8.
+8. **Errors**: on the HTTP module, a **Retry** error handler with **Automatically complete
+   execution** Yes, 3 attempts 15 minutes apart (Make's defaults). In the scenario's settings,
+   **Store incomplete executions** on, which the Retry handler needs (a failed run is then kept as
+   an incomplete execution instead of being rolled back), and **Discard data if storage is full**
+   off. With incomplete executions on, Make also retries a rate limit, connection or timeout error
+   by itself, 8 times over about 8 hours. Make's error emails on: check where your profile has
+   them.
+9. **Privacy**:
+   - **Keep data confidential** off while testing, so the history shows each run's bundle, and on
+     before a live ad's form is connected (step 11): the history then shows only that a run
+     happened, though a failed run still goes to the incomplete executions with its data;
+   - no AI module in the scenario: Maia and the OpenAI-based modules always process in the US;
+   - incomplete executions hold a failed lead's data until it is resent or deleted, with no time
+     limit Make states, and count against the plan's storage: clear them once handled;
+   - Make's webhook log keeps Meta's notices, which carry ids only, 3 days.
+10. **The staging test**, with a form no running ad uses (staging takes test leads only: Leads
+    from ad lead forms, step 1): **Run once**, then in Meta's Lead Ads Testing Tool
+    (`https://developers.facebook.com/tools/lead-ads-testing`) choose the Page, then the form,
+    then **Preview Form** (answers you type) or **Create Lead** (made-up ones), then **Track
+    Status**, which shows Meta's delivery.
+    - Expect the HTTP module's answer `{"result":"test",…}` and a **Test** row in staging's Ad
+      form log with what came. Check the bundle for steps 6 and 7 (the answers, the platform
+      value, campaign, ad and form as names or ids), and that the instant trigger ran (step 3).
+    - **Delete Lead** before creating another. Test leads are organic, so `campaign` and `ad` come
+      empty. Make doesn't document whether its trigger receives the Testing Tool's leads;
+      community reports say it does once the webhook exists.
+11. **Going live**, after Leads from ad lead forms, steps 1 and 3, and before any ad that uses the
+    form runs:
+    - production's URL, `https://menumesh.in/api/webhooks/leads`, and keychain in the HTTP module;
+    - **Keep data confidential** on;
+    - one Testing Tool lead with `test` still true first, which production's Ad form log shows as
+      Test (Leads from ad lead forms, step 6);
+    - then `test` removed, and the scenario switched on.
+12. **When Make turns the scenario off**: with an instant trigger it does so after the first error
+    nothing handles, as **Errors before deactivation** doesn't apply to it, such as one it couldn't
+    keep as an incomplete execution.
+    - Fix the cause, as The Ad form log's troubleshooting (below) has it.
+    - Switch the scenario on, and resend its incomplete executions.
+    - Leads sent while it was off: compare Meta's lead download for those days with the Ad form
+      log, and add any that are missing by hand from **Add lead** (check how long Meta keeps them
+      there).
+
 ### Google Ads lead forms
 
 In Google Ads, each lead form's webhook: the URL `https://menumesh.in/api/webhooks/google-leads`
@@ -4241,9 +4339,10 @@ ids.
 
 ### What each form asks
 
-- Full name, phone number, city, the restaurant's name and, if wanted, email. The restaurant is a
-  custom question, "Restaurant name", which the bridge sends as `restaurant_name`; on Google it is
-  the **Company name** question instead, as the route reads no custom question.
+- Full name, phone number, city, the restaurant's name and, if wanted, email. On Meta's forms the
+  restaurant is a custom question, "Restaurant name", which Make maps to `restaurant_name`
+  (Setting up Make, step 7); on Google it is the **Company name** question instead, as the route
+  reads no custom question.
 - The privacy policy, `https://menumesh.in/privacy`, linked on every form.
 
 ### The Ad form log
@@ -4256,14 +4355,16 @@ show what came (the name, `Mobile:` as given, the email, the restaurant and city
 is added by hand from **Add lead** once its name and mobile are known, on one of the channels
 offered there (Ad lead form is the intake's alone).
 
-- **A lead is not in the log:** it never reached the app. The bridge's run, or Google's delivery,
-  shows the answer (The bridge contract, Replies; Google Ads lead forms): 401, the secret or key
-  differs from the env file's (Rotating secrets); 400, the fields (the bridge's answer names them);
-  429, or Google's 503 `Too many leads`, past 500 leads an hour from one platform; 503
-  `Lead intake is not set up` (step 5's probes); 500, the web container's lines (Deploys on the
+- **A lead is not in the log:** it never reached the app. The scenario's History in Make, or
+  Google's delivery, shows the answer (The bridge contract, Replies; Google Ads lead forms): 401,
+  the secret or key differs from the env file's (Rotating secrets); 400, the fields (the answer
+  names them); 429, or Google's 503 `Too many leads`, past 500 leads an hour from one platform;
+  503 `Lead intake is not set up` (step 5's probes); 500, the web container's lines (Deploys on the
   VPS, The journal) have `[webhooks/leads] could not save the lead <platform> <code>` or
-  `[webhooks/google-leads] could not save the lead <code>`, Sentry too. A lead refused this way is
-  safe to send again.
+  `[webhooks/google-leads] could not save the lead <code>`, Sentry too. With **Keep data
+  confidential** on, the History shows only that a run happened, and a failed run is in the
+  scenario's incomplete executions with its data. A lead refused this way is safe to send again,
+  from Make by resending its incomplete execution.
 - **Added, but no email came:** it goes to the support email in Platform settings, through Resend;
   with either missing, the web container's lines say `[leads] not emailed: …`.
 - **The same lead twice:** the second is a duplicate and adds nothing; the log keeps the first.

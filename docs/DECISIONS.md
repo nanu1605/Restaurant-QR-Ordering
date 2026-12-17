@@ -4075,9 +4075,9 @@ stay at 13g, since nobody else gets `/super` before then.
   2026-10-15): why, the orders, Call and WhatsApp; most limit hits first, then the busiest, up to 100. The plan's optional Home alert for them is left out.
 - **SA-116 · Leads from ad lead forms (2026-12-17):** the owner runs ads with lead forms and wants
   their leads in `/super` → Leads by themselves, as the website's demo requests are, not copied in
-  by hand. **Two routes:** Meta's Instant Forms (Instagram and Facebook), LinkedIn's and TikTok's
-  reach the app through a bridge the owner picks (Make, Pabbly or Zapier), which posts each lead to
-  `POST /api/webhooks/leads` with `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, checked before
+  by hand. **Two routes:** Meta's Instant Forms (Facebook and Instagram) reach the app through a
+  bridge, Make (Bridge and platforms, below), which posts each lead to `POST /api/webhooks/leads`
+  with `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, checked before
   the body is read; Google Ads lead forms post straight to `POST /api/webhooks/google-leads` with
   the form's key in the body (`google_key`, `GOOGLE_LEADS_KEY`), and get an empty 200 for every
   lead taken (added, a duplicate, not added or a test). Each secret is compared as a SHA-256
@@ -4123,6 +4123,21 @@ stay at 13g, since nobody else gets `/super` before then.
   `tests/unit/lead-intake.test.ts` and `lead-intake-routes.test.ts`;
   `tests/e2e/super-lead-intake.spec.ts`; and staging's exemption and the probe's two checks in
   `tests/unit/vps-kit.test.ts` and `vps-probe.test.ts`.
+
+  **Bridge and platforms (owner, 2026-12-17):** Make, its organization in the EU region (Ireland
+  for organizations not on Enterprise, per Make's sub-processor list of 12 December 2025). Celonis,
+  Inc., a US company, is the contracting party (Make's Master Services Agreement, March 2026) and
+  our processor: its Data Processing Agreement (3 May 2024) is part of the agreement on every plan,
+  Free included, and a signed copy is kept. The scenario keeps data confidential and has no AI
+  module. Facebook and Instagram come through Make, Google Ads straight to the app; no LinkedIn or
+  TikTok for now, and the privacy page names no others. Meta and Google are not among Privacy 6.2's
+  providers, bound by contract to process data only for us: Meta's Lead Ads Terms (10 October 2025)
+  give no controller or processor role, and Google's ads controller terms call the parties
+  independent controllers, though whether they cover lead forms is unconfirmed; so Privacy 3.12
+  says the platform runs its form under its own terms and privacy policy and passes the entry to
+  us, and states no retention of theirs. No notice to Restaurant owners under Privacy 11.2, as
+  their data doesn't change; the page's "Last updated" date changes with the release. Setup:
+  docs/RUNBOOK.md, Setting up Make.
 
 ### 13e · Usage analytics
 

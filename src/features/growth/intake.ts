@@ -16,9 +16,9 @@ import { platformLabel } from './leads';
 
 /**
  * Leads from ad lead forms (docs/DECISIONS.md SA-116), as the two intake routes take them: a
- * bridge (Make, Pabbly or Zapier) passes on Meta's, LinkedIn's and TikTok's at
- * /api/webhooks/leads, and Google Ads sends its own to /api/webhooks/google-leads. Both end in
- * intake_record_lead, which logs each lead once and adds the ones it can to the leads.
+ * bridge, Make, passes on Meta's (Facebook and Instagram) at /api/webhooks/leads, and Google Ads
+ * sends its own to /api/webhooks/google-leads. Both end in intake_record_lead, which logs each
+ * lead once and adds the ones it can to the leads.
  */
 
 type Admin = SupabaseClient<Database>;
