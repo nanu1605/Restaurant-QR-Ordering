@@ -187,8 +187,7 @@ export default function PrivacyPage() {
           mobile number, city and restaurant’s name, your email if the form asks for it, and a
           message if it asks for one. With it we receive the platform’s name, its own reference for
           your entry, and the campaign, ad and form it came from, so we know which of our ads work.
-          Google sends your entry to us directly; Facebook and Instagram send it through Make, a
-          service that connects their forms to our website (Section 6.2). We use these details only
+          Facebook, Instagram and Google send your entry to us directly. We use these details only
           to contact you about MenuMesh.
         </p>
         <p>
@@ -399,13 +398,6 @@ export default function PrivacyPage() {
           where the emails are sent from; Resend, Inc. is a US company.
         </p>
         <p>
-          Make. Service: passes on to us the entries made in the forms of our ads on Facebook and
-          Instagram. Data: what the form asked for (name, mobile number, city and restaurant name,
-          and email and a message where asked), the platform and its reference for the entry, and
-          the campaign, ad and form. Location: EU (Ireland), the region we chose for it; Celonis,
-          Inc., which runs Make, is a US company.
-        </p>
-        <p>
           Sentry. Service: error reports. Data: technical error data and the address of the page
           where the error happened; no cookies, headers, form contents, IP addresses or user
           details. Location: EU (Frankfurt, Germany).
@@ -438,12 +430,11 @@ export default function PrivacyPage() {
         </p>
         <p>
           6.5 Transfers outside India. Some providers above process data outside India (error
-          reports and analytics in the EU; emails sent from Japan by Resend, a US company; the
-          entries from our ads on Facebook and Instagram, passed on through Make in the EU
-          (Ireland); menu photos and dish names with the menu-reading providers; our encrypted
-          backups in Cloudflare’s Asia-Pacific region; and traffic through Cloudflare’s worldwide
-          network). Section 16 of the DPDP Act permits such transfers except to countries restricted
-          by notification of the Central Government. We will not transfer personal data to any
+          reports and analytics in the EU; emails sent from Japan by Resend, a US company; menu
+          photos and dish names with the menu-reading providers; our encrypted backups in
+          Cloudflare’s Asia-Pacific region; and traffic through Cloudflare’s worldwide network).
+          Section 16 of the DPDP Act permits such transfers except to countries restricted by
+          notification of the Central Government. We will not transfer personal data to any
           restricted country, and we will comply with any conditions the Government prescribes. We
           limit what is sent abroad: analytics is masked and pseudonymous, error reports exclude
           user details, backups are encrypted with a key that stays with us, and menu photos should
