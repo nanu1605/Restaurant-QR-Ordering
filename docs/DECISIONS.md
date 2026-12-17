@@ -4077,8 +4077,8 @@ stay at 13g, since nobody else gets `/super` before then.
   their leads in `/super` → Leads by themselves, as the website's demo requests are, not copied in
   by hand. **Two routes:** Meta's Instant Forms (Facebook and Instagram) reach the app through a
   bridge, Make (Bridge and platforms, below), which posts each lead to `POST /api/webhooks/leads`
-  with `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, checked before
-  the body is read; Google Ads lead forms post straight to `POST /api/webhooks/google-leads` with
+  with `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, checked before the body is read; Google Ads
+  lead forms post straight to `POST /api/webhooks/google-leads` with
   the form's key in the body (`google_key`, `GOOGLE_LEADS_KEY`), and get an empty 200 for every
   lead taken (added, a duplicate, not added or a test). Each secret is compared as a SHA-256
   digest in constant time, each body is capped at 64 KB, and every answer is `no-store`. The bridge
@@ -4124,13 +4124,16 @@ stay at 13g, since nobody else gets `/super` before then.
   `tests/e2e/super-lead-intake.spec.ts`; and staging's exemption and the probe's two checks in
   `tests/unit/vps-kit.test.ts` and `vps-probe.test.ts`.
 
-  **Bridge and platforms (owner, 2026-12-17):** Make, its organization in the EU region (Ireland
-  for organizations not on Enterprise, per Make's sub-processor list of 12 December 2025). Celonis,
-  Inc., a US company, is the contracting party (Make's Master Services Agreement, March 2026) and
-  our processor: its Data Processing Agreement (3 May 2024) is part of the agreement on every plan,
-  Free included, and a signed copy is kept. The scenario keeps data confidential and has no AI
-  module. Facebook and Instagram come through Make, Google Ads straight to the app; no LinkedIn or
-  TikTok for now, and the privacy page names no others. Meta and Google are not among Privacy 6.2's
+  **Bridge and platforms (owner, 2026-12-17):** Make, its organization in the EU region. Make's
+  sub-processor list of 12 December 2025 hosts an EU organization not on Enterprise in Ireland,
+  and puts the scenario database in Ireland for "EU customers", a term it doesn't define; Make is
+  asked which it means before the privacy wording is approved. Celonis, Inc., a US company, is the
+  contracting party (Make's Master Services Agreement, March 2026) and our processor: its Data
+  Processing Agreement (3 May 2024) forms part of that agreement, and its text sets no plan limit,
+  though secondary sources say paid plans only, so Make is asked to confirm it covers Free too. A
+  signed copy is to be kept, and the scenario is to keep data confidential and have no AI module.
+  Facebook and Instagram come through Make, Google Ads straight to the app; no LinkedIn or TikTok
+  for now, and the privacy page names no others. Meta and Google are not among Privacy 6.2's
   providers, bound by contract to process data only for us: Meta's Lead Ads Terms (10 October 2025)
   give no controller or processor role, and Google's ads controller terms call the parties
   independent controllers, though whether they cover lead forms is unconfirmed; so Privacy 3.12

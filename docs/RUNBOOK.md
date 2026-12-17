@@ -4205,8 +4205,8 @@ like:
 ```
 
 - `platform` and `external_id` are required. `platform` names the ad platform: `instagram` or
-  `facebook` (`ig` and `fb` work too, and another name of 2 to 30 lowercase letters, digits or `_`
-  shows as written). `external_id` is the platform's own id for the lead, text or a number, 1 to
+  `facebook`, or `meta` when the bridge can't tell which (`ig` and `fb` work too, and another name
+  of 2 to 30 lowercase letters, digits or `_` shows as written). `external_id` is the platform's own id for the lead, text or a number, 1 to
   200 characters.
 - `name` (80 characters at most) and a 10-digit Indian mobile (+91 or a leading 0 allowed) are
   needed for the lead to be added; otherwise it shows in the Ad form log as not added, with what
@@ -4240,10 +4240,18 @@ going live (step 11) waits for steps 1 and 3 there.
    SA-116: the MSA of March 2026, the DPA of 3 May 2024), then create the account, which accepts
    them. When creating the organization, choose **European Union (EU)** as its data center
    location: it can't be changed afterwards, and the address in the browser then starts with
-   `eu1.make.com` or `eu2.make.com`.
+   `eu1.make.com` or `eu2.make.com`. If the sign-up offers no EU choice, stop there: the privacy
+   page's wording depends on it.
 2. **A signed DPA**: the DPA ends with a link that generates a signed copy of it. Generate one and
-   keep it with the company's records.
-3. **The plan**: Free to start: 1,000 credits a month, 2 active scenarios, history kept 7 days. A
+   keep it with the company's records. Before the privacy wording is approved (Leads from ad lead
+   forms, step 1), ask Make two things in writing, and keep the answers with the signed copy:
+   - whether the DPA covers the Free plan: its text sets no plan limit, but secondary sources say
+     paid plans only. If it doesn't, start on the **Make** plan (step 3);
+   - whether "EU customers", for whom Make's sub-processor list keeps MongoDB (the scenario
+     database) and Supabase in Ireland, includes an EU-region organization of a company based in
+     India. If it doesn't, the privacy wording changes before it is approved.
+3. **The plan**: Free to start, if Make confirms the DPA covers it (step 2): 1,000 credits a
+   month, 2 active scenarios, history kept 7 days. A
    lead costs about 2 credits, the trigger's and the HTTP request's, or 3 with Get Lead Details
    (step 6), so Free carries about 500 leads a month, or 333. Near that, move to the **Make** plan:
    $9 a month, or 15% less yearly, for 5,000 credits ($1.80 per 1,000 more) and 30 days of
@@ -4260,8 +4268,9 @@ going live (step 11) waits for steps 1 and 3 there.
    higher on the form's Page, which Meta's Lead Ads Testing Tool needs. Then, in Meta Business
    Manager: **Settings** → **Integrations** → **Leads Access**, under **CRMs**, **Assign CRMs** →
    select **Make** → **Assign**.
-6. **The trigger**: a new scenario whose first module is **Facebook Lead Ads** → **New Lead**:
-   **Create a webhook**, then **Create a connection** (its own client credentials are optional:
+6. **The trigger**: a new scenario whose first module is **Facebook Lead Ads** → **New Lead**; if
+   it asks for a webhook first, as an instant trigger does, **Create a webhook**, then **Create a
+   connection**, else in the order it shows (the connection's own client credentials are optional:
    leave them empty, and no Meta app or App Review of ours is needed), then choose the Page and the
    form. New Lead's output isn't documented: after the first test lead (step 10), look for the
    form's answers in its bundle, and only if they're missing add **Get Lead Details** after it and
@@ -4272,8 +4281,9 @@ going live (step 11) waits for steps 1 and 3 there.
    - **Body content type** `application/json` and **Body input method** **Data structure**, which
      escapes JSON's reserved characters itself (**JSON string** doesn't), with The bridge
      contract's fields;
-   - mapped: `platform` from the bundle's platform value (`fb` or `ig`; the label may differ) if it
-     has one, else the text `facebook`, so an Instagram lead then shows as Facebook; `external_id`
+   - mapped: `platform` from the bundle's platform value if it has one (step 10 shows what it
+     holds; `fb`, `ig`, `facebook` and `instagram` all work), else the text `meta`, shown as Meta;
+     `external_id`
      from the lead's id; `name`, `phone`, `email` and `city` from their answers; the custom
      "Restaurant name" answer to `restaurant_name`; a message, if the form asks one, to `message`;
      `campaign`, `ad` and `form` as names if the bundle has them, else as ids; and `test` true
@@ -4283,10 +4293,15 @@ going live (step 11) waits for steps 1 and 3 there.
 8. **Errors**: on the HTTP module, a **Retry** error handler with **Automatically complete
    execution** Yes, 3 attempts 15 minutes apart (Make's defaults). In the scenario's settings,
    **Store incomplete executions** on, which the Retry handler needs (a failed run is then kept as
-   an incomplete execution instead of being rolled back), and **Discard data if storage is full**
-   off. With incomplete executions on, Make also retries a rate limit, connection or timeout error
-   by itself, 8 times over about 8 hours. Make's error emails on: check where your profile has
-   them.
+   an incomplete execution instead of being rolled back). With incomplete executions on, Make also
+   retries a rate limit, connection or timeout error by itself, 8 times over about 8 hours.
+   - **Discard data if storage is full**: read what Make says the setting does, and choose what
+     keeps a failed lead. Make's help says that when the plan's storage is full it discards failed
+     data, which can't be recovered, so clear handled incomplete executions (step 9).
+   - Make's error emails: find where Make sets them, and make sure they reach you before going
+     live (step 11); where they are set wasn't checked for this RUNBOOK. With an instant trigger,
+     an error nothing handles turns the scenario off (step 12), and step 10's wrong-secret lead
+     shows whether an email comes.
 9. **Privacy**:
    - **Keep data confidential** off while testing, so the history shows each run's bundle, and on
      before a live ad's form is connected (step 11): the history then shows only that a run
@@ -4306,6 +4321,11 @@ going live (step 11) waits for steps 1 and 3 there.
     - **Delete Lead** before creating another. Test leads are organic, so `campaign` and `ad` come
       empty. Make doesn't document whether its trigger receives the Testing Tool's leads;
       community reports say it does once the webhook exists.
+    - Then one lead with one character of the secret changed in staging's keychain: the HTTP
+      module gets a 401. Watch what Make does with it (the Retry handler's attempts, 15 minutes
+      apart; an incomplete execution; an error email; the scenario turned off), so a real failure
+      looks familiar. Then put the secret back, switch the scenario on again if Make turned it
+      off, and delete that incomplete execution.
 11. **Going live**, after Leads from ad lead forms, steps 1 and 3, and before any ad that uses the
     form runs:
     - production's URL, `https://menumesh.in/api/webhooks/leads`, and keychain in the HTTP module;
@@ -4314,8 +4334,8 @@ going live (step 11) waits for steps 1 and 3 there.
       Test (Leads from ad lead forms, step 6);
     - then `test` removed, and the scenario switched on.
 12. **When Make turns the scenario off**: with an instant trigger it does so after the first error
-    nothing handles, as **Errors before deactivation** doesn't apply to it, such as one it couldn't
-    keep as an incomplete execution.
+    nothing handles, as **Errors before deactivation** doesn't apply to it; step 10's wrong-secret
+    lead shows what a failure does.
     - Fix the cause, as The Ad form log's troubleshooting (below) has it.
     - Switch the scenario on, and resend its incomplete executions.
     - Leads sent while it was off: compare Meta's lead download for those days with the Ad form
