@@ -268,6 +268,38 @@ export function metaIntake(
   };
 }
 
+/** The platforms metaIntake logs Meta's leads under. */
+const META_PLATFORMS = ['facebook', 'instagram', 'meta'];
+
+/**
+ * A lead from Meta's webhook already logged, under any platform metaIntake gives, with the lead it
+ * added (null if none). Its platform comes from the Graph read and may differ on a resend (the
+ * read without the platform gives meta), so a resend is caught here, before the Graph API is asked
+ * again, rather than by intake_record_lead's (platform, external_id) check alone. A failed lookup
+ * counts as not logged, and the lead is read and saved as usual.
+ */
+export async function loggedMetaLead(
+  admin: Admin,
+  leadgenId: string,
+): Promise<{ lead_id: string | null } | null> {
+  try {
+    const { data, error } = await admin
+      .from('lead_intake')
+      .select('lead_id')
+      .eq('external_id', leadgenId)
+      .in('platform', META_PLATFORMS)
+      .limit(1);
+    if (error) {
+      console.warn('[leads] could not look up a lead from Meta', error.code);
+      return null;
+    }
+    return data?.[0] ?? null;
+  } catch {
+    console.warn('[leads] could not look up a lead from Meta');
+    return null;
+  }
+}
+
 // ─── Saving it ───────────────────────────────────────────────────────────────
 const resultSchema = z.object({
   result: z.enum(['created', 'rejected', 'test', 'duplicate']),

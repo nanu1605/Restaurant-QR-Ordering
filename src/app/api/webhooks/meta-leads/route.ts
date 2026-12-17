@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server';
 
 import {
   emailIntakeLead,
+  loggedMetaLead,
   metaIntake,
   recordIntakeLead,
   secretMatches,
@@ -108,7 +109,10 @@ export async function POST(request: Request) {
   return reply({ leads });
 }
 
-/** Reads one lead, saves it, and has the team emailed about it once added. */
+/**
+ * Reads one lead, saves it, and has the team emailed about it once added. A lead logged before, a
+ * resend, is a duplicate without a Graph read (loggedMetaLead).
+ */
 async function take(
   admin: ReturnType<typeof createAdminClient>,
   config: MetaLeadsConfig,
@@ -117,6 +121,10 @@ async function take(
   if (!leadgenId) {
     console.error('[webhooks/meta-leads] a leadgen change without a lead id');
     return { leadgen_id: null, result: 'skipped' };
+  }
+  const logged = await loggedMetaLead(admin, leadgenId);
+  if (logged) {
+    return { leadgen_id: leadgenId, result: 'duplicate', lead_id: logged.lead_id, reason: null };
   }
   const read = await readLead(config, leadgenId);
   if (!read.ok) {

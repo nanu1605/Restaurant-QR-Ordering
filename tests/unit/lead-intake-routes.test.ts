@@ -14,7 +14,15 @@ import type { EmailConfig } from '@/lib/email/resend';
 // asks Meta to send a notification again; and the team's email after the answer, only about a
 // lead added.
 
-const db = vi.hoisted(() => ({ rpc: vi.fn(), lead: null as object | null }));
+const db = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  lead: null as object | null,
+  /** lead_intake's rows for a Meta lead id, as loggedMetaLead looks them up. */
+  logged: [] as Array<{ lead_id: string | null }>,
+  loggedFails: false,
+  /** The platforms loggedMetaLead asked about. */
+  loggedPlatforms: [] as string[][],
+}));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => fakeAdmin() }));
 const next = vi.hoisted(() => ({ tasks: [] as (() => Promise<unknown>)[] }));
 vi.mock('next/server', async (importOriginal) => ({
@@ -112,9 +120,25 @@ function fakeAdmin() {
       : db.lead
         ? { data: db.lead, error: null }
         : { data: null, error: { code: 'PGRST116', message: 'No rows' } };
+  const logged = {
+    eq: () => ({
+      in: (_column: string, platforms: string[]) => {
+        db.loggedPlatforms.push(platforms);
+        return {
+          limit: async () =>
+            db.loggedFails
+              ? { data: null, error: { code: '57014', message: 'Timed out' } }
+              : { data: db.logged, error: null },
+        };
+      },
+    }),
+  };
   return {
     rpc: db.rpc,
-    from: (table: string) => ({ select: () => ({ eq: () => ({ single: () => read(table) }) }) }),
+    from: (table: string) => ({
+      select: () =>
+        table === 'lead_intake' ? logged : { eq: () => ({ single: () => read(table) }) },
+    }),
   };
 }
 
@@ -182,6 +206,9 @@ beforeEach(() => {
   env.pageToken = PAGE_TOKEN;
   env.email = null;
   db.lead = savedLead('instagram');
+  db.logged = [];
+  db.loggedFails = false;
+  db.loggedPlatforms = [];
   db.rpc.mockReset();
   error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -1040,6 +1067,40 @@ describe('/api/webhooks/meta-leads', () => {
     }
     expect(next.tasks).toHaveLength(0);
     expect(sent()).toEqual([]);
+  });
+
+  it('answers a resend of a lead logged under any platform as a duplicate, without reading it', async () => {
+    const sent = fakeResend();
+    for (const leadId of [LEAD_ID, null]) {
+      db.logged = [{ lead_id: leadId }];
+      const response = await metaPost(meta(leadgenNotice(LEADGEN_ID)));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        leads: [{ leadgen_id: LEADGEN_ID, result: 'duplicate', lead_id: leadId, reason: null }],
+      });
+    }
+    expect(db.loggedPlatforms).toEqual([
+      ['facebook', 'instagram', 'meta'],
+      ['facebook', 'instagram', 'meta'],
+    ]);
+    expect(graph).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(next.tasks).toHaveLength(0);
+    expect(sent()).toEqual([]);
+  });
+
+  it('reads and saves a lead as usual when the lookup for a resend fails', async () => {
+    db.loggedFails = true;
+    graph.mockImplementation(async () => graphAnswer(200, FB_LEAD));
+    answer('created', LEAD_ID, null);
+    const response = await metaPost(meta(leadgenNotice(LEADGEN_ID)));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      leads: [{ leadgen_id: LEADGEN_ID, result: 'created', lead_id: LEAD_ID, reason: null }],
+    });
+    expect(graph).toHaveBeenCalledTimes(1);
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[leads] could not look up a lead from Meta', '57014');
   });
 
   it('answers 503 over the cap and 500 when not saved, so Meta sends it again; 200 to a refusal', async () => {
