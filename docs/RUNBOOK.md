@@ -4286,7 +4286,9 @@ production's (step 8).
    token that never expires, with those permissions; if it shows a date, it will expire, so make it
    again. Meta's documentation read doesn't detail these system user steps; should they differ, a
    Page token got with a long-lived user token doesn't expire either, but ends when that person
-   changes their password or loses the Page.
+   changes their password or loses the Page. Each token is pasted only into Meta's own pages, the
+   password manager and the env file, and deleted from Windows' clipboard history (Win+V) once
+   pasted, as Leads from ad lead forms, step 2, has it for every value.
 5. **Live mode and leads access**: while the app is in Development mode Meta lets it read only the
    leads that people with a role on the app sent, for testing, and its Lead Ads Testing Tool doesn't
    run. Meta's lead ads guide asks for App Review of `leads_retrieval` and `pages_manage_ads`, then
