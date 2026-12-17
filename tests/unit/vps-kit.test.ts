@@ -1598,7 +1598,8 @@ const streams = (text: string) => {
 
 /**
  * Staging: basic auth on all but health, the install files and the webhooks (owner, Q3):
- * Razorpay's, Resend's and the two for leads from ad lead forms (docs/DECISIONS.md SA-116).
+ * Razorpay's, Resend's and the three for leads from ad lead forms (docs/DECISIONS.md SA-116),
+ * Meta's by GET too, for its handshake.
  */
 const STAGING_GATE = [
   '@protected {',
@@ -1609,6 +1610,10 @@ const STAGING_GATE = [
   'not {',
   'method POST',
   'path /api/webhooks/razorpay /api/webhooks/resend /api/webhooks/leads /api/webhooks/google-leads',
+  '}',
+  'not {',
+  'method GET POST',
+  'path /api/webhooks/meta-leads',
   '}',
   '}',
   'basic_auth @protected {',
@@ -1752,6 +1757,21 @@ describe('the edge files (deploy/vps/edge)', () => {
         site,
         ' /api/webhooks/resend /api/webhooks/leads /api/webhooks/google-leads\n',
         ' /api/webhooks/resend\n',
+      ),
+      'not exactly',
+    );
+    // Meta's handshake behind it (POST alone), or its route open to every method.
+    refuses(
+      stagingGate,
+      swap(site, '\t\t\tmethod GET POST\n', '\t\t\tmethod POST\n'),
+      'not exactly',
+    );
+    refuses(
+      stagingGate,
+      swap(
+        site,
+        '\t\t\tmethod GET POST\n\t\t\tpath /api/webhooks/meta-leads\n',
+        '\t\t\tpath /api/webhooks/meta-leads\n',
       ),
       'not exactly',
     );

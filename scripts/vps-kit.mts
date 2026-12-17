@@ -1418,6 +1418,11 @@ async function edge() {
         await expectStatus('staging.menumesh.in', path, 401);
       }
       await expectStatus('staging.menumesh.in', '/api/health', 401, { method: 'POST', send: '{}' });
+      // Meta's route is open to its two methods only.
+      await expectStatus('staging.menumesh.in', '/api/webhooks/meta-leads', 401, {
+        method: 'PUT',
+        send: '{}',
+      });
     });
     test('staging lets machines and installs in without it: health, install files, webhooks', async () => {
       for (const path of [
@@ -1437,11 +1442,18 @@ async function edge() {
         '/api/webhooks/resend',
         '/api/webhooks/leads',
         '/api/webhooks/google-leads',
+        '/api/webhooks/meta-leads',
       ]) {
         const reply = seen(
           await expectStatus('staging.menumesh.in', path, 200, { method: 'POST', send: '{}' }),
         );
         if (reply.stub !== 'menumesh-web-staging') throw new Error(JSON.stringify(reply));
+      }
+      // Meta's handshake: a GET, which reaches the app with its query.
+      const query = '/api/webhooks/meta-leads?hub.mode=subscribe&hub.challenge=1';
+      const handshake = seen(await expectStatus('staging.menumesh.in', query, 200));
+      if (handshake.stub !== 'menumesh-web-staging' || handshake.request !== `GET ${query}`) {
+        throw new Error(JSON.stringify(handshake));
       }
     });
     test('a body over the limit gets 413 from its Content-Length alone, before any byte of it', async () => {

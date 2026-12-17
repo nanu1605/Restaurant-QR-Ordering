@@ -135,6 +135,8 @@ const STAGING_CHECKS = [
   'staging.menumesh.in/api/webhooks/resend reaches the app without the pair',
   'staging.menumesh.in/api/webhooks/leads reaches the app without the pair',
   'staging.menumesh.in/api/webhooks/google-leads reaches the app without the pair',
+  'staging.menumesh.in/api/webhooks/meta-leads reaches the app without the pair',
+  'staging.menumesh.in/api/webhooks/meta-leads reaches the app by GET without the pair',
   'staging.menumesh.in sends x-robots-tag noindex',
 ];
 
@@ -198,7 +200,8 @@ function fake(world: World = {}, pair = BASIC) {
     const staging = url.hostname === STAGING_HOST;
     const exempt =
       ((method === 'GET' || method === 'HEAD') && OPEN.includes(url.pathname)) ||
-      (method === 'POST' && url.pathname.startsWith('/api/webhooks/'));
+      (method === 'POST' && url.pathname.startsWith('/api/webhooks/')) ||
+      (method === 'GET' && url.pathname === '/api/webhooks/meta-leads');
     if (staging && !exempt && headers.get('authorization') !== pair) {
       return reply(401, { 'www-authenticate': 'Basic realm="restricted"' });
     }
@@ -257,6 +260,12 @@ function fake(world: World = {}, pair = BASIC) {
         { ...common, 'content-type': 'application/json' },
         '{"message":"Wrong key"}',
       );
+    }
+    // Meta's checks its signature first, and its handshake the verify token.
+    if (url.pathname === '/api/webhooks/meta-leads') {
+      return method === 'POST'
+        ? reply(401, { ...common, 'content-type': 'application/json' }, '{"error":"Unauthorized"}')
+        : reply(403, { ...common, 'content-type': 'application/json' }, '{"error":"Forbidden"}');
     }
     if (url.pathname.startsWith('/api/webhooks/') && method === 'POST') {
       return reply(
@@ -374,7 +383,7 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
     expect(production.result).toEqual({ checks: 31, failed: 0, skipped: 0 });
     const staging = await run(STAGING);
     expect(staging.lines).toEqual(expected('staging', {}));
-    expect(staging.result).toEqual({ checks: 24, failed: 0, skipped: 0 });
+    expect(staging.result).toEqual({ checks: 26, failed: 0, skipped: 0 });
   });
 
   it('skips what it was given nothing for, saying what to give, and names no version', async () => {
@@ -943,6 +952,48 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
         },
       ],
       [
+        'Meta’s handshake behind the password',
+        STAGING,
+        {
+          answer: (request) =>
+            isGet(request, STAGING_HOST, '/api/webhooks/meta-leads')
+              ? reply(401, { 'www-authenticate': 'Basic realm="restricted"' })
+              : undefined,
+        },
+        {
+          'staging.menumesh.in/api/webhooks/meta-leads reaches the app by GET without the pair':
+            'answered 401: the edge asks for the password',
+        },
+      ],
+      [
+        'Meta’s handshake answered without its token',
+        STAGING,
+        {
+          answer: (request) =>
+            isGet(request, STAGING_HOST, '/api/webhooks/meta-leads')
+              ? reply(200, { 'content-type': 'text/plain' }, '')
+              : undefined,
+        },
+        {
+          'staging.menumesh.in/api/webhooks/meta-leads reaches the app by GET without the pair':
+            "answered 200, not the app's refusal (403, or 503 where it is not set up)",
+        },
+      ],
+      [
+        'Meta’s route taking a body without its signature',
+        STAGING,
+        {
+          answer: (request) =>
+            request.method === 'POST' && request.url.pathname === '/api/webhooks/meta-leads'
+              ? reply(200, { 'content-type': 'application/json' }, '{"leads":[]}')
+              : undefined,
+        },
+        {
+          'staging.menumesh.in/api/webhooks/meta-leads reaches the app without the pair':
+            "answered 200, not the app's refusal (401, or 503 where it is not set up)",
+        },
+      ],
+      [
         'staging without noindex',
         STAGING,
         {
@@ -1035,7 +1086,7 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
   it('gives each request a deadline, follows no redirect and names itself', async () => {
     for (const options of [PRODUCTION, STAGING]) {
       const { seen, upgrades } = await run(options);
-      expect(seen.length).toBe(options.environment === 'production' ? 25 : 20);
+      expect(seen.length).toBe(options.environment === 'production' ? 25 : 22);
       for (const request of seen) {
         expect(request.redirect, request.url.href).toBe('manual');
         expect(request.signal, request.url.href).toBeInstanceOf(AbortSignal);
@@ -1065,6 +1116,7 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
       'staging.menumesh.in/api/webhooks/resend {}',
       'staging.menumesh.in/api/webhooks/leads {}',
       'staging.menumesh.in/api/webhooks/google-leads {}',
+      'staging.menumesh.in/api/webhooks/meta-leads {}',
     ]);
     // The action as Next.js's router sends one, with an id of a real id's length (409, not 400).
     for (const action of posts.filter((request) => request.url.pathname === '/')) {
@@ -1074,8 +1126,14 @@ describe('pnpm vps:probe (the cut-over, VPS Stop D)', () => {
     }
     expect(posts[2].headers.get('x-razorpay-signature')).toBe('wrong');
     expect(posts[3].headers.has('svix-signature')).toBe(false);
-    // The routes for ad leads get no secret: no bearer, and the body `{}` names no google_key.
+    // The routes for ad leads get no secret: no bearer, the body `{}` names no google_key, and
+    // Meta's gets no signature; its handshake no verify token.
     expect(posts[4].headers.has('authorization')).toBe(false);
+    expect(posts[6].headers.has('x-hub-signature-256')).toBe(false);
+    const handshake = staging.seen.filter(
+      (request) => request.url.pathname === '/api/webhooks/meta-leads' && request.method === 'GET',
+    );
+    expect(handshake.map((request) => request.url.search)).toEqual(['']);
     // The RSC request Next.js takes as it is, and the upgrade as a browser asks for one.
     const rsc = production.seen.filter((request) => request.headers.get('rsc') === '1');
     expect(rsc.map((request) => request.url.href)).toEqual([

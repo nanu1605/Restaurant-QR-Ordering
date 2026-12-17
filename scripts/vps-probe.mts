@@ -20,9 +20,9 @@
  * the Realtime socket. Staging's database and storage stay on its hosted project, so the gateway's
  * checks are production's.
  *
- * Nothing it sends can change anything: GET and HEAD, a server action id no build has, a WebSocket
- * upgrade the edge refuses, and webhook bodies with no valid signature or secret. No sign-in, no
- * form. Names resolve as this machine resolves them (its caches too), against Cloudflare's
+ * Nothing it sends can change anything: GET and HEAD (Meta's handshake without its token among
+ * them), a server action id no build has, a WebSocket upgrade the edge refuses, and webhook bodies
+ * with no valid signature or secret. No sign-in, no form. Names resolve as this machine resolves them (its caches too), against Cloudflare's
  * published ranges, fetched each run. It prints a line per check (ok, bad with why, or skip with
  * why) and a summary, and exits 1 when any check failed. Every request has a deadline, so a check
  * that gets no answer fails instead of hanging. The network is reached only through the functions
@@ -82,15 +82,19 @@ const OPEN_PATHS = [
 ];
 /**
  * The webhooks staging lets in without the password (POST), each sent what the app refuses, with
- * the status it refuses it with: Razorpay's and Resend's a signature that fails (400), the two for
- * leads from ad lead forms no secret (401, which they check first: docs/DECISIONS.md SA-116).
+ * the status it refuses it with: Razorpay's and Resend's a signature that fails (400), the three
+ * for leads from ad lead forms no secret or signature (401, which they check first:
+ * docs/DECISIONS.md SA-116).
  */
 const WEBHOOKS: Record<string, { headers: Record<string, string>; refusal: number }> = {
   '/api/webhooks/razorpay': { headers: { 'x-razorpay-signature': 'wrong' }, refusal: 400 },
   '/api/webhooks/resend': { headers: {}, refusal: 400 },
   '/api/webhooks/leads': { headers: {}, refusal: 401 },
   '/api/webhooks/google-leads': { headers: {}, refusal: 401 },
+  '/api/webhooks/meta-leads': { headers: {}, refusal: 401 },
 };
+/** Meta's webhook, which staging lets in by GET too, for its handshake: without its token, 403. */
+const HANDSHAKES = ['/api/webhooks/meta-leads'];
 const WEBSOCKET = {
   connection: 'Upgrade',
   upgrade: 'websocket',
@@ -729,6 +733,23 @@ export async function probe(
           ? ok()
           : bad(
               `answered ${answered(answer)}, not the app's refusal (${refusal}, or 503 where it is not set up)`,
+            );
+      });
+    }
+    for (const path of HANDSHAKES) {
+      // A GET without the verify token: the app refuses it (or answers 503 where it is not set up).
+      check(`${web}${path} reaches the app by GET without the pair`, async () => {
+        const answer = await ask(`https://${web}${path}`);
+        if (
+          answer.status === 401 &&
+          /^basic\b/i.test(answer.headers.get('www-authenticate') ?? '')
+        ) {
+          return bad('answered 401: the edge asks for the password');
+        }
+        return answer.status === 403 || answer.status === 503
+          ? ok()
+          : bad(
+              `answered ${answered(answer)}, not the app's refusal (403, or 503 where it is not set up)`,
             );
       });
     }
