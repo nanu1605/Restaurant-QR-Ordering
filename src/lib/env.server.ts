@@ -60,9 +60,9 @@ const serverSchema = z.object({
   RESEND_API_URL: urlWithDefault('https://api.resend.com'),
   // Signs Resend's bounce and complaint webhook (docs/DECISIONS.md SA-88).
   RESEND_WEBHOOK_SECRET: optionalString,
-  // Leads from ad lead forms (docs/DECISIONS.md SA-116): the bridges' bearer secret, and the key
-  // Google Ads lead forms send. Each route stays off without its value, or with one under 32
-  // characters; no length rule here, so a bad value never stops the app from starting.
+  // Leads from ad lead forms (docs/DECISIONS.md SA-116): a bridge's bearer secret (none is in
+  // use), and the key Google Ads lead forms send. Each route stays off without its value, or with
+  // one under 32 characters; no length rule here, so a bad value never stops the app from starting.
   LEADS_WEBHOOK_SECRET: optionalString,
   GOOGLE_LEADS_KEY: optionalString,
   // Meta's Lead Ads webhook (Facebook and Instagram, SA-116): the verify token the owner makes for

@@ -320,16 +320,22 @@ free trial and opens autopay with the plan they picked (docs/DECISIONS.md W-9). 
 | `TURNSTILE_VERIFY_URL` | Defaults to Cloudflare's siteverify (tests use a mock) |
 
 Leads from the lead forms of MenuMesh's ads come in by themselves too (docs/DECISIONS.md SA-116):
-Meta's (Facebook and Instagram) through Make, the bridge, to `/api/webhooks/leads`, and Google Ads'
-straight to `/api/webhooks/google-leads`. A lead with a name and a 10-digit mobile is added to
-`/super/leads` on the Ad lead form channel, and every lead sent, added or not, is listed on Leads →
-Ad form log. Each route answers 503 until its secret is set, 32 characters or more; the bridge
-contract and the setup are in `docs/RUNBOOK.md`, Leads from ad lead forms.
+Meta's (Facebook and Instagram) from Meta's own Lead Ads webhook to `/api/webhooks/meta-leads`,
+which reads each lead from Meta's Graph API, and Google Ads' straight to
+`/api/webhooks/google-leads`; `/api/webhooks/leads` takes a bridge's, though none is in use. A lead
+with a name and a 10-digit mobile is added to `/super/leads` on the Ad lead form channel, and every
+lead sent, added or not, is listed on Leads → Ad form log. Each route answers 503 until its values
+are set, each 32 characters or more; the setup and the bridge contract are in `docs/RUNBOOK.md`,
+Leads from ad lead forms.
 
-| Variable               | What it is                                                           |
-| ---------------------- | -------------------------------------------------------------------- |
-| `LEADS_WEBHOOK_SECRET` | The bridges' secret, sent as `Authorization: Bearer <secret>`        |
-| `GOOGLE_LEADS_KEY`     | The key set on each Google Ads lead form's webhook, sent in the body |
+| Variable                  | What it is                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `META_LEADS_VERIFY_TOKEN` | The token Meta's webhook sends when its callback is saved, made by the owner |
+| `META_LEADS_APP_SECRET`   | The Meta app's secret, which signs each notification                         |
+| `META_LEADS_PAGE_TOKEN`   | The Page access token the route reads each lead with                         |
+| `META_GRAPH_API_URL`      | Defaults to Meta's Graph API (tests use a mock)                              |
+| `GOOGLE_LEADS_KEY`        | The key set on each Google Ads lead form's webhook, sent in the body         |
+| `LEADS_WEBHOOK_SECRET`    | A bridge's secret, sent as `Authorization: Bearer <secret>`; empty for now   |
 
 The pictures on `/features` are real screens: with `pnpm dev` running, `pnpm site:shots` builds a
 sample restaurant in your local database and saves fresh screenshots to
