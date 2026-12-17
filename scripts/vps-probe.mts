@@ -22,11 +22,11 @@
  *
  * Nothing it sends can change anything: GET and HEAD (Meta's handshake without its token among
  * them), a server action id no build has, a WebSocket upgrade the edge refuses, and webhook bodies
- * with no valid signature or secret. No sign-in, no form. Names resolve as this machine resolves them (its caches too), against Cloudflare's
- * published ranges, fetched each run. It prints a line per check (ok, bad with why, or skip with
- * why) and a summary, and exits 1 when any check failed. Every request has a deadline, so a check
- * that gets no answer fails instead of hanging. The network is reached only through the functions
- * of Net, which the tests replace.
+ * with no valid signature or secret. No sign-in, no form. Names resolve as this machine resolves
+ * them (its caches too), against Cloudflare's published ranges, fetched each run. It prints a line
+ * per check (ok, bad with why, or skip with why) and a summary, and exits 1 when any check failed.
+ * Every request has a deadline, so a check that gets no answer fails instead of hanging. The
+ * network is reached only through the functions of Net, which the tests replace.
  */
 import { lookup } from 'node:dns/promises';
 import type { IncomingHttpHeaders } from 'node:http';

@@ -4300,9 +4300,12 @@ production's (step 8).
    privacy policy Meta asks for, then complete Business Verification when asked. Where the business
    restricts who reads leads (Leads Access Manager), give the app access: **Business settings** →
    **Integrations** → **Leads Access** → the Page → **CRMs** → **Assign CRMs** → the app (labels
-   from guides other than Meta's). Check it in the Graph API Explorer with the Page's token:
-   `GET <page-id>?fields=has_lead_access.user_id(<system user's id>).app_id(<app id>)` gives
-   `can_access_lead` true, or a `failure_reason` and its `failure_resolution`.
+   from guides other than Meta's). Check it in the Graph API Explorer with the Page's token, through
+   the Page's `has_lead_access` (its reference page:
+   https://developers.facebook.com/docs/graph-api/reference/has-lead-access/; one form seen is
+   `GET <page-id>?fields=has_lead_access.user_id(<system user's id>).app_id(<app id>)`, unconfirmed
+   on Meta's pages): it gives `can_access_lead` true, or a `failure_reason` and its
+   `failure_resolution`.
 6. **The callback, staging's first**: staging's three values in `web-staging.env` (staging's verify
    token, the app secret and the test Page's token: Leads from ad lead forms, step 4), then
    `up -d web-staging`. In the app's **Webhooks**: the **Page** object → **Subscribe to this
