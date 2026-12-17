@@ -4,12 +4,18 @@ import { formatShare, sourceLabel } from '@/features/growth/funnel';
 import {
   followUpOverdue,
   fromIndiaInput,
+  HAND_CHANNELS,
+  LEAD_CHANNELS,
+  leadArrivalLine,
+  leadChannelLabel,
   leadEventLine,
+  leadMessageLabel,
   newLeadSchema,
   readLeadFilters,
   toIndiaInput,
   type LeadEvent,
 } from '@/features/growth/leads';
+import { readRestaurantFilters } from '@/features/platform/params';
 
 describe('the funnel', () => {
   it('shows a share with its fraction, and only the fraction below 5', () => {
@@ -117,6 +123,29 @@ describe('leads', () => {
     );
   });
 
+  it('says how a lead came, by its channel, and whose words its message is', () => {
+    const lead = { created_by: null, source: null };
+    expect(leadArrivalLine({ ...lead, channel: 'website_lead' })).toBe('sent from the website');
+    expect(
+      leadArrivalLine({ ...lead, channel: 'ad_form', source: { platform: 'instagram' } }),
+    ).toBe('came in from the Instagram lead form');
+    expect(leadArrivalLine({ ...lead, channel: 'ad_form', source: { platform: 'google' } })).toBe(
+      'came in from the Google Ads lead form',
+    );
+    expect(leadArrivalLine({ ...lead, channel: 'ad_form' })).toBe(
+      'came in from the Other lead form',
+    );
+    expect(
+      leadArrivalLine({ ...lead, channel: 'field_visit', created_by: 'asha@menumesh.test' }),
+    ).toBe('added by asha@menumesh.test');
+    // Added by hand by someone no longer on the team: not a website lead.
+    expect(leadArrivalLine({ ...lead, channel: 'referral' })).toBe('added by a former team member');
+
+    expect(leadMessageLabel('website_lead')).toBe('Their message');
+    expect(leadMessageLabel('ad_form')).toBe('Their message');
+    expect(leadMessageLabel('phone')).toBe('What they need');
+  });
+
   it('takes a lead added by hand with a mobile written any way', () => {
     const lead = newLeadSchema.parse({
       name: ' Ravi ',
@@ -135,5 +164,21 @@ describe('leads', () => {
         .safeParse({ ...lead, phone: '98765', channel: 'website_lead' })
         .error?.issues.map((issue) => issue.path[0]),
     ).toEqual(['phone', 'channel']);
+    expect(newLeadSchema.safeParse({ ...lead, channel: 'ad_form' }).success).toBe(false);
+  });
+
+  it('has a channel for ad lead forms that only the intake sets (SA-116)', () => {
+    expect(LEAD_CHANNELS.slice(0, 3)).toEqual(['website_lead', 'ad_form', 'field_visit']);
+    expect(leadChannelLabel('ad_form')).toBe('Ad lead form');
+    expect(HAND_CHANNELS).toEqual([
+      'field_visit',
+      'referral',
+      'phone',
+      'whatsapp',
+      'social',
+      'other',
+    ]);
+    expect(readLeadFilters({ channel: 'ad_form' })).toEqual({ channel: 'ad_form', page: 1 });
+    expect(readRestaurantFilters({ channel: 'ad_form' }).channel).toBe('ad_form');
   });
 });

@@ -672,6 +672,47 @@ export type Database = {
           },
         ]
       }
+      lead_intake: {
+        Row: {
+          details: Json | null
+          external_id: string
+          id: string
+          lead_id: string | null
+          platform: string
+          reason: string | null
+          received_at: string
+          status: string
+        }
+        Insert: {
+          details?: Json | null
+          external_id: string
+          id?: string
+          lead_id?: string | null
+          platform: string
+          reason?: string | null
+          received_at?: string
+          status: string
+        }
+        Update: {
+          details?: Json | null
+          external_id?: string
+          id?: string
+          lead_id?: string | null
+          platform?: string
+          reason?: string | null
+          received_at?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_intake_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "site_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       menu_addon_groups: {
         Row: {
           created_at: string
@@ -4590,6 +4631,16 @@ export type Database = {
         Returns: boolean
       }
       health_check: { Args: never; Returns: string }
+      intake_record_lead: {
+        Args: {
+          p_external_id: string
+          p_lead: Json
+          p_platform: string
+          p_test?: boolean
+        }
+        Returns: Json
+      }
+      intake_tidy: { Args: never; Returns: number }
       invoice_signature_image: { Args: { p_id: string }; Returns: Json }
       is_platform_admin: { Args: never; Returns: boolean }
       jobs_waiting: { Args: never; Returns: Json }

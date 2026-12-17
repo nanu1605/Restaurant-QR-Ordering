@@ -537,6 +537,8 @@ Acceptance:
 
 Built 2026-10-15 (docs/DECISIONS.md SA-53 to SA-60). "Email verified" is part of restaurant created, since one request does both (SA-57); website visitors wait for a PostHog personal API key, and unfinished signups have no "Add as lead" until the privacy policy covers it (owner's choices, 2026-10-15); upgrade opportunities have no Home alert (SA-60).
 
+Added 2026-12-17 (SA-116): leads from ad lead forms come in by themselves, Meta's (Facebook and Instagram) from Meta's own Lead Ads webhook and Google Ads' directly, on the Ad lead form channel, which only they set; a third tab, **Ad form log**, lists every lead an ad form sent in the last 30 days, added or not. Off until the owner sets the secrets, once the privacy policy covers these leads.
+
 Ships:
 
 - **Leads** (`/super/leads`, growth.manage), as a table and a board:

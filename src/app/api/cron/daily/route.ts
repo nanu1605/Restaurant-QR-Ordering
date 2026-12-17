@@ -37,8 +37,9 @@ const step = <T>(admin: Admin, name: string, run: () => Promise<T>) =>
  * subscription reminder emails, then announcements on their first day (SA-83,
  * VPS-28; both skipped until Resend is set up), Hindi names that menu edits didn't
  * fill (skipped without a menu import key), website signups older than a
- * week (W-9), password resets older than a day (P11-6), storefront photos of
- * signups that never finished (P11-12), support screenshots of requests
+ * week (W-9), the details the ad form log keeps of leads not added, and of
+ * tests, after 30 days (SA-116), password resets older than a day (P11-6),
+ * storefront photos of signups that never finished (P11-12), support screenshots of requests
  * that were never sent (SA-42), email log rows older than 30 days (SA-87),
  * personal data of accounts closed for 30 days (SA-97), then data export files
  * past their link's 24 hours or made before that removal (SA-93). Alongside, the
@@ -76,6 +77,7 @@ export async function GET(request: Request) {
     announcements,
     hindiNames,
     signups,
+    leadIntake,
     passwordResets,
     emailLog,
     storefrontPhotos,
@@ -121,6 +123,11 @@ export async function GET(request: Request) {
       const { data, error } = await admin.rpc('site_signups_cleanup');
       if (error) throw new Error(error.message);
       return { deleted: data };
+    }),
+    step(admin, 'lead intake tidy', async () => {
+      const { data, error } = await admin.rpc('intake_tidy');
+      if (error) throw new Error(error.message);
+      return { cleared: data };
     }),
     step(admin, 'password reset cleanup', async () => {
       const { data, error } = await admin.rpc('password_resets_cleanup');
@@ -184,6 +191,7 @@ export async function GET(request: Request) {
     announcements,
     hindiNames,
     signups,
+    leadIntake,
     passwordResets,
     emailLog,
     storefrontPhotos,
@@ -203,6 +211,7 @@ export async function GET(request: Request) {
       announcements,
       hindiNames,
       signups,
+      leadIntake,
       passwordResets,
       emailLog,
       storefrontPhotos,

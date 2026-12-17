@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p>Effective date: 2 December 2026 · Last updated: 11 December 2026</p>
+      <p>Effective date: 2 December 2026 · Last updated: 17 December 2026</p>
 
       <section>
         <h2>1. Who we are and what this Policy covers</h2>
@@ -39,9 +39,9 @@ export default function PrivacyPage() {
           instructions.
         </p>
         <p>
-          Restaurant owners and account contacts, and people who book a demo or sign up on our
-          website; billing and subscription data: MenuMesh decides why the data is used, as Data
-          Fiduciary.
+          Restaurant owners and account contacts; people who book a demo or sign up on our website,
+          or send us their details through the form of one of our ads; billing and subscription
+          data: MenuMesh decides why the data is used, as Data Fiduciary.
         </p>
         <p>
           Security and fraud-prevention records, platform administrator logs, product analytics on
@@ -181,7 +181,17 @@ export default function PrivacyPage() {
           with the request, so we know which of our announcements work.
         </p>
         <p>
-          3.12 People who sign up. The sign-up form asks for your restaurant’s name, city, address,
+          3.12 People who answer our ads. Some of our ads on Facebook, Instagram and Google carry a
+          form for asking us about MenuMesh. You fill it in on that platform, which runs the form
+          under its own terms and privacy policy and passes what you entered to us: your name,
+          mobile number, city and restaurant’s name, your email if the form asks for it, and a
+          message if it asks for one. With it we receive the platform’s name, its own reference for
+          your entry, and the campaign, ad and form it came from, so we know which of our ads work.
+          Facebook, Instagram and Google send your entry to us directly. We use these details only
+          to contact you about MenuMesh.
+        </p>
+        <p>
+          3.13 People who sign up. The sign-up form asks for your restaurant’s name, city, address,
           pincode and menu style, its FSSAI licence number, its GSTIN if it has one, a photo of its
           front, and your name, email and mobile number. We email you a code to confirm the address.
           Until you enter it, we keep these details for at most 7 days, with a keyed hash of your IP
@@ -192,12 +202,12 @@ export default function PrivacyPage() {
           from, and the website that sent you, with your restaurant.
         </p>
         <p>
-          3.13 Support requests. When you ask for help in the Service, we keep your request: its
+          3.14 Support requests. When you ask for help in the Service, we keep your request: its
           topic, your message, a screenshot if you add one, and the phone number or email you want
           us to use.
         </p>
         <p>
-          3.14 We do not intentionally collect sensitive personal data such as health, financial
+          3.15 We do not intentionally collect sensitive personal data such as health, financial
           account, biometric, religious or caste information. If such information is typed into
           free-text fields (such as order notes or waiter-profile notes), it is handled as part of
           that field and not used for any other purpose.
@@ -228,6 +238,12 @@ export default function PrivacyPage() {
           subscriptions, billing, reminders and service emails. Data used: owner data, demo-request
           and sign-up details, payment data. Legal basis: voluntarily provided for the specified
           purpose (Section 7(a)); consent at signing up.
+        </p>
+        <p>
+          Contacting people who answer our ads about MenuMesh, and learning which of our ads bring
+          them. Data used: the details entered in an ad’s form, the platform, its reference for the
+          entry, and the campaign, ad and form. Legal basis: voluntarily provided for the specified
+          purpose (Section 7(a)).
         </p>
         <p>
           Product analytics on staff, owner and admin screens to fix problems and improve usability.
@@ -312,8 +328,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           MenuMesh’s platform administrators: browser storage for the last few search results they
-          opened in our admin panel, which can include a restaurant’s or a demo requester’s name and
-          phone number. Purpose: quick return to recent results. Duration: until cleared.
+          opened in our admin panel, which can include a restaurant’s or a lead’s name and phone
+          number. Purpose: quick return to recent results. Duration: until cleared.
         </p>
         <p>
           People signing up or resetting a password: mm_signup or mm_reset. Purpose: remembers which
@@ -377,9 +393,9 @@ export default function PrivacyPage() {
         <p>
           Resend. Service: emails to owners and staff (sign-up and password-reset codes, welcome,
           trial and payment reminders, tax invoices, announcements and account notices), and demo
-          and support requests to our team. Data: the recipient’s email address and the email’s
-          contents, such as the restaurant’s name. Location: Japan (Tokyo), where the emails are
-          sent from; Resend, Inc. is a US company.
+          requests, leads from our ads and support requests to our team. Data: the recipient’s email
+          address and the email’s contents, such as the restaurant’s name. Location: Japan (Tokyo),
+          where the emails are sent from; Resend, Inc. is a US company.
         </p>
         <p>
           Sentry. Service: error reports. Data: technical error data and the address of the page
@@ -460,8 +476,14 @@ export default function PrivacyPage() {
           those records.
         </p>
         <p>
-          Demo requests: until you ask us to delete them; if a request leads to an account, the
-          person’s details go with that account’s personal data after it closes.
+          Demo requests and entries from our ads: until you ask us to delete them; if one leads to
+          an account, the person’s details go with that account’s personal data after it closes.
+        </p>
+        <p>
+          Entries from our ads that we could not add (for example, without a valid mobile number),
+          and test entries: 30 days, then their details are deleted. For every entry we keep a
+          record without your details (the platform, its reference for the entry, the result and the
+          time), so the same entry is never added twice.
         </p>
         <p>Sign-ups never confirmed with the emailed code: 7 days, with their photo.</p>
         <p>
@@ -557,7 +579,8 @@ export default function PrivacyPage() {
           9.2 How to make a request. Email the Grievance Officer at tanishqjain010@menumesh.in with
           the subject “Data request”, stating the right you wish to exercise. Diners should include
           the restaurant name, the table, and the date and approximate time of the order. Owners and
-          Staff should write from, or name, the account concerned.
+          Staff should write from, or name, the account concerned. People who booked a demo or
+          answered one of our ads should give the mobile number they used.
         </p>
         <p>
           9.3 Verification. We may ask for information reasonably needed to confirm your identity or

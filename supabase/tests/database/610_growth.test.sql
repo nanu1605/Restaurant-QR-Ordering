@@ -56,6 +56,12 @@ select throws_ok(
 select throws_ok(
   format('select public.platform_create_lead(%L)', jsonb_build_object(
     'name', 'X', 'restaurant_name', 'X', 'city', 'X', 'phone', '9810000699',
+    'channel', 'ad_form')),
+  'P0001', 'INVALID_INPUT', 'and leads from ad forms from the intake only (SA-116)'
+);
+select throws_ok(
+  format('select public.platform_create_lead(%L)', jsonb_build_object(
+    'name', 'X', 'restaurant_name', 'X', 'city', 'X', 'phone', '9810000699',
     'channel', 'referral', 'stage', 'trial')),
   'P0001', 'INVALID_INPUT', 'new or contacted only'
 );
@@ -555,6 +561,13 @@ select is(
   (select sum((c ->> 'restaurants')::int) from jsonb_array_elements((:'fun'::jsonb) -> 'channels') c),
   (select sum((k ->> 'created')::int) from jsonb_array_elements((:'fun'::jsonb) -> 'cohort') k),
   'channel totals reconcile with the restaurants created'
+);
+select is(
+  (select array_agg(c ->> 'channel' order by t.n)
+   from jsonb_array_elements((:'fun'::jsonb) -> 'channels') with ordinality as t(c, n)),
+  array['website', 'website_lead', 'ad_form', 'field_visit', 'referral', 'phone', 'whatsapp',
+    'social', 'other', 'unknown'],
+  'a row for every channel: leads from ad forms after demo requests (SA-116), the unknown last'
 );
 select is(
   (select jsonb_agg(s order by s ->> 'signups') from jsonb_array_elements((:'fun'::jsonb) -> 'sources') s),

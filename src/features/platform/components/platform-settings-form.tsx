@@ -157,7 +157,7 @@ export function PlatformSettingsForm({ settings }: { settings: PlatformSettings 
         <>
           {input('supportEmail', 'Support email', {
             inputMode: 'email',
-            description: 'Demo requests are emailed here.',
+            description: 'Demo requests and leads from ad forms are emailed here.',
           })}
           {input('supportPhone', 'Support phone', {
             inputMode: 'tel',

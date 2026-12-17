@@ -50,7 +50,7 @@ export default defineConfig({
       use: { ...devices['Pixel 7'] },
       testIgnore: [
         /admin-(menu|tables|staff-waiters|settings|read-only)\.spec\.ts/,
-        /(live-orders|offline-queue|new-version|staff-board|staff-hindi|billing|reports|super-admin|super-home|super-money|super-gst|super-invoice-signature|super-restaurant-page|super-restaurants|super-settings|super-support|super-support-email|super-support-session|super-growth|super-usage|super-revenue|super-team|super-offers|super-announcements|super-standees|super-system|super-close-account|menu-import|subscription|razorpay-admin|table-service|menu-addons|security-headers|site-leads|panels-responsive)\.spec\.ts/,
+        /(live-orders|offline-queue|new-version|staff-board|staff-hindi|billing|reports|super-admin|super-home|super-money|super-gst|super-invoice-signature|super-restaurant-page|super-restaurants|super-settings|super-support|super-support-email|super-support-session|super-growth|super-lead-intake|super-usage|super-revenue|super-team|super-offers|super-announcements|super-standees|super-system|super-close-account|menu-import|subscription|razorpay-admin|table-service|menu-addons|security-headers|site-leads|panels-responsive)\.spec\.ts/,
       ],
     },
     // It changes the platform settings that the pricing and payment-link specs read,
@@ -114,6 +114,15 @@ export default defineConfig({
         TURNSTILE_VERIFY_URL: `http://127.0.0.1:${MOCK_APIS_PORT}/turnstile/siteverify`,
         // Signs the Resend webhook in tests (whsec_ + base64 of a test value).
         RESEND_WEBHOOK_SECRET: 'whsec_ZTJlLXJlc2VuZC13ZWJob29rLXNlY3JldC0zMmJ5dGVz',
+        // Turn on the ad lead form intake (docs/DECISIONS.md SA-116): each needs 32 characters.
+        LEADS_WEBHOOK_SECRET: 'e2e-leads-webhook-secret-0123456789abcdef',
+        GOOGLE_LEADS_KEY: 'e2e-google-leads-key-0123456789abcdef',
+        // Meta's webhook: the handshake's token, the app secret that signs the test's
+        // notifications, and the Page token the stand-in Graph API takes.
+        META_LEADS_VERIFY_TOKEN: 'e2e-meta-verify-token-0123456789abcdef',
+        META_LEADS_APP_SECRET: 'e2e-meta-app-secret-0123456789abcdef',
+        META_LEADS_PAGE_TOKEN: 'EAAe2emetapagetoken0123456789abcdefABCDEF',
+        META_GRAPH_API_URL: `http://127.0.0.1:${MOCK_APIS_PORT}/graph`,
         SENTRY_READ_TOKEN: 'e2e-sentry-token',
         SENTRY_ORG: 'menumesh',
         SENTRY_PROJECT: 'menumesh-web',

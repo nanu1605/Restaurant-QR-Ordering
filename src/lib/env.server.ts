@@ -60,6 +60,20 @@ const serverSchema = z.object({
   RESEND_API_URL: urlWithDefault('https://api.resend.com'),
   // Signs Resend's bounce and complaint webhook (docs/DECISIONS.md SA-88).
   RESEND_WEBHOOK_SECRET: optionalString,
+  // Leads from ad lead forms (docs/DECISIONS.md SA-116): a bridge's bearer secret (none is in
+  // use), and the key Google Ads lead forms send. Each route stays off without its value, or with
+  // one under 32 characters; no length rule here, so a bad value never stops the app from starting.
+  LEADS_WEBHOOK_SECRET: optionalString,
+  GOOGLE_LEADS_KEY: optionalString,
+  // Meta's Lead Ads webhook (Facebook and Instagram, SA-116): the verify token the owner makes for
+  // its handshake, the Meta app's secret, which signs each notification, and the Page access token
+  // that reads each lead. The route stays off until all three are set, each 32 characters or
+  // more; as above, no rule here.
+  META_LEADS_VERIFY_TOKEN: optionalString,
+  META_LEADS_APP_SECRET: optionalString,
+  META_LEADS_PAGE_TOKEN: optionalString,
+  // Meta's Graph API, where the route reads each lead; tests point it at a local mock.
+  META_GRAPH_API_URL: urlWithDefault('https://graph.facebook.com'),
   // Sentry's issues for /super/system (SA-89): a read-only token (event:read),
   // apart from the build's SENTRY_AUTH_TOKEN. Tests point the API at a mock.
   SENTRY_READ_TOKEN: optionalString,

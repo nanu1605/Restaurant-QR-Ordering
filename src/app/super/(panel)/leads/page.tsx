@@ -17,7 +17,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { describeSource } from '@/features/analytics/attribution';
 import { LeadStageBadge } from '@/features/growth/components/lead-badges';
 import { FollowUp, LeadCard, LeadLink } from '@/features/growth/components/lead-card';
 import { LeadsSections } from '@/features/growth/components/leads-sections';
@@ -29,6 +28,7 @@ import {
   LEAD_TAB_LABELS,
   LEAD_TABS,
   leadChannelLabel,
+  leadSourceLines,
   OPEN_STAGES,
   readLeadFilters,
   type LeadRow,
@@ -54,8 +54,8 @@ const linkClass = 'font-medium text-brand underline-offset-4 hover:underline';
 
 /**
  * The leads pipeline (docs/SUPER_ADMIN_PLAN.md 13d, docs/DECISIONS.md SA-55):
- * demo requests from the website and leads the team added, by stage, as a
- * table or a board. Follow-ups due come first.
+ * demo requests from the website, leads from ad forms (SA-116) and leads the
+ * team added, by stage, as a table or a board. Follow-ups due come first.
  */
 export default async function SuperLeadsPage({ searchParams }: PageProps<'/super/leads'>) {
   await requirePlatformPermission('growth.manage');
@@ -79,7 +79,7 @@ export default async function SuperLeadsPage({ searchParams }: PageProps<'/super
     <>
       <PageHeader
         title="Leads"
-        description="Demo requests from the website and leads the team added. Times are India time."
+        description="Demo requests from the website, leads from ad forms and leads the team added. Times are India time."
         actions={
           <Link
             href={`${PATH}/new`}
@@ -218,7 +218,7 @@ export default async function SuperLeadsPage({ searchParams }: PageProps<'/super
           description={
             filtered
               ? 'Try other filters, or clear them.'
-              : 'Demo requests from the website’s contact page appear here, and leads you add.'
+              : 'Demo requests from the website’s contact page and leads from ad forms appear here, and leads you add.'
           }
         />
       ) : (
@@ -285,12 +285,12 @@ export default async function SuperLeadsPage({ searchParams }: PageProps<'/super
   );
 }
 
-/** The channel, and for a website lead where it came from. */
+/** The channel, and for a website or ad form lead where it came from. */
 function Source({ row }: { row: LeadRow }) {
   return (
     <div className="flex flex-col text-sm">
       <span className="text-ink">{leadChannelLabel(row.channel)}</span>
-      {describeSource(row.source).map((line) => (
+      {leadSourceLines(row.source).map((line) => (
         <span key={line} className="break-words text-ink-muted">
           {line}
         </span>

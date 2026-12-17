@@ -112,6 +112,8 @@ its migrations.
 | `SENTRY_ORG`, `SENTRY_PROJECT`                  | for readable stack traces       | same                       |
 | `SENTRY_READ_TOKEN`                             | optional, for System health     | same                       |
 | `RESEND_WEBHOOK_SECRET`                         | optional, bounce reports        | its own webhook's secret   |
+| `META_LEADS_*` (three), `GOOGLE_LEADS_KEY`      | optional, for test leads        | after the privacy update   |
+| `LEADS_WEBHOOK_SECRET`                          | empty: no bridge                | empty: no bridge           |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `_HOST`              | the project key and region host | same                       |
 
 On the server, staging's values are in `env/web-staging.env` and production's in `env/web.env`
@@ -454,6 +456,8 @@ in `db`, as The first platform admin (production) runs it:
   issued, and any refunds of it still to record are listed, each with its own button. Then check
   that the Live webhook is enabled in the Razorpay Dashboard and that its secret is `web.env`'s
   (Razorpay live switch, steps 5 and 6). Details: GST invoices, The Razorpay check.
+- **A lead from an ad's lead form is missing** (not in `/super/leads`): Leads from ad lead forms,
+  The Ad form log.
 - **Invoice emails not delivered** (Home's "Invoice and credit note emails not delivered"): GST
   invoices, Email failures and Send again.
 - **Signing overdue** (Home's "Invoices and credit notes to sign" marked Overdue, the digest's "the
@@ -842,6 +846,11 @@ recreates them (a `restart` keeps the old values), so nothing keeps running with
 | `CRON_SECRET`                 | `.env` (`CRON_SECRET`, `STAGING_CRON_SECRET`) | Rotation: the web container and its scheduler `up -d` together.                                                                                                    |
 | `RESEND_API_KEY`, import keys | the provider, then the env file               | Create the new key, set, `up -d`, delete the old key.                                                                                                              |
 | `RESEND_WEBHOOK_SECRET`       | Resend webhook settings and the env file      | Roll it in Resend, set, `up -d`; reports in between are refused and retried by Resend.                                                                             |
+| `LEADS_WEBHOOK_SECRET`        | the env file, then each bridge's header       | A new one (Leads from ad lead forms, step 2), set, `up -d`, then each bridge's `Authorization`. Leads sent in between get 401: send them again from the bridge.    |
+| `GOOGLE_LEADS_KEY`            | the env file, then each Google lead form      | The same, then each form's webhook key. A lead refused in between (401) never reaches the Ad form log: add it by hand from the leads Google Ads keeps.             |
+| `META_LEADS_VERIFY_TOKEN`     | the env file, then the app's Webhooks         | A new one (Leads from ad lead forms, step 2), set, `up -d`, then in the app's Webhooks → **Verify and save**. Checked only then: leads keep coming.                |
+| `META_LEADS_APP_SECRET`       | the Meta app's settings, then the env file    | **Reset** it (App settings → Basic), set, `up -d`; notifications in between fail (401) and Meta sends them again. Then check the Page token in the debugger.       |
+| `META_LEADS_PAGE_TOKEN`       | Meta, then the env file                       | A new one (Setting up Meta's webhook, step 4), set, `up -d`. If it leaked, **Revoke tokens** on its system user first; leads in between: by hand (its step 11).    |
 | `SENTRY_READ_TOKEN`           | Sentry, then both env files                   | Create the new token, set, `up -d`, revoke the old one.                                                                                                            |
 | GitHub secrets                | GitHub repository secrets                     | Replace; the next run uses them. The VPS ones (the deploy key, the Access token, staging's password): Rotation.                                                    |
 
@@ -2028,14 +2037,15 @@ Then, in order:
    The probe (docs/DECISIONS.md VPS-112) reads the pair from `SMOKE_BASIC_AUTH` alone and refuses
    to run without it, sends it over https to `staging.menumesh.in` only, and never prints it. It
    prints one line a check, `ok <check>`, `bad <check>: <why>` or `skip <check>: <why>`, then
-   `vps:probe staging: 22 checks, 0 failed, 0 skipped`, and exits 0 only when no line is `bad`. Its
+   `vps:probe staging: 26 checks, 0 failed, 0 skipped`, and exits 0 only when no line is `bad`. Its
    checks: the record resolves only to Cloudflare's published addresses; https with a certificate
    Node trusts, and http redirected to it; 401 with `WWW-Authenticate: Basic` without the pair and
    200 with it; HSTS of a year or more; `/api/health` on `<commit>`; HTML and RSC answers never from
    Cloudflare's cache, and the RSC answer's `x-nextjs-deployment-id`; an unknown server action
    answered 409 with `x-nextjs-action-not-found: 1`; an Upgrade refused with 400; the seven open
-   paths answering 200 without the pair, and both webhooks reaching the app without it (its refusal
-   of a body without a valid signature, so nothing is stored); and `x-robots-tag` noindex. A `bad`
+   paths answering 200 without the pair, and the webhooks reaching the app without it (its refusal
+   of a body without a valid signature or secret, so nothing is stored, and Meta's by `GET` too,
+   refused without its verify token); and `x-robots-tag` noindex. A `bad`
    line says what came instead: a Cloudflare error with its meaning, such as
    `522 (Cloudflare's connection to the origin timed out)`, `(Cloudflare challenged the request)`
    for a security rule in the way, or, for the record, the addresses outside Cloudflare's ranges,
@@ -4093,6 +4103,327 @@ Everyone after that is invited from Settings → Team (an Admin): the invite ema
 `RESEND_API_KEY` and `EMAIL_FROM`, and without them the Admin sends the link shown on the page.
 Turning a member off there blocks their login; their lost phone is still fixed with the README's
 SQL, on production through `psql` in `db`, as A new link (above) runs it.
+
+## Leads from ad lead forms
+
+Leads that people send from the lead forms of MenuMesh's ads reach `/super` → **Leads** by
+themselves (docs/DECISIONS.md SA-116): Meta's Instant Forms (Facebook and Instagram) through Meta's
+own Lead Ads webhook, which tells `https://menumesh.in/api/webhooks/meta-leads` of each new lead by
+its id, the route then reading the lead from Meta's Graph API (Setting up Meta's webhook, below),
+and Google Ads lead forms straight to `https://menumesh.in/api/webhooks/google-leads`. A third
+route, `/api/webhooks/leads`, takes leads from a bridge (The bridge contract, below), though none is
+in use. A lead with a name and a 10-digit mobile becomes a lead on the **Ad lead form** channel,
+stage New, and is emailed to the support email (Platform settings) when Resend is set up; every lead
+sent, added or not, is listed on Leads → **Ad form log** (below). Each route answers 503 until its
+values are in the env file, each 32 characters or more: all three of `META_LEADS_VERIFY_TOKEN`,
+`META_LEADS_APP_SECRET` and `META_LEADS_PAGE_TOKEN` for Meta's, `GOOGLE_LEADS_KEY` for Google's,
+and `LEADS_WEBHOOK_SECRET` for a bridge's, which stays empty.
+
+1. **The privacy page first.** No value goes into `web.env`, and no ad's form is connected, until
+   the privacy page covers leads from ad forms: its new wording approved by the owner and live in a
+   release, the same rule as SA-57's. Until then the routes answer 503. Staging takes test leads
+   only: no live ad's form is ever connected to it.
+2. **The values**: staging's verify token and Google key apart from production's, each never used
+   before, made by the owner in Git Bash on their own machine (64 characters):
+
+   ```sh
+   openssl rand -hex 32
+   ```
+
+   Meta gives the app secret and the Page token (Setting up Meta's webhook, steps 2 and 4). Each
+   value is saved in the password manager first, then pasted only into the env file and where it
+   belongs at Meta or Google: never into a chat, a shared screen or any other file. Once pasted, it
+   is deleted from Windows' clipboard history (Win+V), and the terminal, which still shows it, is
+   closed.
+
+3. **Production**, by the owner, in a deploy window (Deploys on the VPS, When to deploy): Meta's
+   three and `GOOGLE_LEADS_KEY` in `web.env` (a line left empty keeps its route off, and Meta's
+   needs all three; `LEADS_WEBHOOK_SECRET` stays empty), the edited file installed again and its
+   copy in `~/incoming` shredded (First install, step 14), then `up -d web`, which recreates `web`
+   with the new values, where a `restart` keeps the old ones (Secrets (VPS), Rotation):
+
+   ```sh
+   sudo install -m 0600 -o root -g root ~/incoming/web.env /srv/menumesh/env/web.env
+   shred -u ~/incoming/web.env
+   sudo app-compose menumesh up -d web
+   ```
+
+   Nothing changes at the edge: Cloudflare's skip for `/api/webhooks/` (The shared server (VPS),
+   The server rehearsal and the cut-over, part 1, step 4) and Caddy let the routes through.
+
+4. **Staging**, for test leads: staging's own Google key in `web-staging.env`, and Meta's three
+   only for Meta's staging test (Setting up Meta's webhook, steps 6 and 7), installed the same way,
+   then `sudo app-compose menumesh up -d web-staging`, outside the blackouts of When to deploy.
+   Neither Meta nor Google can give staging's password, so staging's site file lets the routes in
+   by `POST`, as it does Razorpay's and Resend's webhooks, and Meta's by `GET` too, for its
+   handshake. The file goes to `~/incoming` from a commit that has them, after `pnpm vps:check` and
+   `pnpm vps:edge` passed on it (Checking the kit here), then
+   `sudo app-apply menumesh site ~/incoming/menumesh.caddy`, and Caddy reloads. Then, from this
+   machine, staging's pair typed at the prompt, as in the staging night (The server rehearsal and
+   the cut-over, part 3, step 7):
+
+   ```sh
+   read -rs SMOKE_BASIC_AUTH && export SMOKE_BASIC_AUTH
+   pnpm vps:probe staging
+   ```
+
+   Its lines for `/api/webhooks/leads`, `/api/webhooks/google-leads` and
+   `/api/webhooks/meta-leads`, the last twice (by `POST`, then by `GET`), say `ok`: the app
+   answered, with 401 for a call without the secret or signature and 403 for Meta's handshake
+   without its token, or 503 where the route isn't set up.
+
+5. **The unsigned probes**, from this machine; they write nothing:
+
+   ```sh
+   curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' %{http_code}\n' https://menumesh.in/api/webhooks/meta-leads
+   curl -sS -w ' %{http_code}\n' https://menumesh.in/api/webhooks/meta-leads
+   curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' %{http_code}\n' https://menumesh.in/api/webhooks/google-leads
+   ```
+
+   With the values set they print `{"error":"Unauthorized"} 401`, `{"error":"Forbidden"} 403` and
+   `{"message":"Wrong key"} 401`: Cloudflare, Caddy and the route answered, and the route refuses a
+   call without its signature, verify token or key. `503` (`Lead intake is not set up`) means a
+   value of that route is missing or under 32 characters: step 3's `up -d web`. On staging the same
+   lines with `staging.menumesh.in`, once step 4's site file is in. `/api/webhooks/leads` answers
+   503 while no bridge is set up.
+
+6. **Each form**, once its probe passes: Meta's webhook as Setting up Meta's webhook has it, which
+   takes every form of the Page at once, or a Google Ads form's webhook as Google Ads lead forms has
+   it. A test lead shows in the Ad form log as Test, and adds no lead.
+
+### The bridge contract
+
+For a bridge that can post JSON with a header, for a platform with no route of its own here. None
+is in use: Facebook and Instagram come from Meta's own webhook (Setting up Meta's webhook, below),
+so `LEADS_WEBHOOK_SECRET` stays empty and the route answers 503. A platform the privacy page doesn't
+name (today, anything but Facebook, Instagram and Google) waits until it does (step 1). In the
+bridge, a step that sends each new lead of the form as
+`POST https://menumesh.in/api/webhooks/leads` (staging's, for test leads:
+`https://staging.menumesh.in/api/webhooks/leads` with staging's secret), with the headers
+`Authorization: Bearer <LEADS_WEBHOOK_SECRET>` and `Content-Type: application/json`, and a body
+like:
+
+```json
+{
+  "platform": "instagram",
+  "external_id": "1234567890",
+  "name": "Asha Verma",
+  "phone": "+91 98765 43210",
+  "email": "asha@example.com",
+  "restaurant_name": "Spice Court",
+  "city": "Indore",
+  "message": "Wants a demo next week",
+  "campaign": "Diwali offer",
+  "ad": "Reel 2",
+  "form": "Demo request form",
+  "test": false
+}
+```
+
+- `platform` and `external_id` are required. `platform` names the ad platform: `instagram` or
+  `facebook`, or `meta` when the bridge can't tell which (`ig` and `fb` work too, and another name
+  of 2 to 30 lowercase letters, digits or `_` shows as written). `external_id` is the platform's own id for the lead, text or a number, 1 to
+  200 characters.
+- `name` (80 characters at most) and a 10-digit Indian mobile (+91 or a leading 0 allowed) are
+  needed for the lead to be added; otherwise it shows in the Ad form log as not added, with what
+  came.
+- `restaurant_name` (or `restaurant`) and `city` become "Not given" when missing. An email that
+  isn't one is left out, and the lead still added.
+- `message`, `campaign`, `ad` and `form` are optional; the last three show on the lead as where it
+  came from. Values are text or numbers: another type counts as missing, and other keys are
+  dropped.
+- `test: true` logs the lead without adding it; `test` takes `true`, `false` or `null`.
+- When the same `platform` and `external_id` arrive again, they are ignored as a duplicate, so a
+  lead sent again is never added twice.
+- Replies:
+  - 200 with `{"result","lead_id","reason"}`, `result` set to `created`, `duplicate`, `rejected`
+    (`reason` `name` or `phone`) or `test`;
+  - 400 bad fields (`{"error":"Check the fields","fields":[…]}` names them; also `Not JSON` and
+    `Not a lead`); 401 wrong secret; 413 over 64 KB; 429 over 500 an hour per platform;
+  - 500 not saved (retry); 503 not set up.
+
+### Setting up Meta's webhook
+
+Meta tells the app of each new lead of a Page's lead forms by its id, and the route reads the lead
+from Meta's Graph API with the Page's access token (docs/DECISIONS.md SA-116, Meta's webhook): one
+Meta app of ours, its Webhooks product subscribed to the Page's `leadgen` field. Facebook's and
+Instagram's leads come the same way, as an Instagram ad's leads belong to its Facebook Page. Every
+step is the owner's, in a browser signed in to the Facebook account that administers the business
+portfolio and the Page. The labels named are as Meta's developer documentation and common guides
+gave them on 2026-12-17, not checked in Meta's dashboards, which may name them differently; what
+that documentation leaves open is said where it matters. A Page's subscription brings every lead of
+every form of that Page, and the app sends to one callback URL at a time, so staging's test (step 7)
+uses a Page of its own that no ad uses, and the real Page is connected only once the callback is
+production's (step 8).
+
+1. **What it needs**: the business portfolio (`https://business.facebook.com`) holding the Page and
+   the ad account, the owner its admin; a Meta developer account
+   (`https://developers.facebook.com`); for staging's test, a second Page of the portfolio that runs
+   no ads, made for it if there is none, with an Instant Form of its own (Meta Business Suite →
+   Instant Forms → **Create form**); and a form on the real Page that no ad uses, for production's
+   test lead (step 8).
+2. **The app**: at `https://developers.facebook.com/apps`, **Create app**, of the type **Business**,
+   connected to the business portfolio, named `MenuMesh Leads`. In **App settings** → **Basic**:
+   the privacy policy URL `https://menumesh.in/privacy` and the company's contact email; then
+   **App secret** → **Show** (Meta asks for the account's password) into the password manager as
+   `META_LEADS_APP_SECRET`, one for staging and production, as it is the app's (Leads from ad lead
+   forms, step 2, for how it is handled).
+3. **The Webhooks product**: **Add product** → **Webhooks**. Its callback waits for step 6, when the
+   route can answer Meta's check.
+4. **A Page token that doesn't expire**: in **Business settings** → **Users** → **System users**,
+   **Add** a system user `MenuMesh leads` (role Employee), then **Assign assets**: the app; the Page,
+   with full control (Meta wants the token of someone who can advertise on the Page); and the ad
+   account, for the campaign's and ad's names. **Generate new token** for the app, expiry **Never**,
+   with the permissions `leads_retrieval`, `pages_manage_ads`, `pages_show_list`,
+   `pages_read_engagement` and `pages_manage_metadata`, and `ads_management` for those names
+   (without it a lead shows the ad's id, and comes as Meta rather than Facebook or Instagram: What
+   each form asks). That token is the system user's own. In the **Graph API Explorer**
+   (`https://developers.facebook.com/tools/explorer`), with the app chosen and that token pasted as
+   the access token, `GET me/accounts?fields=name,access_token` lists each Page with its own token:
+   the Page's goes into the password manager as `META_LEADS_PAGE_TOKEN`, the test Page's for staging
+   and the real Page's for production; the system user's token isn't kept. The **Access Token
+   Debugger** (`https://developers.facebook.com/tools/debug/accesstoken`) should show it as a Page
+   token that never expires, with those permissions; if it shows a date, it will expire, so make it
+   again. Meta's documentation read doesn't detail these system user steps; should they differ, a
+   Page token got with a long-lived user token doesn't expire either, but ends when that person
+   changes their password or loses the Page. Each token is pasted only into Meta's own pages, the
+   password manager and the env file, and deleted from Windows' clipboard history (Win+V) once
+   pasted, as Leads from ad lead forms, step 2, has it for every value.
+5. **Live mode and leads access**: while the app is in Development mode Meta lets it read only the
+   leads that people with a role on the app sent, for testing, and its Lead Ads Testing Tool doesn't
+   run. Meta's lead ads guide asks for App Review of `leads_retrieval` and `pages_manage_ads`, then
+   Business Verification. A Business app gets Standard Access to the permissions it supports by
+   itself, and whether that is enough to read leads with a system user's token isn't stated in
+   anything read. So: switch **App Mode** to **Live** in the dashboard's toolbar; if Meta refuses,
+   or step 7's lead isn't read (the route logs code 10, 200 or 100/33: step 11), request Advanced
+   Access to those two in **App Review** → **Permissions and Features**, with the screencast and the
+   privacy policy Meta asks for, then complete Business Verification when asked. Where the business
+   restricts who reads leads (Leads Access Manager), give the app access: **Business settings** →
+   **Integrations** → **Leads Access** → the Page → **CRMs** → **Assign CRMs** → the app (labels
+   from guides other than Meta's). Check it in the Graph API Explorer with the Page's token, through
+   the Page's `has_lead_access` (its reference page:
+   https://developers.facebook.com/docs/graph-api/reference/has-lead-access/; one form seen is
+   `GET <page-id>?fields=has_lead_access.user_id(<system user's id>).app_id(<app id>)`, unconfirmed
+   on Meta's pages): it gives `can_access_lead` true, or a `failure_reason` and its
+   `failure_resolution`.
+6. **The callback, staging's first**: staging's three values in `web-staging.env` (staging's verify
+   token, the app secret and the test Page's token: Leads from ad lead forms, step 4), then
+   `up -d web-staging`. In the app's **Webhooks**: the **Page** object → **Subscribe to this
+   object**, the callback URL `https://staging.menumesh.in/api/webhooks/meta-leads` and staging's
+   verify token → **Verify and save** (Meta calls the route, which hands back Meta's challenge only
+   for that token), then **Subscribe** to the **leadgen** field. Its **Test** button sends a made-up
+   notification, whose lead the route can't read: it answers 200 and logs the lead as refused by
+   Meta or skipped (or answers 401, should Meta send that test unsigned).
+7. **The staging test**, with the test Page:
+   - Connect it: in the Graph API Explorer with the test Page's token,
+     `POST <page-id>/subscribed_apps` with the parameter `subscribed_fields` set to `leadgen`
+     (`{"success": true}`); then `GET <page-id>/subscribed_apps` lists the app.
+   - In Meta's **Lead Ads Testing Tool**
+     (`https://developers.facebook.com/tools/lead-ads-testing`), choose the test Page and its form →
+     **Create Lead** → **Track Status**, which shows pending, then success, or failed with an error
+     code.
+   - Staging's Ad form log shows it as **Test**. Meta fills a test lead with dummy answers, seen as
+     `<test lead: dummy data for …>`, which marks it; Meta's pages don't name that marker, so if the
+     answers come without it the row says **Not added: no valid mobile** instead, the dummy mobile
+     being none. A test lead given real-looking answers (**Preview Form**) is added as a lead:
+     delete it from `/super/leads`. Either row shows what the route read of each answer.
+   - One test lead per form: **Delete Lead** in the tool before making another.
+   - Then, with the same token, `DELETE <page-id>/subscribed_apps`; and staging's three lines
+     emptied and `up -d web-staging`, so staging's route answers 503 again.
+8. **Production**, after Leads from ad lead forms, steps 1 and 3 (production's three values in
+   `web.env`, with its own verify token):
+   - in **Webhooks**, the Page subscription's callback URL changed to
+     `https://menumesh.in/api/webhooks/meta-leads`, with production's verify token → **Verify and
+     save**;
+   - the real Page connected as in step 7, with its token;
+   - one Testing Tool lead on the real Page's form that no ad uses, which production's Ad form log
+     shows as Test (Leads from ad lead forms, step 6); then **Delete Lead** in the tool.
+
+   From then on every lead of the Page's forms, on Facebook and on Instagram, comes in by itself.
+
+9. **Afterwards**: **App settings** → **Advanced** → **Security** → **Require App Secret** on, so a
+   stolen Page token reads nothing without the app secret. The route sends the proof Meta then asks
+   for (`appsecret_proof`) with every read: one more Testing Tool lead shows it still works. Whether
+   Meta applies it to a system user's token isn't stated, and the Graph API Explorer may need it off
+   for its own calls (switch it on again after). The route reads with the Graph API version
+   `v26.0`, released 29 July 2026, its end not yet set on Meta's versions page: when Meta sets one,
+   the developer moves the route to a newer version before it.
+10. **Rotation**: each value as Rotating secrets has it (`META_LEADS_VERIFY_TOKEN`,
+    `META_LEADS_APP_SECRET`, `META_LEADS_PAGE_TOKEN`).
+11. **What failures look like.** Meta sends a notification again until the route answers 200: right
+    away, then a few more times, less and less often, over 36 hours, after which it drops it.
+    Whether it turns a failing subscription off isn't stated in its pages read. The Testing Tool's
+    **Track Status** shows a test lead's delivery; for a real lead the web container's lines tell
+    (Deploys on the VPS, The journal), and Sentry gets them too:
+    - `401` (Meta sees the delivery fail): the app secret in the env file isn't the app's, as after
+      a reset: put the current one in and `up -d`, and Meta's next tries within the 36 hours get
+      through. `403` at **Verify and save**: the verify token there isn't the env file's. `503`: a
+      value missing or under 32 characters.
+    - `[webhooks/meta-leads] Meta refused the lead: add it by hand <lead id> HTTP 400, code 190/…`:
+      the Page token no longer works (a new one, step 4). Code 10, 200 or 100/33: a missing
+      permission, leads access, or the lead deleted (step 5). The route answers 200 to these, as
+      every try would be refused the same way, so Meta never sends that lead again: download it from
+      Meta (Meta Business Suite's Leads Center, or the form's download; sources other than Meta say
+      a lead can be downloaded for 90 days) and add it by hand from **Add lead**.
+    - `could not read the lead, for now`: Meta not reached, not answering in time, or throttling;
+      `could not save the lead <platform> <code>`: the database. The route answers 503 or 500 and
+      Meta sends the notification again; leads of it already saved then come as duplicates.
+    - `read without its platform and ad`: Meta refused the ad's fields (no `ads_management`, or the
+      ad account not assigned to the system user), so the lead was added as Meta, with the ad's id.
+    - Over 500 leads an hour from one platform: 503, and Meta sends them again later.
+
+### Google Ads lead forms
+
+In Google Ads, each lead form's webhook: the URL `https://menumesh.in/api/webhooks/google-leads`
+and the key, `GOOGLE_LEADS_KEY`; then **Send test data**, which appears as Test in the Ad form
+log (staging's URL, `https://staging.menumesh.in/api/webhooks/google-leads` with staging's key,
+only ever gets test data). Google puts the key in each lead's body, and the route answers every
+lead it takes (added, a duplicate, not added or a test) with an empty 200 (`{}`): a wrong key
+gets 401, fields that don't fit 400, a body over 64 KB 413, and a lead past 500 an hour, or one
+sent before the route is set up, 503, for Google to send it again later. If Google sends its test
+lead with the same id each time, a second **Send test data** adds no row: a duplicate still
+answers 200. The route reads Full name (or First name and Last name), Phone number (or Work
+phone), Email (or Work email), Company name, as the restaurant, and City, and no other question;
+the lead shows its campaign, its ad (the creative, else the ad group) and its form as Google's
+ids.
+
+### What each form asks
+
+- Full name, phone number, city, the restaurant's name and, if wanted, email. On Meta's forms the
+  restaurant is a custom question, "Restaurant name" (or the Company name question), and a custom
+  "Message" question, if one is asked, becomes the lead's message. The route reads Meta's answers
+  by their question's name, in any case and spacing: `full_name` (or `first_name` and
+  `last_name`), `phone_number` (or `phone`, `mobile_number`, `work_phone_number`), `email` (or
+  `work_email`), `city`, `restaurant_name` (or `restaurant`, `company_name`) and `message`; other
+  questions are left out. Meta's pages read don't list the standard questions' names: Setting up
+  Meta's webhook, step 7's test lead shows what the route read. A Meta lead shows Facebook or
+  Instagram by the platform value Meta gives it (`fb` or `ig`, as guides other than Meta's have
+  it), else Meta, its campaign and ad by name (by id without `ads_management`), and its form by id. On Google the restaurant is the **Company name** question
+  instead, as the route reads no custom question.
+- The privacy policy, `https://menumesh.in/privacy`, linked on every form.
+
+### The Ad form log
+
+`/super` → **Leads** → **Ad form log** (growth.manage) lists every lead an ad form sent in the last
+30 days, the newest 200, with its platform and time: **Added** with **Open lead**,
+**Not added: no valid mobile**, **Not added: no name**, or **Test**. One not added, and a test,
+show what came (the name, `Mobile:` as given, the email, the restaurant and city, `Campaign:` and
+`Form:`), kept 30 days, after which the daily run's `lead intake tidy` step clears them. Such a lead
+is added by hand from **Add lead** once its name and mobile are known, on one of the channels
+offered there (Ad lead form is the intake's alone).
+
+- **A lead is not in the log:** it never reached the app, or the route gave up on it. Meta's: Setting
+  up Meta's webhook, step 11. Google's: its delivery shows the answer (Google Ads lead forms): 401,
+  the key differs from the env file's (Rotating secrets); 400, the fields; 503 `Too many leads`,
+  past 500 leads an hour from one platform; 503 `Lead intake is not set up` (step 5's probes); 500,
+  the web container's lines (Deploys on the VPS, The journal) have
+  `[webhooks/google-leads] could not save the lead <code>`, Sentry too. A bridge's, should one be
+  set up, gets The bridge contract's replies, and its failures read
+  `[webhooks/leads] could not save the lead <platform> <code>`. A lead refused with a 5xx is safe
+  to send again: Meta and Google do so by themselves.
+- **Added, but no email came:** it goes to the support email in Platform settings, through Resend;
+  with either missing, the web container's lines say `[leads] not emailed: …`.
+- **The same lead twice:** the second is a duplicate and adds nothing; the log keeps the first.
 
 ## Launching the website
 

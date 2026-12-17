@@ -44,6 +44,13 @@ describe('parseServerEnv', () => {
     expect(env.RESEND_API_URL).toBe('https://api.resend.com');
     // System health (14d): optional, with the real addresses by default.
     expect(env.RESEND_WEBHOOK_SECRET).toBeUndefined();
+    // Leads from ad lead forms (SA-116): off until set, and Meta's Graph API by default.
+    expect(env.LEADS_WEBHOOK_SECRET).toBeUndefined();
+    expect(env.GOOGLE_LEADS_KEY).toBeUndefined();
+    expect(env.META_LEADS_VERIFY_TOKEN).toBeUndefined();
+    expect(env.META_LEADS_APP_SECRET).toBeUndefined();
+    expect(env.META_LEADS_PAGE_TOKEN).toBeUndefined();
+    expect(env.META_GRAPH_API_URL).toBe('https://graph.facebook.com');
     expect(env.SENTRY_READ_TOKEN).toBeUndefined();
     expect(env.SENTRY_API_URL).toBe('https://sentry.io/api/0');
     expect(env.PRODUCTION_APP_URL).toBe('https://menumesh.in');
@@ -57,6 +64,37 @@ describe('parseServerEnv', () => {
     expect(() => parseServerEnv({ ...validServer, CUSTOMER_COOKIE_SECRET: 'short' })).toThrow(
       /CUSTOMER_COOKIE_SECRET/,
     );
+  });
+
+  it('starts with a short lead intake secret: its route stays off instead (docs/DECISIONS.md SA-116)', () => {
+    const env = parseServerEnv({
+      ...validServer,
+      LEADS_WEBHOOK_SECRET: 'short',
+      GOOGLE_LEADS_KEY: '',
+      META_LEADS_VERIFY_TOKEN: 'short',
+      META_LEADS_APP_SECRET: '',
+      META_LEADS_PAGE_TOKEN: 'EAA',
+    });
+    expect(env.LEADS_WEBHOOK_SECRET).toBe('short');
+    expect(env.GOOGLE_LEADS_KEY).toBeUndefined();
+    expect(env.META_LEADS_VERIFY_TOKEN).toBe('short');
+    expect(env.META_LEADS_APP_SECRET).toBeUndefined();
+    expect(env.META_LEADS_PAGE_TOKEN).toBe('EAA');
+  });
+
+  it('takes another Graph API address, as the tests’ mock, but only an http one', () => {
+    expect(
+      parseServerEnv({ ...validServer, META_GRAPH_API_URL: 'http://127.0.0.1:3190/graph' })
+        .META_GRAPH_API_URL,
+    ).toBe('http://127.0.0.1:3190/graph');
+    expect(parseServerEnv({ ...validServer, META_GRAPH_API_URL: '' }).META_GRAPH_API_URL).toBe(
+      'https://graph.facebook.com',
+    );
+    for (const META_GRAPH_API_URL of ['graph.facebook.com', 'ftp://graph.facebook.com']) {
+      expect(() => parseServerEnv({ ...validServer, META_GRAPH_API_URL })).toThrow(
+        /META_GRAPH_API_URL/,
+      );
+    }
   });
 
   it('requires the secret key and the cookie secret', () => {

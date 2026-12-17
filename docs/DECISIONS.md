@@ -4073,6 +4073,132 @@ stay at 13g, since nobody else gets `/super` before then.
   payment failed that hit a plan limit in the last 30 days, are at their table or staff limit
   now, or took 600 or more accepted orders in the last 30 business days (owner's choice,
   2026-10-15): why, the orders, Call and WhatsApp; most limit hits first, then the busiest, up to 100. The plan's optional Home alert for them is left out.
+- **SA-116 · Leads from ad lead forms (2026-12-17):** the owner runs ads with lead forms and wants
+  their leads in `/super` → Leads by themselves, as the website's demo requests are, not copied in
+  by hand. **Three routes:** Meta's Instant Forms (Facebook and Instagram) reach the app through
+  Meta's own Lead Ads webhook, `/api/webhooks/meta-leads` (Meta's webhook, below); Google Ads lead
+  forms post straight to `POST /api/webhooks/google-leads` with the form's key in the body
+  (`google_key`, `GOOGLE_LEADS_KEY`), and get an empty 200 for every lead taken (added, a
+  duplicate, not added or a test); and `POST /api/webhooks/leads` takes a bridge's leads with
+  `Authorization: Bearer <LEADS_WEBHOOK_SECRET>`, checked before the body is read, though no bridge
+  is in use since Make was dropped (Bridge and platforms, below). Each secret is compared as a
+  SHA-256 digest in constant time, Google's and a bridge's bodies are capped at 64 KB and Meta's
+  notifications at 1 MB, and every answer is `no-store`. The bridge contract (the fields, the
+  aliases, the replies) is in docs/RUNBOOK.md, Leads from ad lead forms.
+  **Once per lead:** `lead_intake` logs every lead received under its platform and the platform's
+  own id for it (unique together), claimed before the lead is added, so the same lead sent again
+  is a `duplicate` and never a second lead; `intake_record_lead` (service role only) does both, up
+  to 500 leads a platform an hour (`RATE_LIMITED`: 429 to a bridge, 503 to Google, which sends it
+  again). **Added or not:** a lead with a name (80 characters at most, no hidden characters) and a
+  10-digit mobile (+91 or a leading 0 allowed) becomes a `site_leads` row on the channel
+  `ad_form`, stage New, its restaurant and city "Not given" when missing, an email that isn't one
+  left out, and its source the platform with the campaign, ad and form; one without is `rejected`
+  (the name checked before the mobile), and a test (`test: true`, Google's `is_test`) is logged
+  and never added. The pipeline and a lead's page show where it came from ("Instagram lead form",
+  "Campaign: …", "Ad: …", "Form: …"), and the first line of its history reads "came in from the
+  Instagram lead form". That line and the message label now follow the channel rather than who
+  added the lead, so a lead added by hand whose creator's login was deleted reads "added by a
+  former team member" and "What they need", no longer "sent from the website". **`ad_form`, "Ad
+  lead form",** is set only by the intake: adding a lead by hand neither offers nor takes it
+  (`HAND_CHANNELS`, `platform_create_lead`), but a restaurant's "Found us" may be it, as a signup
+  takes the channel of the earliest lead with its mobile (SA-54) and the team may choose it in the
+  wizard and on the Documents tab. The migration copies the five functions that list the channels
+  from their latest definitions with only `ad_form` added (checked by a diff), so the funnel's
+  channel table gives ad leads a row of their own, while its demo requests and its website arrivals
+  by source stay website-only. **The Ad form log**, the third tab of Leads (growth.manage, read
+  through row level security), lists the newest 200 leads ad forms sent in the last 30 days: Added
+  (with Open lead), Not added: no valid mobile, Not added: no name, or Test. One not added, and a
+  test, keep their cleaned fields in `details`, so the team can add them by hand; the daily run's
+  `lead intake tidy` step (`intake_tidy`) clears them 30 days after they came, and an added lead's
+  row keeps none, its data being in `site_leads`. **The email:** a lead added is emailed after the
+  answer (`after()`) to the support email, as a demo request is, as "Ad lead from <Platform>:
+  <restaurant>, <city>" with its campaign and form, the same link and idempotency key, and replies
+  to the lead's email; a duplicate, a lead not added and a test send none. **Off until the privacy
+  page covers it:** each route answers 503 while its secret is missing or under 32 characters, and
+  the env schema has no length rule, so a bad value never stops the app from starting. The owner
+  sets the secrets only once the privacy page covers leads from ad forms, the rule SA-57 keeps for
+  following up unfinished signups; its wording is drafted for the owner's approval. Staging's edge
+  lets the three routes in without its password, by `POST` as it does Razorpay's and Resend's
+  webhooks and Meta's by `GET` too, for its handshake, for test leads only, and
+  `pnpm vps:probe staging` checks that they reach the app. **Later:** a poller for the leads Meta's
+  webhook misses (a form's leads read by time), since Meta stops retrying a delivery after 36 hours
+  and the route gives up on a lead the Graph API refuses for good. Tests: pgTAP 708 (75), 610 and
+  010; `tests/unit/lead-intake.test.ts` and `lead-intake-routes.test.ts`;
+  `tests/e2e/super-lead-intake.spec.ts`; and staging's exemptions and the probe's checks (one each
+  for the bridge's and Google's routes, two for Meta's) in `tests/unit/vps-kit.test.ts` and
+  `vps-probe.test.ts`.
+
+  **Bridge and platforms (owner, 2026-12-17):** Make, its organization in the EU region. Make's
+  sub-processor list of 12 December 2025 hosts an EU organization not on Enterprise in Ireland,
+  and puts the scenario database in Ireland for "EU customers", a term it doesn't define; Make is
+  asked which it means before the privacy wording is approved. Celonis, Inc., a US company, is the
+  contracting party (Make's Master Services Agreement, March 2026) and our processor: its Data
+  Processing Agreement (3 May 2024) forms part of that agreement, and its text sets no plan limit,
+  though secondary sources say paid plans only, so Make is asked to confirm it covers Free too. A
+  signed copy is to be kept, and the scenario is to keep data confidential and have no AI module.
+  Facebook and Instagram come through Make, Google Ads straight to the app; no LinkedIn or TikTok
+  for now, and the privacy page names no others. Meta and Google are not among Privacy 6.2's
+  providers, bound by contract to process data only for us: Meta's Lead Ads Terms (10 October 2025)
+  give no controller or processor role, and Google's ads controller terms call the parties
+  independent controllers, though whether they cover lead forms is unconfirmed; so Privacy 3.12
+  says the platform runs its form under its own terms and privacy policy and passes the entry to
+  us, and states no retention of theirs. No notice to Restaurant owners under Privacy 11.2, as
+  their data doesn't change; the page's "Last updated" date changes with the release. Setup:
+  docs/RUNBOOK.md, Setting up Make, until Make was dropped (below).
+
+  **Make dropped (owner, 2026-12-17):** the same day, the owner chose Meta's own webhook instead.
+  The owner won't pay for Make, and Make's support takes about 30 days to answer, too long for the
+  two written answers the privacy wording waited on. Meta's Lead Ads webhook needs no bridge and
+  costs nothing beyond the ads (no Meta page read prices the webhook or the lead reads, only their
+  rate limits), and puts no processor between Meta and us. So Facebook's and Instagram's leads
+  come straight from Meta (Meta's webhook, below); `/api/webhooks/leads` and its contract stay as
+  built, generic and off (503) while `LEADS_WEBHOOK_SECRET` is empty, for a bridge should a
+  platform ever need one. The privacy wording drops Make from 3.12, 6.2 and 6.5, drafted again for
+  the owner's approval, and Make's setup left the RUNBOOK.
+
+  **Meta's webhook (2026-12-17):** `GET /api/webhooks/meta-leads` answers Meta's verification of the
+  callback: `hub.mode=subscribe` with `hub.verify_token` equal to `META_LEADS_VERIFY_TOKEN`
+  (compared as a digest in constant time) gets `hub.challenge` back as `text/plain`, and anything
+  else a 403. `POST` takes Meta's notifications for the Page's `leadgen` field (an Instagram ad's
+  leads belong to its Facebook Page): `X-Hub-Signature-256`, the SHA-256 HMAC of the body's exact
+  bytes keyed with `META_LEADS_APP_SECRET`, is checked in constant time before anything is parsed
+  (401 without it, or wrong), and the body is capped at 1 MB, as Meta may batch up to 1,000 changes.
+  Each leadgen change names its lead by id only; an id that isn't 1 to 30 digits is skipped, so no
+  address is built from it. The route reads the lead from the Graph API, its version pinned in
+  `src/features/growth/meta.ts` (`v26.0`, the newest on Meta's versions page, its end not yet set),
+  with `META_LEADS_PAGE_TOKEN` and its `appsecret_proof` (so the app may require one), in 8 s at
+  most, asking for `field_data`, `platform`, `form_id`, `ad_id`, `ad_name`, `campaign_id` and
+  `campaign_name`. When Meta refuses those for a reason other than the token (Meta's guide wants
+  `ads_management` for a lead's ad fields, and its pages read don't list `platform`), the route asks
+  once more for `field_data` and `form_id`, and logs that it did. Answers are read by their
+  question's name in any case and spacing (`full_name`, else `first_name` and `last_name`;
+  `phone_number`, `phone`, `mobile_number` or `work_phone_number`; `email` or `work_email`; `city`;
+  `restaurant_name`, `restaurant` or `company_name`; `message`), as Meta's pages read don't name the
+  standard ones beyond `full_name` and `email`. The platform is `facebook` or `instagram` by the
+  lead's `fb` or `ig` (values from guides other than Meta's), else `meta`; the campaign and ad are
+  named where the token reads their names, else given by id (the ad's from the notification when the
+  lead has none), and the form by id. A lead with an answer starting `<test lead` is a test: Meta's
+  testing tool fills a test lead with dummy answers, though its pages don't name that marker (one
+  without it fails on the dummy mobile and is logged as not added). Then `intake_record_lead` as for
+  the other routes, the leadgen id as the external id. **Answers:** Meta sends a notification again
+  until it gets a 200, for up to 36 hours. So the route answers 200 once every change is dealt with,
+  including a lead the Graph API refuses for good (a token that no longer works, a missing
+  permission, a lead deleted): every try would meet the same refusal, and failing for 36 hours might
+  get the subscription turned off (Meta's pages don't say); such a lead is logged with Meta's codes,
+  which Sentry gets, to be added by hand from Meta's download. Only what a later try may get past
+  answers 5xx, at once, the changes after it coming again with the notification and those already
+  saved as duplicates: Meta not reached or not answering in time, its 5xx and 429, its "wait and
+  retry" and rate limit codes (1, 2, 4, 17, 32, 341, 368, 613 and the 80000s, from its error
+  handling and rate limiting pages) and an error it marks `is_transient` (503); the hourly cap
+  (503); a lead not saved (500). The log lines carry the leadgen id and Meta's HTTP status, codes,
+  error type and trace id: never the token, the address that holds it, Meta's message or a field of
+  the lead. **Off** (503) until all three values are set, 32 characters or more;
+  `META_GRAPH_API_URL` points the reads at the tests' stand-in. The setup (a Business app, a system
+  user's Page token, Live mode, App Review where Meta asks, the Leads Access Manager, staging's test
+  on a Page of its own, then production) is in docs/RUNBOOK.md, Setting up Meta's webhook. Tests:
+  `tests/unit/lead-intake-routes.test.ts` and `lead-intake.test.ts`, and
+  `tests/e2e/super-lead-intake.spec.ts`, which signs a notification with the test secret and has the
+  lead read from the stand-in Graph API of `tests/e2e/mock-apis.mjs`.
 
 ### 13e · Usage analytics
 
