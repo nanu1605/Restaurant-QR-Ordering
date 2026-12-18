@@ -1518,7 +1518,8 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     (VPS)), once the first night after production's first deploy (step 19) has run, the first
     night that holds the app's schema, and the WAL has been shipping for an hour.
 22. At the staging night (The server rehearsal and the cut-over, part 3):
-    `sudo app-apply menumesh site ~/incoming/menumesh.caddy` (the redaction file is in since
+    `sudo app-apply menumesh site ~/incoming/menumesh.caddy && rm ~/incoming/menumesh.caddy` (the
+    redaction file is in since
     step 9), then the origin test of authenticated origin pulls for its four hosts (part 3, step 1);
     then the admin's leak test (the server team's `edge.md` §6 with MenuMesh's own pieces, through a
     temporary `leaktest.menumesh.in` record, with a made-up 16-character `/t/` token, which the log
@@ -1878,7 +1879,8 @@ on the VPS, When to deploy), with no merge to `main` while it runs other than st
 Then, in order:
 
 1. **The site file** (First install, step 22; the redaction file is in since step 9):
-   `sudo app-apply menumesh site ~/incoming/menumesh.caddy`. Caddy serves the four hosts
+   `sudo app-apply menumesh site ~/incoming/menumesh.caddy && rm ~/incoming/menumesh.caddy`.
+   Caddy serves the four hosts
    from now on, but no record sends it anything yet. Then, on the server, the origin test of
    authenticated origin pulls for this zone (the server team's `edge.md` §6, step 4), which only
    now tests these hosts (First install, step 11). Each host `menumesh.caddy` serves, every block
@@ -2284,7 +2286,9 @@ The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026; done 16
      memory, the time it went live, from its new line in `deploys.log`
      (`sudo tail -1 /srv/menumesh/deploys.log`), the release and whether it stayed live: that is
      the owner's own note of the day, which a recovery on a new server goes by (Backups and restore
-     (VPS), Disaster recovery, steps 5 and 7).
+     (VPS), Disaster recovery, steps 5 and 7). `--since -1h` finds the `deploying` line only within
+     the hour of the deploy; later, give the window in UTC, as
+     `--since "2026-12-17 10:15:00 UTC" --until "2026-12-17 10:30:00 UTC"` around v1.2.0's.
 
   3. From this machine: `SMOKE_URL=https://menumesh.in EXPECTED_VERSION=<commit> pnpm smoke`.
 
@@ -4160,7 +4164,8 @@ and `LEADS_WEBHOOK_SECRET` for a bridge's, which stays empty.
    by `POST`, as it does Razorpay's and Resend's webhooks, and Meta's by `GET` too, for its
    handshake. The file goes to `~/incoming` from a commit that has them, after `pnpm vps:check` and
    `pnpm vps:edge` passed on it (Checking the kit here), then
-   `sudo app-apply menumesh site ~/incoming/menumesh.caddy`, and Caddy reloads. Then, from this
+   `sudo app-apply menumesh site ~/incoming/menumesh.caddy && rm ~/incoming/menumesh.caddy`, and
+   Caddy reloads, with no copy left in `~/incoming`. Then, from this
    machine, staging's pair typed at the prompt, as in the staging night (The server rehearsal and
    the cut-over, part 3, step 7):
 
