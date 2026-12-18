@@ -177,7 +177,7 @@ select is(
   (select row(purpose, description, plan_name, billing_cycle, period_first_day, gross_paise,
      discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise, sac)::text
    from pg_temp.invoice(:'fee_pay')),
-  row('setup_fee', 'MenuMesh setup fee (onboarding and printed QR codes)', null::text, null::text,
+  row('setup_fee', 'MenuMesh setup fee (onboarding)', null::text, null::text,
     null::date, 99900, 50000, 49900, 4491, 4491, 0, 58882, '998313')::text,
   'a setup fee of 999 less 500: the gross and the discount, then 499.00 + 44.91 + 44.91'
 );

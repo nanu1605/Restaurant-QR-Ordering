@@ -266,7 +266,7 @@ select is(
       || to_char(:'india_today'::date, 'FMDD Mon YYYY') || ' to '
       || to_char(:'india_today'::date + 364, 'FMDD Mon YYYY'))::text,
     row(null::text, null::text, null::boolean, null::boolean,
-      'MenuMesh setup fee (onboarding and printed QR codes)')::text
+      'MenuMesh setup fee (onboarding)')::text
   ],
   'the invoices: Growth for the year paid for, and the setup fee'
 );

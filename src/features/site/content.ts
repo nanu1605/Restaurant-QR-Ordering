@@ -425,11 +425,14 @@ const en = {
       signupLabel: '{cta}, then the {plan} plan',
       demoLabel: '{cta} for the {plan} plan',
     },
-    /** Self-serve signups set up for free (docs/DECISIONS.md W-10). */
+    /**
+     * Self-serve signups set up for free (docs/DECISIONS.md W-10); ours is online, and every
+     * restaurant prints its own QR codes (W-23).
+     */
     setupFee: {
       signup:
-        'Setting up yourself is free. Or we set up your menu and tables with you for a one-time {fee}, with printed QR codes for your tables.',
-      demo: 'One-time setup fee of {fee}: we set up your menu and tables with you, with printed QR codes for your tables.',
+        'Setting up yourself is free. Or we set up your menu and tables with you for a one-time {fee}, online on a Google Meet call, with no in-person visit. Either way, you print your table QR codes from your account.',
+      demo: 'One-time setup fee of {fee}: we set up your menu and tables with you online, on a Google Meet call, with no in-person visit. You print your table QR codes from your account.',
       /** {fee} above while platform_settings has a setup fee discount. */
       discounted: '{fee} (launch offer, usually {was})',
     },

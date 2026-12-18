@@ -59,8 +59,8 @@ export async function startSupportSession(
 }
 
 /**
- * In person, right after creating the restaurant: the owner's consent is
- * recorded and a 24-hour session starts (SA-51).
+ * On the setup call, right after creating the restaurant: the owner's consent is
+ * recorded and a 24-hour session starts (SA-51, W-23).
  */
 export async function startOnboardingSupportSession(
   restaurantId: string,

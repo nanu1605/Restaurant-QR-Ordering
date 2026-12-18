@@ -10,7 +10,7 @@ export default function TermsPage() {
   return (
     <>
       <h1>Terms of service</h1>
-      <p>Effective date: 2 December 2026 · Last updated: 2 December 2026</p>
+      <p>Effective date: 2 December 2026 · Last updated: 18 December 2026</p>
 
       <section>
         <h2>1. Preamble and acceptance</h2>
@@ -273,11 +273,11 @@ export default function TermsPage() {
           5.6 Platform administrator access. Authorised MenuMesh personnel may access a read-only
           support view of the Restaurant’s Account to provide support, investigate issues, ensure
           security, enforce these Terms or comply with law. When the owner allows it, in the Service
-          or in person while MenuMesh sets the Restaurant up, and for the time allowed, they may
-          also work in the Account as a manager would (for example, to set up the menu and tables),
-          but not create or void bills, record payments, act on orders, or change tax, invoice or
-          payment settings or the subscription. Every such access is logged. The Restaurant consents
-          to this access.
+          or on the setup call while MenuMesh sets the Restaurant up, and for the time allowed, they
+          may also work in the Account as a manager would (for example, to set up the menu and
+          tables), but not create or void bills, record payments, act on orders, or change tax,
+          invoice or payment settings or the subscription. Every such access is logged. The
+          Restaurant consents to this access.
         </p>
       </section>
 
@@ -314,10 +314,10 @@ export default function TermsPage() {
           MenuMesh sets up a Restaurant’s menu and tables with it, MenuMesh may charge a one-time
           setup fee, at the amount shown on our pricing page (menumesh.in/pricing) or stated in the
           payment link or Order Form sent to the Restaurant, plus GST, collected by a Razorpay
-          payment link or as in Section 6.6. The setup fee covers onboarding and printed QR codes
-          for the Restaurant’s tables, which MenuMesh hands over during onboarding. It does not
-          cover QR stands, which the Restaurant buys itself. The printed QR codes become the
-          property of the Restaurant when they are handed over, and risk passes then.
+          payment link or as in Section 6.6. The setup fee covers onboarding, which MenuMesh
+          provides online, on a Google Meet video call, and not at the Restaurant’s premises. It
+          does not cover printed QR codes or QR stands: the Restaurant prints its QR codes from its
+          Account and buys any stands itself.
         </p>
         <p>
           6.4 Taxes. All Fees are exclusive of Goods and Services Tax and other applicable taxes,
@@ -418,10 +418,7 @@ export default function TermsPage() {
           Subscription Period, unused tables or logins, downgrades, periods of read-only mode or
           suspension caused by the Restaurant, or non-use of the Service;
         </p>
-        <p>
-          (b) the setup fee is non-refundable once onboarding has begun or the printed QR codes have
-          been handed over;
-        </p>
+        <p>(b) the setup fee is non-refundable once onboarding has begun;</p>
         <p>
           (c) where MenuMesh terminates without cause under Section 15.3, or withdraws a core
           feature under Section 3.6, MenuMesh will refund the unused prepaid subscription Fees pro

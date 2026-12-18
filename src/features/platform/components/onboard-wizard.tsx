@@ -58,7 +58,7 @@ export function OnboardWizard({
   const [handover, setHandover] = useState<
     (OnboardHandover & { password: string; name: string }) | null
   >(null);
-  // In person, the owner may let the team set the restaurant up (docs/DECISIONS.md SA-51).
+  // On the setup call, the owner may let the team set the restaurant up (docs/DECISIONS.md SA-51, W-23).
   const [setupConsent, setSetupConsent] = useState(false);
   const [staffName, setStaffName] = useState('');
   const [staffNameError, setStaffNameError] = useState('');
