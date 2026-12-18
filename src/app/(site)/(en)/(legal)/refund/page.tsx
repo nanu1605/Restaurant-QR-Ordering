@@ -10,7 +10,7 @@ export default function RefundPage() {
   return (
     <>
       <h1>Refunds and cancellation</h1>
-      <p>Effective date: 2 December 2026 · Last updated: 2 December 2026</p>
+      <p>Effective date: 2 December 2026 · Last updated: 18 December 2026</p>
       <p>
         This page summarises how cancelling and refunds work for restaurants that pay for MenuMesh,
         a service of JAINAV INFOTECH PRIVATE LIMITED. The Terms of Service (menumesh.in/terms)
@@ -42,10 +42,7 @@ export default function RefundPage() {
           period, unused tables or logins, downgrades, time in read-only mode or suspension caused
           by the restaurant, or not using the service;
         </p>
-        <p>
-          (b) the one-time setup fee is non-refundable once onboarding has begun or the printed QR
-          codes have been handed over;
-        </p>
+        <p>(b) the one-time setup fee is non-refundable once onboarding has begun;</p>
         <p>
           (c) if we end a restaurant’s account without cause, or withdraw a core feature of a paid
           plan during a prepaid period, we refund the unused part of the prepaid subscription fees

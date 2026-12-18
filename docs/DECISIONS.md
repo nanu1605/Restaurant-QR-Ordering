@@ -2175,6 +2175,8 @@ of 16 findings were confirmed and fixed.
   tables and QR codes, so they pay no setup fee; the one-time fee stays for restaurants we set up
   (with printed QR codes), and `/pricing` says both once signup is open. Charging it at signup
   would also mean a payment before the trial, which the trial-first flow avoids.
+  _Superseded in part on 2026-12-18 by W-23: our setup is online, and every restaurant prints its
+  own QR codes._
 - **W-11 · Prices exclude GST, payments include it:** the owner confirmed that plan prices (and
   the setup fee) are before GST, and that autopay charges the price plus GST. `/pricing`, its
   FAQ and the home page's "Plans from …" say prices are before GST; the stored plan prices stay
@@ -2635,7 +2637,8 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   10. **QR codes:** the restaurant buys its own QR stands; MenuMesh provides printed QR codes,
       handed over during onboarding, with the setup fee. The shipping page and Terms 6.3 say so,
       and §14.1 no longer says the fee covers standees. The `/super` standee tracker (SA-84,
-      SA-85) is unchanged.
+      SA-85) is unchanged. _Superseded on 2026-12-18 by W-23: restaurants print their own QR
+      codes, and nothing is handed over._
   11. **Refunds:** the refund page is drawn from Terms 6.2 and 7.4 to 7.6.
   12. **Trials:** 14 days free on the Growth plan, as the website says; nothing is charged during
       the trial.
@@ -2676,6 +2679,20 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   endpoint left, and every page would fail. Another model needs that list checked first. Privacy
   6.2 says what this means for the data. Command Code's `x-cmd-zdr` stays in the code, but a key
   set for it again needs the policy changed first.
+
+- **W-23 · Setup online, and every restaurant prints its own QR codes:** on 18 December 2026 the
+  owner decided that our setup (the one-time setup fee, W-10) happens online, on a Google Meet
+  call, and that nobody visits the restaurant. With nobody there to hand printed QR codes over,
+  every restaurant, ours included, prints its own from Tables & QR (Print QR cards), and the fee
+  covers onboarding alone. So `/pricing`'s setup fee line says it in English and Hindi; Terms 6.3
+  and the refund clause (b), in the Terms and on the refund page, drop the printed QR codes, and
+  Terms 5.6 has the owner allow the team's work "on the setup call" in place of "in person" (Last
+  updated 18 December 2026 on the Terms, refund and shipping pages); the shipping page says
+  nothing is shipped; a new setup fee invoice reads `<trade name> setup fee (onboarding)`
+  (`private.insert_tax_invoice`, migration `20261218100000`), while issued ones keep theirs; and
+  `/super`'s audit label reads "Support access given at onboarding" (SA-51). The `/super` standee
+  tracker (SA-84, SA-85), and the onboarding checklist's QR step that a delivered standee ticks,
+  stay as they are for now.
 
 ## Brand refresh (after launch, from 2026-10-03)
 
@@ -3984,7 +4001,8 @@ stay at 13g, since nobody else gets `/super` before then.
   audited as such) and starts a 24-hour session at once; the handover offers "Set up in admin
   panel". It works only for a restaurant this team member created in the last hour that has
   never had a window; if it fails (another session open), the handover says why and can try
-  again. The create function shared with website signups is unchanged.
+  again. The create function shared with website signups is unchanged. _Since W-23 (2026-12-18)
+  onboarding is on a Google Meet call, so the owner agrees on the call; the flow is unchanged._
 - **SA-52 · The owner's view and the wording:** Settings has a "MenuMesh support access" card for
   the owner only: the consent text approved by the owner on 2026-10-15, the choice of hours, the
   open window (who is working, until when) with End access now, and the last 10 sessions with
@@ -4427,7 +4445,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   the plan and the days; a setup fee's `<trade name> setup fee (onboarding and printed QR codes)`.
   The owner's Payments list by Paid on, newest first, and Record payment and Send payment link say
   the invoice is issued when the money is recorded or paid, and that a wrong one can only be
-  credited.
+  credited. _Since W-23 (2026-12-18) a new setup fee's line reads
+  `<trade name> setup fee (onboarding)`; issued invoices keep theirs._
 - **SA-102 · Numbering:** two series a financial year, by India time: tax invoices
   `MM/2026-27/00001` and credit notes `CN/2026-27/00001`, 16 characters, Rule 46's most. Each holds
   99,999 numbers a year: past them `SERIES_FULL`, the document waits as pending (SA-101), and

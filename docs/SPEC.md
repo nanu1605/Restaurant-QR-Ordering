@@ -342,7 +342,7 @@ Edited only through `platform_update_settings` (Platform settings in `/super`), 
 |---|---|---|
 | id | uuid PK | |
 | restaurant_id | uuid → restaurants | one open window at a time |
-| consent | text | `owner` (Settings) or `onboarding` (in person, in the wizard) |
+| consent | text | `owner` (Settings) or `onboarding` (on the setup call, in the wizard) |
 | granted_by | uuid null → auth.users | the owner, or the team member for onboarding |
 | created_at, ends_at | timestamptz | the window: 1, 4 or 24 hours |
 | user_id, staff_name, started_at | null until used | the team member and the name the restaurant sees; one open session per team member |
@@ -1238,7 +1238,7 @@ Razorpay is used **only** to collect subscription fees from restaurants. Verify 
 | Growth | ₹899 | ₹8,990 | Unlimited | 15 | + Kitchen view, discounts, split payments, UPI QR on bill, advanced reports, **waiter report**, CSV export |
 | Pro | ₹1,799 | ₹17,990 | Unlimited | Unlimited | + remove "Powered by" branding, priority support; multi-outlet later |
 
-A one-time **setup fee** (₹999, with a ₹500 launch discount for now: `platform_settings.setup_fee_paise` and `setup_fee_discount_paise`, edited in `/super` → Platform settings, where the offer can also be given a last day; covers onboarding and printed QR codes for the tables, while the restaurant buys its own QR stands: docs/DECISIONS.md W-21) is charged only when the team sets a restaurant up, by a Razorpay Payment Link or recorded by hand (§14.5); self-serve signups pay none (docs/DECISIONS.md W-10). Trials default to the Growth plan so restaurants experience the full product.
+A one-time **setup fee** (₹999, with a ₹500 launch discount for now: `platform_settings.setup_fee_paise` and `setup_fee_discount_paise`, edited in `/super` → Platform settings, where the offer can also be given a last day; covers onboarding, given online on a Google Meet call, while the restaurant prints its own QR codes and buys its own QR stands: docs/DECISIONS.md W-21, W-23) is charged only when the team sets a restaurant up, by a Razorpay Payment Link or recorded by hand (§14.5); self-serve signups pay none (docs/DECISIONS.md W-10). Trials default to the Growth plan so restaurants experience the full product.
 
 ### 14.2 Feature keys (`plans.features` jsonb)
 

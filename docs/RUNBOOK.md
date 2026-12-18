@@ -549,9 +549,9 @@ Start support session**, give the name they will see, and you are in its admin p
 manager until the window ends; the banner has **End session**. Bills, payments, live service,
 Get help and the tax, invoice and UPI settings are refused; menu, tables and QR codes, waiters,
 waiter and kitchen logins and the restaurant's details work. Everything you change is listed for
-the owner. Tell them any password you set for a login. When onboarding in person, tick the owner's
-agreement on the wizard's last step instead: the session starts as soon as the restaurant is
-created. A team account that is also a restaurant login can't start sessions.
+the owner. Tell them any password you set for a login. When onboarding on the Google Meet call,
+tick the owner's agreement on the wizard's last step instead: the session starts as soon as the
+restaurant is created. A team account that is also a restaurant login can't start sessions.
 
 ## Failed subscription payments
 
@@ -4097,7 +4097,9 @@ End now takes the banner down everywhere at once.
 
 Standees (SA-84, SA-85): Restaurants → Standees lists every restaurant whose setup fee is paid.
 Mark each step as it happens (on the restaurant's Overview or in the list); Finance adds the
-cost. Delivered standees tick the QR step of the restaurant's onboarding checklist.
+cost. Delivered standees tick the QR step of the restaurant's onboarding checklist. Since
+18 December 2026 nothing new is printed or sent: setup is on a Google Meet call, and every
+restaurant prints its own QR codes (docs/DECISIONS.md W-23).
 
 Everyone after that is invited from Settings → Team (an Admin): the invite email needs
 `RESEND_API_KEY` and `EMAIL_FROM`, and without them the Admin sends the link shown on the page.
