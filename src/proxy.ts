@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { withDeviceCookie } from '@/features/ordering/device';
+import { isGoogleTagPath } from '@/features/site/google-ads';
 import { SITE_LANG_HEADER, siteLangOf } from '@/features/site/i18n';
 import { APP_DOMAIN, STAFF_PANEL_HEADER } from '@/lib/config';
 import { contentSecurityPolicy } from '@/lib/csp';
@@ -21,6 +22,8 @@ export async function proxy(request: NextRequest) {
     posthogHost: env.NEXT_PUBLIC_POSTHOG_KEY
       ? (env.NEXT_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com')
       : undefined,
+    // Google's domains only on the website pages its tag may load on (docs/DECISIONS.md W-24).
+    googleAds: isGoogleTagPath(request.nextUrl.pathname),
     dev: process.env.NODE_ENV === 'development',
   });
   request.headers.set('Content-Security-Policy', csp);

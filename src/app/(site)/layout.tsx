@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { SiteAnalytics } from '@/features/analytics/site-analytics';
+import { GoogleAdsTag } from '@/features/site/components/google-ads-tag';
 import { SiteMotion } from '@/features/site/components/motion';
 import { APP_NAME, INSTALLABLE } from '@/lib/config';
 
@@ -18,13 +19,15 @@ export const metadata: Metadata = {
 
 /**
  * The public website (docs/DECISIONS.md W-1): home, contact and the policies, in English, and in
- * Hindi under /hi. Each language's layout draws the header and footer (SiteChrome).
+ * Hindi under /hi. Each language's layout draws the header and footer (SiteChrome). Visits are
+ * counted without cookies (W-13); Google's tag is only for visitors from our Google ads (W-24).
  */
 export default function SiteLayout({ children }: LayoutProps<'/'>) {
   return (
     <SiteMotion>
       {children}
       <SiteAnalytics />
+      <GoogleAdsTag />
     </SiteMotion>
   );
 }

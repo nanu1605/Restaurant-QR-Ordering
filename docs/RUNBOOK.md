@@ -4099,11 +4099,10 @@ check the preview; for a test, choose one test restaurant. The email option need
 `RESEND_API_KEY` and `EMAIL_FROM`; without them the banner still shows and nobody is emailed.
 End now takes the banner down everywhere at once.
 
-Standees (SA-84, SA-85): Restaurants → Standees lists every restaurant whose setup fee is paid.
-Mark each step as it happens (on the restaurant's Overview or in the list); Finance adds the
-cost. Delivered standees tick the QR step of the restaurant's onboarding checklist. Since
-18 December 2026 nothing new is printed or sent: setup is on a Google Meet call, and every
-restaurant prints its own QR codes (docs/DECISIONS.md W-23).
+Standees: the tracker (SA-84, SA-85) is gone from `/super` since 19 December 2026
+(docs/DECISIONS.md SA-117). Setup is on a Google Meet call, and every restaurant prints its own
+QR codes (W-23), so nothing is printed, sent or tracked. Past standee changes still read well in
+the audit log (`standee.`).
 
 Everyone after that is invited from Settings → Team (an Admin): the invite email needs
 `RESEND_API_KEY` and `EMAIL_FROM`, and without them the Admin sends the link shown on the page.
@@ -4130,10 +4129,18 @@ and `LEADS_WEBHOOK_SECRET` for a bridge's, which stays empty.
    release, the same rule as SA-57's. Until then the routes answer 503. Staging takes test leads
    only: no live ad's form is ever connected to it.
 2. **The values**: staging's verify token and Google key apart from production's, each never used
-   before, made by the owner in Git Bash on their own machine (64 characters):
+   before, made by the owner in Git Bash on their own machine. Meta's verify token (64
+   characters):
 
    ```sh
    openssl rand -hex 32
+   ```
+
+   Google's key (48 characters), shorter because the Key box of a Google Ads lead form's webhook
+   takes at most 50 characters, and the route needs 32 or more:
+
+   ```sh
+   openssl rand -hex 24
    ```
 
    Meta gives the app secret and the Page token (Setting up Meta's webhook, steps 2 and 4). Each
@@ -4431,6 +4438,53 @@ offered there (Ad lead form is the intake's alone).
 - **Added, but no email came:** it goes to the support email in Platform settings, through Resend;
   with either missing, the web container's lines say `[leads] not emailed: …`.
 - **The same lead twice:** the second is a duplicate and adds nothing; the log keeps the first.
+
+## Google Ads conversions
+
+Google Ads counts two conversions from the website (docs/DECISIONS.md W-24): a demo request taken
+on `/contact` and a trial account made on `/signup/verify`. Google's tag loads only on
+`menumesh.in`'s website pages, not the policies, only for a visitor who came from one of our Google
+ads (`gclid`, `gbraid` or `wbraid` on the landing address, or a `_gcl_aw` or `_gcl_gb` cookie from
+an earlier click), and never under Do Not Track or Global Privacy Control. Other visitors, staging,
+local runs, menus and the panels never load it. Nothing goes into an env file.
+
+1. **The privacy page first.** The values below go in only once the privacy page's Google Ads
+   wording (3.13 and the lines that go with it) is approved by the owner and live in a release, or
+   ships in the same release.
+2. **The conversion actions** (done 2026-12-20), in Google Ads → **Goals** → **Conversions** →
+   **All conversions**, both website actions for `menumesh.in`, Primary, count **One**:
+   - "Demo request", category Submit lead form: the website action Google made with the Search
+     campaign's lead goal on 2026-12-18, renamed, made Primary and set to One.
+   - "Trial sign-up", category Sign-up: **+ New conversion** → **Conversions on a website** only
+     → **Save and continue** → **See all** → **Sign-up** → **Manually with code**, not
+     automatically (which picks up page loads and forms by itself).
+
+   An action's page → **Data sources** → **Show setup** → **Use Google Tag Manager** lists its
+   conversion ID (the tag id after `AW-`, the same for both) and its label. The event snippets
+   aren't added to the site: the code sends the events itself. Value stays Google's default (₹1
+   when none is sent; these screens offer no "no value"). Auto-tagging stays on (Admin → Account
+   settings), as it puts `gclid` on the ads' links. Enhanced conversions (Goals → Settings) and
+   the Google tag's user-provided data collection stay off.
+
+3. **The values** (set 2026-12-20): `GOOGLE_ADS_ID`, `DEMO_CONVERSION_LABEL` and
+   `SIGNUP_CONVERSION_LABEL` in `src/features/site/google-ads.ts`. They are public: every page that
+   loads the tag shows them. A placeholder there (`AW-0000000000`, or a label with `PLACEHOLDER` in
+   it) loads nothing or sends nothing. Then a normal release (Deploys on the VPS).
+4. **After the release**, in a normal browser without Do Not Track, Global Privacy Control or an ad
+   blocker:
+   - `https://menumesh.in/pricing?gclid=test-check`: DevTools → Network shows `gtag/js?id=AW-…`
+     from `www.googletagmanager.com`, Application → Cookies has `_gcl_aw` and `_gcl_au`, and the
+     console has no Content-Security-Policy errors. In a private window, `/pricing` without `gclid`
+     loads nothing from Google.
+   - `curl -sI https://menumesh.in/pricing | grep -i content-security-policy` names
+     `www.googletagmanager.com`; the same for `/login`, `/privacy` and `/t/DEMO0000TABLE001`
+     doesn't.
+   - Google's Tag Assistant (`tagassistant.google.com`) on `https://menumesh.in/?gclid=test-check`
+     shows the tag; a demo request sent from that tab shows the conversion event (the request lands
+     in `/super/leads` like any other).
+   - Google Ads → Goals → Conversions → All conversions: each action's Tracking status reads
+     Recording conversions once its first conversion from a real ad click arrives, which can take
+     a day; until then Awaiting conversions.
 
 ## Launching the website
 

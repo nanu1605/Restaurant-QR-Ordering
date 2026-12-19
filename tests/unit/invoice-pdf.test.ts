@@ -164,7 +164,7 @@ describe('a tax invoice', () => {
   it('prints the gross and the discount of a discounted setup fee paid by link', async () => {
     const pdf = await read(setupFeeInvoice());
     expectAll(pdf.text, [
-      'MenuMesh setup fee (onboarding and printed QR codes) 998313 ₹999.00 ₹500.00 ₹499.00',
+      'MenuMesh setup fee (onboarding) 998313 ₹999.00 ₹500.00 ₹499.00',
       'Payment mode: Razorpay payment link',
       'CGST @ 9% ₹44.91',
       'SGST @ 9% ₹44.91',
@@ -234,7 +234,7 @@ describe('a credit note', () => {
       'Refund mode: Bank transfer',
       'Refunded on: 9 Dec 2026',
       '# Description of service SAC Taxable value credited',
-      '1 MenuMesh setup fee (onboarding and printed QR codes) 998313 ₹254.24',
+      '1 MenuMesh setup fee (onboarding) 998313 ₹254.24',
       'Taxable value credited ₹254.24',
       'CGST @ 9% ₹22.88',
       'SGST @ 9% ₹22.88',

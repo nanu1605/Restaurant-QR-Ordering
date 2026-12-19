@@ -11,16 +11,8 @@ import {
   type AnnouncementInput,
 } from '@/features/announcements/announcements';
 import { announcementEmail } from '@/features/announcements/email';
-import {
-  nextStep,
-  readStandeeFilters,
-  standeePayload,
-  standeeSchema,
-  stepPatch,
-  type StandeeInput,
-} from '@/features/platform/standees';
 
-// Stop 14c: announcements and standees (docs/DECISIONS.md SA-82+).
+// Stop 14c: announcements (docs/DECISIONS.md SA-82, SA-83).
 
 describe('banners', () => {
   const banner = { title: 'New menu', body: 'Text', title_hi: 'नया मेन्यू', body_hi: 'पाठ' };
@@ -118,69 +110,5 @@ describe('the announcement form', () => {
     expect(email.html).toContain('<p>One &amp; two<br>lines</p>\n<p>Next</p>');
     expect(email.html).toContain('class="mm-button" href="https://menumesh.in/admin"');
     expect(email.text).toContain('Admin panel: https://menumesh.in/admin');
-  });
-});
-
-describe('standees', () => {
-  const form = (patch: Partial<StandeeInput> = {}): StandeeInput => ({
-    quantity: '4',
-    printedOn: '2026-10-10',
-    dispatchedOn: '',
-    deliveredOn: '',
-    installedOn: '',
-    vendor: '',
-    notes: '',
-    cost: '',
-    today: '2026-10-16',
-    ...patch,
-  });
-  const errors = (input: StandeeInput) => {
-    const parsed = standeeSchema.safeParse(input);
-    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join('.'));
-  };
-
-  it('keeps steps in order and not after today', () => {
-    expect(errors(form({ deliveredOn: '2026-10-09' }))).toEqual(['deliveredOn']);
-    expect(errors(form({ installedOn: '2026-10-17' }))).toEqual(['installedOn']);
-    expect(errors(form({ deliveredOn: '2026-10-12' }))).toEqual([]);
-    expect(errors(form({ quantity: '0' }))).toEqual(['quantity']);
-    expect(errors(form({ cost: 'lots' }))).toEqual(['cost']);
-  });
-
-  it('sends the record to managers and the cost to money roles', () => {
-    const value = standeeSchema.parse(form({ cost: '1,200.50', vendor: 'PrintCo' }));
-    expect(standeePayload(value, { manage: true, record: false })).toEqual({
-      quantity: 4,
-      printed_on: '2026-10-10',
-      dispatched_on: null,
-      delivered_on: null,
-      installed_on: null,
-      vendor: 'PrintCo',
-      notes: null,
-    });
-    expect(standeePayload(value, { manage: false, record: true })).toEqual({
-      cost_paise: 120050,
-    });
-  });
-
-  it('marks the next step', () => {
-    expect(nextStep('not_started')).toBe('start');
-    expect(nextStep('to_print')).toBe('printed');
-    expect(nextStep('delivered')).toBe('installed');
-    expect(nextStep('installed')).toBeNull();
-    expect(stepPatch('printed', '2026-10-16')).toEqual({
-      expected_status: 'printed',
-      dispatched_on: '2026-10-16',
-    });
-    expect(stepPatch('not_started', '2026-10-16')).toEqual({ expected_status: 'not_started' });
-  });
-
-  it('reads the tab from the address', () => {
-    expect(readStandeeFilters({ status: 'printed', page: '2' })).toEqual({
-      status: 'printed',
-      page: 2,
-    });
-    expect(readStandeeFilters({ status: 'open' })).toEqual({ status: undefined, page: 1 });
-    expect(readStandeeFilters({ status: 'lost' })).toEqual({ status: undefined, page: 1 });
   });
 });

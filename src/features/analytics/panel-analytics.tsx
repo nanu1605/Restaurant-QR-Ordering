@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 import { posthogHosts } from '@/lib/posthog-hosts';
 
-import { isWebsitePath } from './site-analytics';
+import { isWebsitePath } from './website-paths';
 
 type PanelAnalyticsProps = {
   /** The member (or platform admin) using the panel: an id, never a name or email. */

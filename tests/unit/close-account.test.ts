@@ -256,7 +256,7 @@ describe('MenuMesh’s tax invoices and credit notes in an export (SA-103)', () 
       'MM/2026-27/00001,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,899.00,80.91,80.91,0.00,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,300.00,,Issued,invoices/MM-2026-27-00001.pdf',
       'MM/2026-27/00002,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Foods LLP,27AAPFU0939F1ZV,Maharashtra,27,998313,899.00,0.00,0.00,161.82,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,0.00,,Being signed,',
       'MM/2026-27/00003,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,899.00,80.91,80.91,0.00,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,0.00,,Being signed,',
-      'MM/2026-27/00004,2026-12-04,MenuMesh setup fee (onboarding and printed QR codes),Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,499.00,44.91,44.91,0.00,588.82,UPI,,2026-12-04,0.00,MM/2026-27/00003,Issued,invoices/MM-2026-27-00004.pdf',
+      'MM/2026-27/00004,2026-12-04,MenuMesh setup fee (onboarding),Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,499.00,44.91,44.91,0.00,588.82,UPI,,2026-12-04,0.00,MM/2026-27/00003,Issued,invoices/MM-2026-27-00004.pdf',
       'MM/2026-27/00005,2026-12-04,"MenuMesh Growth plan subscription (monthly), 4 Dec 2026 to 3 Jan 2027",Sample Kitchen Private Limited,,Madhya Pradesh,23,998313,899.00,80.91,80.91,0.00,1060.82,Razorpay autopay,pay_SampleAutopay01,2026-12-04,0.00,,Being prepared,',
     ]);
     expect(lines(files['credit_notes.csv']!)).toEqual([

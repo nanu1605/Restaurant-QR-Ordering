@@ -5,7 +5,13 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 import type { SiteContent, SiteLang } from '../content';
-import { completeSignup, resendSignupCode } from '../signup-actions';
+import { reportTrialSignup } from '../google-ads';
+import {
+  completeSignup,
+  openNewRestaurant,
+  resendSignupCode,
+  type VerifyFormState,
+} from '../signup-actions';
 import { Field } from './contact-form';
 import { SiteLink } from './site-link';
 
@@ -85,7 +91,18 @@ function CodeForm({
   onPassword: (password: string) => void;
   restartHref: string;
 }) {
-  const [result, action, pending] = useActionState(completeSignup, null);
+  const [result, action, pending] = useActionState(
+    async (previous: VerifyFormState, formData: FormData): Promise<VerifyFormState> => {
+      const made = await completeSignup(previous, formData);
+      if (!made?.created) return made;
+      // The trial account exists now: counted for Google Ads only with its tag loaded, for a
+      // visitor from our ads (docs/DECISIONS.md W-24), before the owner is signed in and taken
+      // to the panel.
+      await reportTrialSignup();
+      return openNewRestaurant(made, formData);
+    },
+    null,
+  );
   // Controlled, so the form's reset after each answer doesn't clear them.
   const [code, setCode] = useState('');
   const form = useRef<HTMLFormElement>(null);
