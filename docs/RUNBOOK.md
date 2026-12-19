@@ -4130,10 +4130,18 @@ and `LEADS_WEBHOOK_SECRET` for a bridge's, which stays empty.
    release, the same rule as SA-57's. Until then the routes answer 503. Staging takes test leads
    only: no live ad's form is ever connected to it.
 2. **The values**: staging's verify token and Google key apart from production's, each never used
-   before, made by the owner in Git Bash on their own machine (64 characters):
+   before, made by the owner in Git Bash on their own machine. Meta's verify token (64
+   characters):
 
    ```sh
    openssl rand -hex 32
+   ```
+
+   Google's key (48 characters), shorter because the Key box of a Google Ads lead form's webhook
+   takes at most 50 characters, and the route needs 32 or more:
+
+   ```sh
+   openssl rand -hex 24
    ```
 
    Meta gives the app secret and the Page token (Setting up Meta's webhook, steps 2 and 4). Each
