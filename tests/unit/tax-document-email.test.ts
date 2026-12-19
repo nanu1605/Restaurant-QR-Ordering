@@ -394,9 +394,7 @@ describe('the emails', () => {
       setupFeeInvoice({ paymentSource: 'manual', paymentMode: 'upi', paidAt: null }),
       `${APP}/`,
     );
-    expect(text).toContain(
-      'It is for ₹588.82: MenuMesh setup fee (onboarding and printed QR codes).',
-    );
+    expect(text).toContain('It is for ₹588.82: MenuMesh setup fee (onboarding).');
     expect(text).not.toContain('Razorpay');
     expect(text).toContain('Subscription page: https://menumesh.test/admin/subscription');
   });

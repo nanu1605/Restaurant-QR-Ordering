@@ -132,7 +132,7 @@ export function setupFeeInvoice(overrides: Partial<InvoiceSnapshot> = {}): Invoi
     id: '2b3c4d5e-6f7a-4b1c-9d2e-4f5a6b7c8d9e',
     number: 'MM/2026-27/00003',
     purpose: 'setup_fee',
-    description: 'MenuMesh setup fee (onboarding and printed QR codes)',
+    description: 'MenuMesh setup fee (onboarding)',
     grossPaise: 99900,
     discountPaise: 50000,
     taxablePaise: 49900,
