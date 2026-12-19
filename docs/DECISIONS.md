@@ -2692,7 +2692,8 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   (`private.insert_tax_invoice`, migration `20261218100000`), while issued ones keep theirs; and
   `/super`'s audit label reads "Support access given at onboarding" (SA-51). The `/super` standee
   tracker (SA-84, SA-85), and the onboarding checklist's QR step that a delivered standee ticks,
-  stay as they are for now. _The tracker was retired on 2026-12-19 (SA-117)._
+  stay as they are for now. _The tracker was retired on 2026-12-19 (SA-117), and the QR step now
+  reads "QR codes downloaded or printed"._
 
 ## Brand refresh (after launch, from 2026-10-03)
 
@@ -4955,8 +4956,9 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   updated) and the audit filter's `standee.` suggestion, so past rows still read well. The
   onboarding checklist's SQL rule (`private.restaurants_onboarding`, SA-41) still counts a
   delivered or installed standee for the QR step: left alone, since nothing records one now, so
-  only a record made before the retirement can tick it. Closing an account still clears standee
-  notes (SA-97).
+  only a record made before the retirement can tick it. The step itself reads "QR codes
+  downloaded or printed", without "or delivered". Closing an account still clears standee notes
+  (SA-97).
 
 ### 14d · System health
 
