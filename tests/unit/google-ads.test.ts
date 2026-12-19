@@ -88,31 +88,35 @@ describe('who gets Google’s tag', () => {
     expect(shouldLoadGoogleTag({ ...visit, dnt: true }, REAL_ID)).toBe(false);
     expect(shouldLoadGoogleTag({ ...visit, pathname: '/privacy' }, REAL_ID)).toBe(false);
     expect(shouldLoadGoogleTag({ ...visit, pathname: '/t/DEMO0000TABLE001' }, REAL_ID)).toBe(false);
-    // The placeholder id, as committed until the real one is filled in.
-    expect(shouldLoadGoogleTag(visit)).toBe(false);
+    // A placeholder id loads nothing; the committed id is the real one.
+    expect(shouldLoadGoogleTag(visit, 'AW-0000000000')).toBe(false);
+    expect(shouldLoadGoogleTag(visit)).toBe(true);
   });
 
-  it('tells placeholders from real values', async () => {
+  it('tells placeholders from real values, and has the real ones', async () => {
     const { isConfigured, GOOGLE_ADS_ID, DEMO_CONVERSION_LABEL, SIGNUP_CONVERSION_LABEL } =
       await fresh();
     expect(isConfigured(REAL_ID)).toBe(true);
     expect(isConfigured('AbC-D_efG-h12_34-567')).toBe(true);
-    for (const value of [
-      'AW-0000000000',
-      GOOGLE_ADS_ID,
-      DEMO_CONVERSION_LABEL,
-      SIGNUP_CONVERSION_LABEL,
-    ])
+    for (const value of ['AW-0000000000', 'DEMO_LABEL_PLACEHOLDER', 'SIGNUP_LABEL_PLACEHOLDER'])
       expect(isConfigured(value), value).toBe(false);
+    expect(GOOGLE_ADS_ID).toMatch(/^AW-\d{9,11}$/);
+    expect(isConfigured(GOOGLE_ADS_ID)).toBe(true);
+    for (const label of [DEMO_CONVERSION_LABEL, SIGNUP_CONVERSION_LABEL]) {
+      expect(isConfigured(label), label).toBe(true);
+      expect(label).toMatch(/^[\w-]{10,40}$/);
+    }
+    expect(DEMO_CONVERSION_LABEL).not.toBe(SIGNUP_CONVERSION_LABEL);
   });
 
-  it('loads nothing while the id is the placeholder, even for an ad click on menumesh.in', async () => {
+  it('loads it with the committed id for an ad click on menumesh.in', async () => {
     const google = await fresh();
     expect(window.location.href).toBe('https://menumesh.in/pricing?gclid=ad-click');
     google.startGoogleTagIfFromAd();
-    expect(google.googleTagLoaded()).toBe(false);
-    expect(window.dataLayer).toBeUndefined();
-    expect(document.querySelector('script')).toBeNull();
+    expect(google.googleTagLoaded()).toBe(true);
+    expect(document.querySelector('script')?.getAttribute('src')).toBe(
+      `https://www.googletagmanager.com/gtag/js?id=${google.GOOGLE_ADS_ID}`,
+    );
   });
 });
 
@@ -215,14 +219,29 @@ describe('conversions', () => {
     }
   });
 
-  it('sends no conversion whose label is still the placeholder', async () => {
+  it('sends no conversion whose label is a placeholder', async () => {
     const google = await fresh();
     google.startGoogleTag(REAL_ID);
     const gtag = vi.fn();
     window.gtag = gtag;
+    await google.reportConversion('DEMO_LABEL_PLACEHOLDER');
+    await google.reportConversion('SIGNUP_LABEL_PLACEHOLDER');
+    expect(gtag).not.toHaveBeenCalled();
+  });
+
+  it('sends a demo request and a trial account to their own actions', async () => {
+    const google = await fresh();
+    google.startGoogleTag(REAL_ID);
+    const gtag = vi.fn((...args: unknown[]) => {
+      (args[2] as { event_callback: () => void }).event_callback();
+    });
+    window.gtag = gtag;
     await google.reportDemoRequest();
     await google.reportTrialSignup();
-    expect(gtag).not.toHaveBeenCalled();
+    expect(gtag.mock.calls.map((call) => (call[2] as { send_to: string }).send_to)).toEqual([
+      `${google.GOOGLE_ADS_ID}/${google.DEMO_CONVERSION_LABEL}`,
+      `${google.GOOGLE_ADS_ID}/${google.SIGNUP_CONVERSION_LABEL}`,
+    ]);
   });
 });
 

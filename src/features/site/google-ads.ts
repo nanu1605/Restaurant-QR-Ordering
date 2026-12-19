@@ -10,15 +10,16 @@ import { APP_DOMAIN } from '@/lib/config';
  */
 
 /**
- * The Google Ads tag id and each conversion action's label (Google Ads → Goals → Conversions →
- * the action → Tag setup). Public values: they are in every page that loads the tag. While the
- * id is its placeholder nothing loads, and a label still its placeholder sends no conversion.
+ * The Google Ads tag id and the labels of its conversion actions "Demo request" and "Trial
+ * sign-up" (Google Ads → Goals → Conversions → the action → Data sources → Show setup). Public
+ * values: they are in every page that loads the tag. A placeholder in their place
+ * (`AW-0000000000`, or a label with `PLACEHOLDER` in it) loads nothing and sends no conversion.
  */
-export const GOOGLE_ADS_ID = 'AW-0000000000';
-export const DEMO_CONVERSION_LABEL = 'DEMO_LABEL_PLACEHOLDER';
-export const SIGNUP_CONVERSION_LABEL = 'SIGNUP_LABEL_PLACEHOLDER';
+export const GOOGLE_ADS_ID = 'AW-18640655326';
+export const DEMO_CONVERSION_LABEL = 'wgACCOWots8dEN6nx7hF';
+export const SIGNUP_CONVERSION_LABEL = 'C-fdCPrVl9AdEN6nx7hF';
 
-/** False while a value above is still its placeholder. */
+/** False for a placeholder. */
 export const isConfigured = (value: string) => !/^AW-0+$|PLACEHOLDER/.test(value);
 
 /** The countries of the European Economic Area, the United Kingdom and Switzerland (ISO 3166). */

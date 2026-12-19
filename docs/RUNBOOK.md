@@ -4451,22 +4451,25 @@ local runs, menus and the panels never load it. Nothing goes into an env file.
 1. **The privacy page first.** The values below go in only once the privacy page's Google Ads
    wording (3.13 and the lines that go with it) is approved by the owner and live in a release, or
    ships in the same release.
-2. **The conversion actions**, by the owner, in Google Ads → **Goals** → **Conversions** →
-   **Summary** → **New conversion action** → **Website**, for `menumesh.in`, set up by hand with
-   code, not automatically (which picks up page loads and forms by itself):
-   - "Demo request": category Submit lead form, count **One**;
-   - "Trial sign-up": category Sign-up, count **One**.
+2. **The conversion actions** (done 2026-12-20), in Google Ads → **Goals** → **Conversions** →
+   **All conversions**, both website actions for `menumesh.in`, Primary, count **One**:
+   - "Demo request", category Submit lead form: the website action Google made with the Search
+     campaign's lead goal on 2026-12-18, renamed, made Primary and set to One.
+   - "Trial sign-up", category Sign-up: **+ New conversion** → **Conversions on a website** only
+     → **Save and continue** → **See all** → **Sign-up** → **Manually with code**, not
+     automatically (which picks up page loads and forms by itself).
 
-   Each shows an event snippet with `send_to: 'AW-…/…'`: before the slash the tag id, the same for
-   both, after it that action's label. The snippets aren't added to the site: the code sends the
-   events itself. Auto-tagging stays on (Admin → Account settings), as it puts `gclid` on the ads'
-   links. Enhanced conversions (Goals → Settings) and the Google tag's user-provided data
-   collection stay off.
+   An action's page → **Data sources** → **Show setup** → **Use Google Tag Manager** lists its
+   conversion ID (the tag id after `AW-`, the same for both) and its label. The event snippets
+   aren't added to the site: the code sends the events itself. Value stays Google's default (₹1
+   when none is sent; these screens offer no "no value"). Auto-tagging stays on (Admin → Account
+   settings), as it puts `gclid` on the ads' links. Enhanced conversions (Goals → Settings) and
+   the Google tag's user-provided data collection stay off.
 
-3. **The values**, in one commit: `GOOGLE_ADS_ID`, `DEMO_CONVERSION_LABEL` and
+3. **The values** (set 2026-12-20): `GOOGLE_ADS_ID`, `DEMO_CONVERSION_LABEL` and
    `SIGNUP_CONVERSION_LABEL` in `src/features/site/google-ads.ts`. They are public: every page that
-   loads the tag shows them. While the id is `AW-0000000000` nothing loads, and a label still its
-   placeholder sends nothing. Then a normal release (Deploys on the VPS).
+   loads the tag shows them. A placeholder there (`AW-0000000000`, or a label with `PLACEHOLDER` in
+   it) loads nothing or sends nothing. Then a normal release (Deploys on the VPS).
 4. **After the release**, in a normal browser without Do Not Track, Global Privacy Control or an ad
    blocker:
    - `https://menumesh.in/pricing?gclid=test-check`: DevTools → Network shows `gtag/js?id=AW-…`
@@ -4479,9 +4482,9 @@ local runs, menus and the panels never load it. Nothing goes into an env file.
    - Google's Tag Assistant (`tagassistant.google.com`) on `https://menumesh.in/?gclid=test-check`
      shows the tag; a demo request sent from that tab shows the conversion event (the request lands
      in `/super/leads` like any other).
-   - Google Ads → Goals → Conversions → Summary: each action reads Recording conversions once its
-     first conversion from a real ad click arrives, which can take a day; until then it may read
-     Unverified or No recent conversions.
+   - Google Ads → Goals → Conversions → All conversions: each action's Tracking status reads
+     Recording conversions once its first conversion from a real ad click arrives, which can take
+     a day; until then Awaiting conversions.
 
 ## Launching the website
 

@@ -2709,9 +2709,9 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
     - the visit came from a Google ad: `gclid`, `gbraid` or `wbraid` on the visit's first page
       (kept in memory, as it leaves the address once the visitor moves on), or a `_gcl_aw` or
       `_gcl_gb` cookie from an earlier click;
-    - `GOOGLE_ADS_ID` is not its placeholder (`AW-0000000000`). The id and the two labels are
-      public and filled in by a later one-line commit; a label still its placeholder sends
-      nothing.
+    - `GOOGLE_ADS_ID` is not a placeholder (`AW-0000000000`). The id and the two labels are
+      public; they came from the account's "Demo request" and "Trial sign-up" actions on
+      2026-12-20, and a label left a placeholder would send nothing.
   - **Settings**, queued before the tag loads: consent mode's defaults grant `ad_storage` and
     `ad_user_data` and deny `ad_personalization` and `analytics_storage`, and deny all four in the
     EEA, the UK and Switzerland (32 ISO codes), where the tag runs without cookies;
