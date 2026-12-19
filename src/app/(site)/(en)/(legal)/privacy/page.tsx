@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p>Effective date: 2 December 2026 · Last updated: 17 December 2026</p>
+      <p>Effective date: 2 December 2026 · Last updated: 20 December 2026</p>
 
       <section>
         <h2>1. Who we are and what this Policy covers</h2>
@@ -45,8 +45,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           Security and fraud-prevention records, platform administrator logs, product analytics on
-          staff and admin screens, and visit counts on our website: MenuMesh decides why the data is
-          used, as Data Fiduciary.
+          staff and admin screens, visit counts on our website, and counts of the demo requests and
+          trials our Google ads bring: MenuMesh decides why the data is used, as Data Fiduciary.
         </p>
         <p>
           1.4 Where the Restaurant is the Data Fiduciary, it is responsible for how it uses your
@@ -191,7 +191,23 @@ export default function PrivacyPage() {
           to contact you about MenuMesh.
         </p>
         <p>
-          3.13 People who sign up. The sign-up form asks for your restaurant’s name, city, address,
+          3.13 Visitors from our Google ads. Only if you reach our website by clicking one of our
+          Google ads, or come back within 90 days of doing so, and your browser doesn’t send Do Not
+          Track or Global Privacy Control, our website’s pages load Google’s tag (Google Ads). It
+          keeps a reference to your ad click in first-party cookies on menumesh.in, and may keep a
+          copy in browser storage (Section 5), so that when you send a demo request, or confirm a
+          sign-up and so start your free trial, it can tell Google Ads which ad brought you. That is
+          how we see which of our ads work. Google receives the ad click’s reference, the page’s
+          address and that a demo request was sent or a trial started, and, as with any visit to
+          Google, your IP address and browser details. It never receives what you type into our
+          forms, or your name, email or mobile number. We don’t use it for personalised advertising
+          or to show you our ads again (remarketing). In the European Economic Area, the United
+          Kingdom and Switzerland it keeps nothing on your device. Visitors who didn’t come from one
+          of our Google ads never load it, and neither do our policy pages, Diners’ ordering pages,
+          or staff, owner and admin screens.
+        </p>
+        <p>
+          3.14 People who sign up. The sign-up form asks for your restaurant’s name, city, address,
           pincode and menu style, its FSSAI licence number, its GSTIN if it has one, a photo of its
           front, and your name, email and mobile number. We email you a code to confirm the address.
           Until you enter it, we keep these details for at most 7 days, with a keyed hash of your IP
@@ -202,12 +218,12 @@ export default function PrivacyPage() {
           from, and the website that sent you, with your restaurant.
         </p>
         <p>
-          3.14 Support requests. When you ask for help in the Service, we keep your request: its
+          3.15 Support requests. When you ask for help in the Service, we keep your request: its
           topic, your message, a screenshot if you add one, and the phone number or email you want
           us to use.
         </p>
         <p>
-          3.15 We do not intentionally collect sensitive personal data such as health, financial
+          3.16 We do not intentionally collect sensitive personal data such as health, financial
           account, biometric, religious or caste information. If such information is typed into
           free-text fields (such as order notes or waiter-profile notes), it is handled as part of
           that field and not used for any other purpose.
@@ -257,6 +273,13 @@ export default function PrivacyPage() {
           clicked, campaign tags and the referring website. Legal basis: voluntarily provided for
           the specified purpose (Section 7(a)); nothing is collected when your browser sends Do Not
           Track or Global Privacy Control.
+        </p>
+        <p>
+          Learning which of our Google ads bring demo requests and free trials. Data used: the
+          reference of your click on our ad, the page’s address, and that a demo request was sent or
+          a trial started. Legal basis: voluntarily provided for the specified purpose (Section
+          7(a)); only for visitors who came from one of our Google ads, and nothing is collected
+          when your browser sends Do Not Track or Global Privacy Control.
         </p>
         <p>
           Error monitoring and troubleshooting. Data used: technical error reports. Legal basis:
@@ -346,10 +369,21 @@ export default function PrivacyPage() {
           browser storage (Section 3.10).
         </p>
         <p>
+          Website visitors who came from one of our Google ads, outside the European Economic Area,
+          the United Kingdom and Switzerland: Google’s first-party cookies _gcl_au, and _gcl_aw or
+          _gcl_gb, set on our website’s pages by Google’s tag, which may keep a copy in browser
+          storage. Purpose: keeps the reference of your ad click, so that a demo request or a trial
+          started later is counted for that ad (Section 3.13). Duration: 90 days. Requests to Google
+          also carry Google’s own cookies on its domains, if your browser allows them, under
+          Google’s privacy policy.
+        </p>
+        <p>
           5.1 Diners’ ordering pages use only the cookies needed to order (the device ID) and those
           that remember your choice of language or of a light or dark look, with no analytics,
-          advertising or tracking cookies. If you block or delete the device cookie, ordering and
-          cancelling may not work.
+          advertising or tracking cookies. They never load Google’s tag: if you once came to our
+          website from one of our Google ads, its cookies stay in your browser, but ordering pages
+          don’t read or use them. If you block or delete the device cookie, ordering and cancelling
+          may not work.
         </p>
         <p>
           5.2 Analytics on staff, owner and admin screens runs whenever those screens are used: the
@@ -358,7 +392,11 @@ export default function PrivacyPage() {
           support@menumesh.in or to the Grievance Officer. Browser ad-blockers or tracking
           protection also stop analytics entirely without affecting the Service. The visit counts on
           our website (Section 3.10) keep nothing on your device and stop when your browser sends Do
-          Not Track or Global Privacy Control.
+          Not Track or Global Privacy Control. Google’s tag for visitors from our Google ads
+          (Section 3.13) stops under Do Not Track or Global Privacy Control too; blocking cookies
+          for menumesh.in, or an ad blocker or tracking protection, also stops it keeping or sending
+          your ad click, without affecting the website or the Service. Staff, owner and admin
+          screens never load it.
         </p>
       </section>
 
@@ -417,27 +455,37 @@ export default function PrivacyPage() {
           it flags for up to 90 days). Location: outside India.
         </p>
         <p>
-          6.3 Legal and safety disclosures. We may disclose personal data where required by law, a
+          6.3 Google, for our Google ads. For a visitor who came from one of our Google ads (Section
+          3.13), Google’s tag sends Google the ad click’s reference, the page’s address, that a demo
+          request was sent or a trial started, the visitor’s IP address and browser details. Google
+          is not one of the providers above: it decides how it uses this data, as an independent
+          controller, under its own terms and privacy policy (policies.google.com/privacy). With our
+          settings it doesn’t use it to personalise ads. Google LLC is a US company, and the data
+          can be processed outside India.
+        </p>
+        <p>
+          6.4 Legal and safety disclosures. We may disclose personal data where required by law, a
           court order, or a lawful request from a government agency or law-enforcement authority,
           including under Section 69 of the Information Technology Act, 2000 and the DPDP Act; to
           enforce our Terms; or to protect the rights, property or safety of MenuMesh, Users or the
           public.
         </p>
         <p>
-          6.4 Business transfers. If MenuMesh is involved in a merger, acquisition, restructuring or
+          6.5 Business transfers. If MenuMesh is involved in a merger, acquisition, restructuring or
           sale of assets, personal data may be transferred to the successor, which will be bound by
           this Policy or a policy at least as protective.
         </p>
         <p>
-          6.5 Transfers outside India. Some providers above process data outside India (error
-          reports and analytics in the EU; emails sent from Japan by Resend, a US company; menu
-          photos and dish names with the menu-reading providers; our encrypted backups in
-          Cloudflare’s Asia-Pacific region; and traffic through Cloudflare’s worldwide network).
-          Section 16 of the DPDP Act permits such transfers except to countries restricted by
-          notification of the Central Government. We will not transfer personal data to any
-          restricted country, and we will comply with any conditions the Government prescribes. We
-          limit what is sent abroad: analytics is masked and pseudonymous, error reports exclude
-          user details, backups are encrypted with a key that stays with us, and menu photos should
+          6.6 Transfers outside India. Some providers above, and Google (Section 6.3), process data
+          outside India (error reports and analytics in the EU; emails sent from Japan by Resend, a
+          US company; menu photos and dish names with the menu-reading providers; our encrypted
+          backups in Cloudflare’s Asia-Pacific region; traffic through Cloudflare’s worldwide
+          network; and what Google receives for our Google ads). Section 16 of the DPDP Act permits
+          such transfers except to countries restricted by notification of the Central Government.
+          We will not transfer personal data to any restricted country, and we will comply with any
+          conditions the Government prescribes. We limit what is sent abroad: analytics is masked
+          and pseudonymous, Google receives nothing typed into our forms, error reports exclude user
+          details, backups are encrypted with a key that stays with us, and menu photos should
           contain no personal data and are deleted from our storage 7 days after the import ends.
         </p>
       </section>
@@ -496,6 +544,10 @@ export default function PrivacyPage() {
           sign-in records (Section 3.8) while the login exists.
         </p>
         <p>Product analytics: up to 12 months.</p>
+        <p>
+          Google’s ad-click cookies (Section 5): 90 days on your device. What Google receives for
+          our Google ads is kept under Google’s own policy (Section 6.3).
+        </p>
         <p>Error reports: up to 90 days.</p>
         <p>Grievance and rights-request records: 3 years from closure of the request.</p>
         <p>
@@ -615,9 +667,11 @@ export default function PrivacyPage() {
           Logins may be held only by persons aged 18 or above. Diners under 18 should order with a
           parent, guardian or the adult paying the bill. We do not knowingly collect identifying
           data from children, and we do not carry out tracking, behavioural monitoring or targeted
-          advertising directed at anyone, including children. If you believe a child’s personal data
-          has been provided to us, contact the Grievance Officer and we will take appropriate
-          action.
+          advertising directed at children, nor behavioural monitoring or targeted advertising
+          directed at anyone. Counting which of our Google ads bring demo requests and trials
+          (Section 3.13) is not used to profile anyone or to choose the ads they see. If you believe
+          a child’s personal data has been provided to us, contact the Grievance Officer and we will
+          take appropriate action.
         </p>
         <p>
           10.2 Staff data. Restaurants enter the names and, optionally, the mobile numbers and other
