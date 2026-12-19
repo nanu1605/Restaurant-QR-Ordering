@@ -4439,6 +4439,50 @@ offered there (Ad lead form is the intake's alone).
   with either missing, the web container's lines say `[leads] not emailed: …`.
 - **The same lead twice:** the second is a duplicate and adds nothing; the log keeps the first.
 
+## Google Ads conversions
+
+Google Ads counts two conversions from the website (docs/DECISIONS.md W-24): a demo request taken
+on `/contact` and a trial account made on `/signup/verify`. Google's tag loads only on
+`menumesh.in`'s website pages, not the policies, only for a visitor who came from one of our Google
+ads (`gclid`, `gbraid` or `wbraid` on the landing address, or a `_gcl_aw` or `_gcl_gb` cookie from
+an earlier click), and never under Do Not Track or Global Privacy Control. Other visitors, staging,
+local runs, menus and the panels never load it. Nothing goes into an env file.
+
+1. **The privacy page first.** The values below go in only once the privacy page's Google Ads
+   wording (3.13 and the lines that go with it) is approved by the owner and live in a release, or
+   ships in the same release.
+2. **The conversion actions**, by the owner, in Google Ads → **Goals** → **Conversions** →
+   **Summary** → **New conversion action** → **Website**, for `menumesh.in`, set up by hand with
+   code, not automatically (which picks up page loads and forms by itself):
+   - "Demo request": category Submit lead form, count **One**;
+   - "Trial sign-up": category Sign-up, count **One**.
+
+   Each shows an event snippet with `send_to: 'AW-…/…'`: before the slash the tag id, the same for
+   both, after it that action's label. The snippets aren't added to the site: the code sends the
+   events itself. Auto-tagging stays on (Admin → Account settings), as it puts `gclid` on the ads'
+   links. Enhanced conversions (Goals → Settings) and the Google tag's user-provided data
+   collection stay off.
+
+3. **The values**, in one commit: `GOOGLE_ADS_ID`, `DEMO_CONVERSION_LABEL` and
+   `SIGNUP_CONVERSION_LABEL` in `src/features/site/google-ads.ts`. They are public: every page that
+   loads the tag shows them. While the id is `AW-0000000000` nothing loads, and a label still its
+   placeholder sends nothing. Then a normal release (Deploys on the VPS).
+4. **After the release**, in a normal browser without Do Not Track, Global Privacy Control or an ad
+   blocker:
+   - `https://menumesh.in/pricing?gclid=test-check`: DevTools → Network shows `gtag/js?id=AW-…`
+     from `www.googletagmanager.com`, Application → Cookies has `_gcl_aw` and `_gcl_au`, and the
+     console has no Content-Security-Policy errors. In a private window, `/pricing` without `gclid`
+     loads nothing from Google.
+   - `curl -sI https://menumesh.in/pricing | grep -i content-security-policy` names
+     `www.googletagmanager.com`; the same for `/login`, `/privacy` and `/t/DEMO0000TABLE001`
+     doesn't.
+   - Google's Tag Assistant (`tagassistant.google.com`) on `https://menumesh.in/?gclid=test-check`
+     shows the tag; a demo request sent from that tab shows the conversion event (the request lands
+     in `/super/leads` like any other).
+   - Google Ads → Goals → Conversions → Summary: each action reads Recording conversions once its
+     first conversion from a real ad click arrives, which can take a day; until then it may read
+     Unverified or No recent conversions.
+
 ## Launching the website
 
 Production keeps its current build until the owner's legal texts and contact details are ready

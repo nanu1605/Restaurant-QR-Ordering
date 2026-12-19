@@ -2695,6 +2695,78 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   stay as they are for now. _The tracker was retired on 2026-12-19 (SA-117), and the QR step now
   reads "QR codes downloaded or printed"._
 
+- **W-24 · Google Ads conversions, for visitors from our Google ads only (2026-12-19):** the owner
+  approved a Google tag so Google Ads can count demo requests and trial sign-ups, with a privacy
+  policy update. Everything else on the website stays as W-13 has it.
+  - **Who gets the tag.** `src/features/site/google-ads.ts` loads Google's tag (gtag.js from
+    `www.googletagmanager.com`) only when all of these hold:
+    - a website page (`isWebsitePath`, now in `src/features/analytics/website-paths.ts` so the
+      proxy can use it), but not the policies: every menu and the login pages link to them, a
+      Diner who once clicked our ad would otherwise get the tag there, and nothing is counted on
+      them;
+    - the host is exactly `menumesh.in`, so staging, local runs and tests never load it;
+    - neither Do Not Track nor Global Privacy Control (`doNotTrack()`);
+    - the visit came from a Google ad: `gclid`, `gbraid` or `wbraid` on the visit's first page
+      (kept in memory, as it leaves the address once the visitor moves on), or a `_gcl_aw` or
+      `_gcl_gb` cookie from an earlier click;
+    - `GOOGLE_ADS_ID` is not its placeholder (`AW-0000000000`). The id and the two labels are
+      public and filled in by a later one-line commit; a label still its placeholder sends
+      nothing.
+  - **Settings**, queued before the tag loads: consent mode's defaults grant `ad_storage` and
+    `ad_user_data` and deny `ad_personalization` and `analytics_storage`, and deny all four in the
+    EEA, the UK and Switzerland (32 ISO codes), where the tag runs without cookies;
+    `ads_data_redaction` on, `url_passthrough` off; the config has `allow_google_signals` and
+    `allow_ad_personalization_signals` off. No remarketing, no enhanced conversions, and nothing a
+    visitor types goes to Google. No consent banner: the basis is the visit counts' (DPDP Act
+    Section 7(a), W-21.2), with Do Not Track and Global Privacy Control as the visitor's no.
+  - **Loading.** No inline snippet: the queue and `gtag()` are set up in the site's own bundle,
+    which adds the script element, so the page's nonce and `'strict-dynamic'` let it run, as
+    Razorpay Checkout and Turnstile are loaded; no `next/script`, whose nonce would have to come
+    from the server for a decision only the browser can make. `GoogleAdsTag` in the `(site)`
+    layout checks on every website page. The tag runs only on the pages it may load on: moving
+    with it loaded to any other page (a policy, the login, a panel, a menu: by a link, a redirect
+    or the back button) loads that page afresh without it, once a conversion in flight is sent
+    (at most 1.5 s).
+  - **Conversions**, only with the tag loaded, once per page load, with nothing but `send_to`:
+    - a demo request, in `contact-form.tsx` once `submitLead` took it (`DEMO_CONVERSION_LABEL`);
+    - a trial (`SIGNUP_CONVERSION_LABEL`), on `/signup/verify` once the restaurant exists. The
+      code step's server action used to make the restaurant, sign the owner in and redirect
+      straight into the panel, so the website had no moment after the account was made. It is
+      split: `completeSignup` makes the restaurant and changes no cookie, so it returns to the
+      form; the form reports the trial (waiting up to 1.5 s); then `openNewRestaurant` signs the
+      owner in with the password just chosen, ends the signup and redirects as before. Kept apart
+      because changing a cookie in an action redraws the page, and the code page sends a finished
+      signup back to /signup. Every signup takes one more round trip.
+  - **The Content-Security-Policy** (`src/lib/csp.ts`, from `src/proxy.ts` by `isGoogleTagPath`)
+    adds Google's domains only on the pages the tag may load on, as Google's CSP guide lists them
+    for Google Ads (read 2026-12-19), with `www.google.co.in` as our visitors' country domain:
+    `script-src` `www.googletagmanager.com`, `www.googleadservices.com`, `www.google.com` (for
+    browsers without `'strict-dynamic'`, as Razorpay's and Turnstile's hosts are); `img-src`
+    those first two and `googleads.g.doubleclick.net`, `pagead2.googlesyndication.com`,
+    `www.google.com`, `www.google.co.in`; `connect-src` the same and `ad.doubleclick.net`;
+    `frame-src` `www.googletagmanager.com`. Not `td.doubleclick.net` or `bid.g.doubleclick.net`:
+    their frames are for remarketing. Menus, the panels, the login and the policies keep their
+    policy byte for byte.
+  - **Privacy page** (Last updated 20 December 2026, bumped if released later): a new 3.13
+    (Visitors from our Google ads), so 3.14 to 3.16 move up one; the purpose and its basis in 4
+    (Section 7(a), as for visit counts); Google's cookies (`_gcl_au`, and `_gcl_aw` or `_gcl_gb`,
+    90 days) in 5, with "nothing to count visits" still true of PostHog; 5.1 says ordering pages
+    never load the tag or read its cookies, which stay in the browser of someone who once clicked
+    our ad; 5.2 how to opt out (Do Not Track, Global Privacy Control, blocking cookies, ad
+    blockers); a new 6.3: Google is not among 6.2's providers, as its ads terms make it an
+    independent controller, so 6.4 to 6.6 move up one; Google in 6.6's transfers and in 7's
+    retention; and 10.1 now promises no tracking of children and no behavioural monitoring or
+    targeted advertising of anyone, since counting our ads' conversions is tracking of a kind.
+    The menu's notice and Privacy 2.2 ("no ad or tracking cookies") stay true of ordering pages.
+    The wording needs the owner's approval before the real id goes in.
+  - **Google Ads**: two conversion actions (a demo request, a sign-up), counting one per click,
+    with enhanced conversions and the Google tag's user-provided data collection left off
+    (RUNBOOK, Google Ads conversions).
+  - **Tests:** unit `google-ads.test.ts` (who gets the tag, settings, conversions, leaving it
+    behind) and `csp.test.ts` (the policy changes only on those pages); end-to-end
+    `site-google-ads.spec.ts` (the policies by page, and no tag on a test host even with an ad
+    click); `subscription.spec.ts` runs the split signup.
+
 ## Brand refresh (after launch, from 2026-10-03)
 
 The owner finalized the logo: a white "M" in an orange hexagon (`#FF6606`), with a wordmark
