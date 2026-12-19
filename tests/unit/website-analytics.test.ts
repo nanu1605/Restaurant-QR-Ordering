@@ -8,7 +8,8 @@ import {
   setVisitorId,
 } from '@/features/analytics/attribution';
 import { captureServerEvent, parseAttribution } from '@/features/analytics/server';
-import { ctaClick, isWebsitePath, SITE_POSTHOG_OPTIONS } from '@/features/analytics/site-analytics';
+import { ctaClick, SITE_POSTHOG_OPTIONS } from '@/features/analytics/site-analytics';
+import { isWebsitePath } from '@/features/analytics/website-paths';
 
 // Website analytics and where a visit came from (docs/DECISIONS.md W-13).
 

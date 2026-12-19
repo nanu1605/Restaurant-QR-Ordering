@@ -6,16 +6,7 @@ import { useEffect } from 'react';
 import { posthogHosts } from '@/lib/posthog-hosts';
 
 import { doNotTrack, rememberLanding, setVisitorId } from './attribution';
-
-/** A website address without the /hi of a Hindi page. */
-const withoutHindi = (pathname: string) => pathname.replace(/^\/hi(?=\/|$)/, '') || '/';
-
-/** The website's own pages, also under /hi: home, its sections, sign-up and the policies. */
-export function isWebsitePath(pathname: string) {
-  return /^\/(features|pricing|demo|contact|signup(\/verify)?|terms|privacy|refund|shipping)?$/.test(
-    withoutHindi(pathname),
-  );
-}
+import { isWebsitePath, withoutHindi } from './website-paths';
 
 /**
  * Only website pages are counted: a diner can reach the policies from the menu, and a visitor
