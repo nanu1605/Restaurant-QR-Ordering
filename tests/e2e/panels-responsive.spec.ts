@@ -143,9 +143,8 @@ test('the platform admin money, insights and team pages fit every screen', async
     '/super/settings/team',
     // Offers (14b).
     '/super/settings/offers',
-    // Announcements and standees (14c).
+    // Announcements (14c).
     '/super/settings/announcements',
-    '/super/standees',
     // System health (14d).
     '/super/system',
   ];

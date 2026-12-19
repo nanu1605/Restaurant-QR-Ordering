@@ -4099,11 +4099,10 @@ check the preview; for a test, choose one test restaurant. The email option need
 `RESEND_API_KEY` and `EMAIL_FROM`; without them the banner still shows and nobody is emailed.
 End now takes the banner down everywhere at once.
 
-Standees (SA-84, SA-85): Restaurants → Standees lists every restaurant whose setup fee is paid.
-Mark each step as it happens (on the restaurant's Overview or in the list); Finance adds the
-cost. Delivered standees tick the QR step of the restaurant's onboarding checklist. Since
-18 December 2026 nothing new is printed or sent: setup is on a Google Meet call, and every
-restaurant prints its own QR codes (docs/DECISIONS.md W-23).
+Standees: the tracker (SA-84, SA-85) is gone from `/super` since 19 December 2026
+(docs/DECISIONS.md SA-117). Setup is on a Google Meet call, and every restaurant prints its own
+QR codes (W-23), so nothing is printed, sent or tracked. Past standee changes still read well in
+the audit log (`standee.`).
 
 Everyone after that is invited from Settings → Team (an Admin): the invite email needs
 `RESEND_API_KEY` and `EMAIL_FROM`, and without them the Admin sends the link shown on the page.

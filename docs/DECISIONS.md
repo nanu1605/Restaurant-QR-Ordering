@@ -2692,7 +2692,7 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
   (`private.insert_tax_invoice`, migration `20261218100000`), while issued ones keep theirs; and
   `/super`'s audit label reads "Support access given at onboarding" (SA-51). The `/super` standee
   tracker (SA-84, SA-85), and the onboarding checklist's QR step that a delivered standee ticks,
-  stay as they are for now.
+  stay as they are for now. _The tracker was retired on 2026-12-19 (SA-117)._
 
 ## Brand refresh (after launch, from 2026-10-03)
 
@@ -4937,14 +4937,26 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   fee is paid without any (Not started), by status with counts, the longest waiting first, with
   the day the setup fee was paid: that is its link to the setup-fee payment, without a column. A
   restaurant's Overview has a Standees section, and one click marks the next step today; it is
-  refused if someone changed the record since the page loaded (`STANDEE_CHANGED`).
+  refused if someone changed the record since the page loaded (`STANDEE_CHANGED`). _Superseded on
+  2026-12-19 by SA-117 (after W-23): the tracker is gone from `/super`; its data stays._
 - **SA-85 · Who works on standees:** everyone with restaurants.view sees the tracker and the
   section; restaurants.manage (Admin, Sales) makes and changes the record; the cost is money
   (owner's choice, 2026-10-15), seen with money.view and set with money.record (Admin, Finance),
   so Finance changes only an existing record's cost and Sales never sees it.
   `platform_save_standees` checks each part. Changes are audited (`standee.created`,
   `standee.updated` with what changed), and those rows are the team's: owners and managers don't
-  see them.
+  see them. _Superseded on 2026-12-19 by SA-117: nobody works on standees in `/super` now._
+- **SA-117 · The standee tracker retired (2026-12-19):** after W-23 nothing is printed or handed
+  over, so `/super` drops the tracker: the Standees page (`/super/standees`) and its nav entry,
+  the Standees section of a restaurant's Overview, and the code only they used (`standees.ts`,
+  `standee-actions.ts`, `standees-section.tsx`, their two reads and the `STANDEE_CHANGED`
+  message). The database is untouched, with no migration: the `standees` table, its three
+  functions and pgTAP 660 stay for history, and so do the audit labels (Standees started, Standees
+  updated) and the audit filter's `standee.` suggestion, so past rows still read well. The
+  onboarding checklist's SQL rule (`private.restaurants_onboarding`, SA-41) still counts a
+  delivered or installed standee for the QR step: left alone, since nothing records one now, so
+  only a record made before the retirement can tick it. Closing an account still clears standee
+  notes (SA-97).
 
 ### 14d · System health
 

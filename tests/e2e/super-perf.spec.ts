@@ -31,7 +31,6 @@ const PATHS = [
   '/super/settings/team',
   '/super/settings/offers',
   '/super/settings/announcements',
-  '/super/standees',
   '/super/system',
   '/super/restaurants?manager=none',
   '/super/restaurants?onboarding=stuck',

@@ -19,7 +19,7 @@ describe('the navigation by role', () => {
     ).toEqual([
       [null, ['Home']],
       ['Money', ['Subscriptions']],
-      ['Restaurants', ['Restaurants', 'Standees']],
+      ['Restaurants', ['Restaurants']],
       ['Growth', ['Leads', 'Funnel']],
       ['Insights', ['Usage']],
     ]);

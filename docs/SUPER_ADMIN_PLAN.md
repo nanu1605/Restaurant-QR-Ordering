@@ -67,7 +67,6 @@ Grouped sidebar (fixed from `lg`, the existing sheet below that). Top bar: searc
 |             | Razorpay check                | `/super/money/razorpay`                                    | 14a   |
 | Restaurants | Restaurants                   | `/super/restaurants`                                       | 12d   |
 |             | Support inbox                 | `/super/support`                                           | 13b   |
-|             | Standees                      | `/super/standees`                                          | 14c   |
 | Growth      | Leads                         | `/super/leads`                                             | 13d   |
 |             | Funnel                        | `/super/funnel`                                            | 13d   |
 | Insights    | Usage                         | `/super/usage`                                             | 13e   |
@@ -95,20 +94,20 @@ Built in 12a, roles added in 13g.
 - One check for every platform function and page: SQL `private.require_platform_permission(p_permission text)` returning `private.platform_admin_context` (it wraps `private.current_platform_admin()`, so the MFA rules stay), and TS `requirePlatformPermission(permission)` wrapping `requirePlatformAdmin()`.
 - Until 13g every platform admin holds every permission. 12a switches all existing platform functions and pages to these checks, so 13g only adds roles.
 
-| Permission            | Allows                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| `restaurants.view`    | Restaurants list and pages, subscription state and paid-till, search, support view                |
-| `restaurants.manage`  | Onboard, suspend and unsuspend, extend trial, change plan, notes, tags, account manager, standees |
-| `restaurants.support` | Support inbox, support sessions, reset a restaurant owner's password, menu import                 |
-| `restaurants.close`   | Export a restaurant's data, close accounts                                                        |
-| `money.view`          | Money numbers on Home, Payments, Dues, Revenue, Finance, lifetime-paid amounts                    |
-| `money.record`        | Manual payments, payment links, cancel autopay, refunds, credits, free days                       |
-| `growth.manage`       | Leads, Funnel, abandoned signups                                                                  |
-| `insights.view`       | Usage                                                                                             |
-| `settings.manage`     | Platform settings, plans, offers, overrides, announcements, webhook reprocess                     |
-| `team.manage`         | Team members and roles                                                                            |
-| `system.view`         | System health, webhooks list                                                                      |
-| `audit.view`          | Audit log                                                                                         |
+| Permission            | Allows                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| `restaurants.view`    | Restaurants list and pages, subscription state and paid-till, search, support view      |
+| `restaurants.manage`  | Onboard, suspend and unsuspend, extend trial, change plan, notes, tags, account manager |
+| `restaurants.support` | Support inbox, support sessions, reset a restaurant owner's password, menu import       |
+| `restaurants.close`   | Export a restaurant's data, close accounts                                              |
+| `money.view`          | Money numbers on Home, Payments, Dues, Revenue, Finance, lifetime-paid amounts          |
+| `money.record`        | Manual payments, payment links, cancel autopay, refunds, credits, free days             |
+| `growth.manage`       | Leads, Funnel, abandoned signups                                                        |
+| `insights.view`       | Usage                                                                                   |
+| `settings.manage`     | Platform settings, plans, offers, overrides, announcements, webhook reprocess           |
+| `team.manage`         | Team members and roles                                                                  |
+| `system.view`         | System health, webhooks list                                                            |
+| `audit.view`          | Audit log                                                                               |
 
 Roles (13g): **Admin** has everything. **Finance**: restaurants.view, money.view, money.record, audit.view. **Sales**: restaurants.view, restaurants.manage, growth.manage, insights.view. **Support**: restaurants.view, restaurants.support, insights.view, system.view.
 
@@ -296,7 +295,7 @@ In order:
 
 1. Menu added (at least 5 active items)
 2. Tables created (at least 1 active table)
-3. QR codes downloaded or printed (§4.3; from 14c a delivered standee also counts)
+3. QR codes downloaded or printed (§4.3; from 14c a delivered standee also counts, and still does for one recorded before the tracker was retired, docs/DECISIONS.md SA-117)
 4. Team added (a staff login other than the restaurant owner, or a waiter profile)
 5. First QR order (an accepted customer order)
 6. First bill
@@ -331,7 +330,7 @@ Attribution by `acquisition_channel`, and for website arrivals by `utm_source` a
 | 14. Finance and operations | 14a   | GST invoices and credit notes, refunds recorded, the Razorpay check, files for the CA             |
 |                            | 14a-2 | Refunds through Razorpay's API, settlement reconciliation, costs, free days                       |
 |                            | 14b   | Offers, custom prices, per-restaurant overrides, beta flags                                       |
-|                            | 14c   | Announcements, standee tracker                                                                    |
+|                            | 14c   | Announcements, standee tracker (retired 2026-12-19)                                               |
 |                            | 14d   | System health                                                                                     |
 |                            | 14e   | Close account: data export and deletion                                                           |
 
@@ -675,7 +674,7 @@ Built 2026-10-16 (docs/DECISIONS.md SA-82 to SA-85). An announcement's email goe
 Ships:
 
 - **Announcements** (`/super/settings/announcements`): title and text in English, optional Hindi for Hindi logins; audience (everyone, plans, cities or chosen restaurants); panels (admin, worker or both); start and end; dismissible or not; optional email to restaurant owners. Shown as a banner in the chosen panels, with dismissals per user, a preview, and audit rows.
-- **Standees** (`/super/standees`): for each restaurant, the number of standees (default: active tables), status To print, Printed, Dispatched, Delivered, Installed with dates, vendor, cost and notes, linked to the setup-fee payment. Filters by status. The restaurant page shows it, and Delivered completes the QR step of the onboarding checklist.
+- **Standees** (`/super/standees`): for each restaurant, the number of standees (default: active tables), status To print, Printed, Dispatched, Delivered, Installed with dates, vendor, cost and notes, linked to the setup-fee payment. Filters by status. The restaurant page shows it, and Delivered completes the QR step of the onboarding checklist. _Retired from `/super` on 2026-12-19 (docs/DECISIONS.md SA-117, after W-23): every restaurant prints its own QR codes; the table and its functions stay for history._
 
 Acceptance:
 

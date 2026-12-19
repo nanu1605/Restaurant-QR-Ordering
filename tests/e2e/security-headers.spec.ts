@@ -114,9 +114,8 @@ test('the platform admin pages run under the policy without violations', async (
     '/super/settings/team',
     // Offers (14b).
     '/super/settings/offers',
-    // Announcements and standees (14c).
+    // Announcements (14c).
     '/super/settings/announcements',
-    '/super/standees',
     // System health, with Sentry and the versions streamed in (14d).
     '/super/system',
     // A restaurant's Overview (its chart) and Billing.

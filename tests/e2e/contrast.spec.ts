@@ -137,7 +137,7 @@ test('platform admin money and insights', async ({ page }) => {
   expect(await sweep(page, paths)).toEqual([]);
 });
 
-test('platform admin settings and standees', async ({ page }) => {
+test('platform admin settings', async ({ page }) => {
   test.slow();
   await logInAsPlatformAdmin(page, await createPlatformAdmin('contrast-settings'));
   const paths = [
@@ -145,9 +145,8 @@ test('platform admin settings and standees', async ({ page }) => {
     '/super/settings/team',
     // Offers (14b).
     '/super/settings/offers',
-    // Announcements and standees (14c).
+    // Announcements (14c).
     '/super/settings/announcements',
-    '/super/standees',
     // System health (14d).
     '/super/system',
   ];
