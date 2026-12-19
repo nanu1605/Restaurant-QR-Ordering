@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isGoogleTagPath } from '@/features/site/google-ads';
 import { contentSecurityPolicy } from '@/lib/csp';
 
 const directives = (policy: string) =>
@@ -79,6 +80,82 @@ describe('content security policy (docs/DECISIONS.md P9-9)', () => {
       }),
     );
     expect(off['connect-src']!.join(' ')).not.toMatch(/sentry|posthog/);
+  });
+
+  it('adds Google’s tag and Google Ads only on the website pages the tag may load on', () => {
+    const base = {
+      nonce: 'n',
+      appUrl: 'https://menumesh.in',
+      supabaseUrl: 'https://x.supabase.co',
+      sentryDsn: 'https://abc@o12.ingest.de.sentry.io/34',
+      posthogHost: 'https://eu.i.posthog.com',
+      dev: false,
+    };
+    const today = contentSecurityPolicy(base);
+    // Menus, panels, the login and the policies keep the policy byte for byte (W-24).
+    for (const path of [
+      '/t/DEMO0000TABLE001',
+      '/admin',
+      '/admin/subscription',
+      '/staff',
+      '/super',
+      '/login',
+      '/privacy',
+      '/terms',
+      '/refund',
+      '/shipping',
+    ]) {
+      expect(contentSecurityPolicy({ ...base, googleAds: isGoogleTagPath(path) }), path).toBe(
+        today,
+      );
+    }
+
+    const before = directives(today);
+    for (const path of ['/', '/pricing', '/contact', '/signup', '/signup/verify', '/hi/pricing']) {
+      const policy = directives(
+        contentSecurityPolicy({ ...base, googleAds: isGoogleTagPath(path) }),
+      );
+      expect(policy['script-src'], path).toEqual([
+        ...before['script-src']!,
+        'https://www.googletagmanager.com',
+        'https://www.googleadservices.com',
+        'https://www.google.com',
+      ]);
+      expect(policy['img-src'], path).toEqual([
+        ...before['img-src']!,
+        'https://www.googletagmanager.com',
+        'https://www.googleadservices.com',
+        'https://googleads.g.doubleclick.net',
+        'https://pagead2.googlesyndication.com',
+        'https://www.google.com',
+        'https://www.google.co.in',
+      ]);
+      expect(policy['connect-src'], path).toEqual([
+        ...before['connect-src']!,
+        'https://www.googletagmanager.com',
+        'https://www.googleadservices.com',
+        'https://googleads.g.doubleclick.net',
+        'https://pagead2.googlesyndication.com',
+        'https://www.google.com',
+        'https://www.google.co.in',
+        'https://ad.doubleclick.net',
+      ]);
+      expect(policy['frame-src'], path).toEqual([
+        ...before['frame-src']!,
+        'https://www.googletagmanager.com',
+      ]);
+      // Nothing else moves: scripts still need the nonce, and nothing may frame the site.
+      for (const name of Object.keys(before).filter(
+        (key) => !['script-src', 'img-src', 'connect-src', 'frame-src'].includes(key),
+      )) {
+        expect(policy[name], `${path} ${name}`).toEqual(before[name]);
+      }
+      expect(policy['script-src']).toContain("'strict-dynamic'");
+    }
+    // Eval in development stays last.
+    expect(
+      contentSecurityPolicy({ ...base, dev: true, googleAds: true }).match(/script-src [^;]+/)![0],
+    ).toMatch(/https:\/\/www\.google\.com 'unsafe-eval'$/);
   });
 
   it('upgrades requests only when the app itself is on https', () => {

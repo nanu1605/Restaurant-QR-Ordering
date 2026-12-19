@@ -12,6 +12,7 @@ import { attributionField } from '@/features/analytics/attribution';
 
 import { submitLead, type LeadFormState } from '../actions';
 import type { SiteContent, SiteLang } from '../content';
+import { reportDemoRequest } from '../google-ads';
 import { TurnstileWidget } from './turnstile-widget';
 
 type State = { result: LeadFormState; round: number };
@@ -35,10 +36,12 @@ export function ContactForm({
   defaultPlan?: string;
 }) {
   const [{ result, round }, action, pending] = useActionState(
-    async (previous: State, formData: FormData): Promise<State> => ({
-      result: await submitLead(previous.result, attributionField(formData)),
-      round: previous.round + 1,
-    }),
+    async (previous: State, formData: FormData): Promise<State> => {
+      const result = await submitLead(previous.result, attributionField(formData));
+      // Counted for Google Ads only with its tag loaded, for a visitor from our ads (W-24).
+      if (result?.ok) void reportDemoRequest();
+      return { result, round: previous.round + 1 };
+    },
     { result: null, round: 0 },
   );
   const [checked, setChecked] = useState(false);

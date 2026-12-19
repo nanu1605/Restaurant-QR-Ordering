@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 import type { SiteContent, SiteLang } from '../content';
+import { reportTrialSignup } from '../google-ads';
 import {
   completeSignup,
   openNewRestaurant,
@@ -93,8 +94,12 @@ function CodeForm({
   const [result, action, pending] = useActionState(
     async (previous: VerifyFormState, formData: FormData): Promise<VerifyFormState> => {
       const made = await completeSignup(previous, formData);
-      // Made: now sign the owner in and open the panel.
-      return made?.created ? openNewRestaurant(made, formData) : made;
+      if (!made?.created) return made;
+      // The trial account exists now: counted for Google Ads only with its tag loaded, for a
+      // visitor from our ads (docs/DECISIONS.md W-24), before the owner is signed in and taken
+      // to the panel.
+      await reportTrialSignup();
+      return openNewRestaurant(made, formData);
     },
     null,
   );
