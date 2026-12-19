@@ -5,7 +5,12 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 import type { SiteContent, SiteLang } from '../content';
-import { completeSignup, resendSignupCode } from '../signup-actions';
+import {
+  completeSignup,
+  openNewRestaurant,
+  resendSignupCode,
+  type VerifyFormState,
+} from '../signup-actions';
 import { Field } from './contact-form';
 import { SiteLink } from './site-link';
 
@@ -85,7 +90,14 @@ function CodeForm({
   onPassword: (password: string) => void;
   restartHref: string;
 }) {
-  const [result, action, pending] = useActionState(completeSignup, null);
+  const [result, action, pending] = useActionState(
+    async (previous: VerifyFormState, formData: FormData): Promise<VerifyFormState> => {
+      const made = await completeSignup(previous, formData);
+      // Made: now sign the owner in and open the panel.
+      return made?.created ? openNewRestaurant(made, formData) : made;
+    },
+    null,
+  );
   // Controlled, so the form's reset after each answer doesn't clear them.
   const [code, setCode] = useState('');
   const form = useRef<HTMLFormElement>(null);

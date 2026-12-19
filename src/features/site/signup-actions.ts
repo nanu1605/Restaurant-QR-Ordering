@@ -84,6 +84,8 @@ export type VerifyFormState = {
   /** The sign-up is over: only starting again, or logging in, helps. */
   restart?: 'signup' | 'login';
   fieldErrors?: Partial<Record<'code' | 'password', string>>;
+  /** The restaurant is made: step 3 (openNewRestaurant) signs the owner in. */
+  created?: true;
 } | null;
 
 export type ResendState = {
@@ -284,7 +286,11 @@ async function createRestaurant(
   }
 }
 
-/** Step 2: the code and a password; creates the restaurant and signs the owner in. */
+/**
+ * Step 2: the code and a password create the restaurant. Nothing here changes a cookie, so the
+ * form gets `created` back and, before step 3 signs the owner in, can tell Google Ads of the
+ * trial (docs/DECISIONS.md W-24).
+ */
 export async function completeSignup(
   _previous: VerifyFormState,
   formData: FormData,
@@ -355,7 +361,6 @@ export async function completeSignup(
     p_restaurant_id: restaurant.restaurantId,
   });
   if (finished.error) console.error('[signup] could not finish a signup', finished.error);
-  await clearSignupCookie();
   after(() =>
     captureServerEvent(
       'signup_completed',
@@ -380,14 +385,42 @@ export async function completeSignup(
     );
   }
 
+  return { created: true };
+}
+
+/**
+ * Step 3, right after step 2 made the restaurant: signs the owner in with the password just
+ * chosen, ends the signup and opens autopay. Kept apart from step 2 because changing cookies
+ * there would redraw the code page, which sends a finished signup back to /signup.
+ */
+export async function openNewRestaurant(
+  _previous: VerifyFormState,
+  formData: FormData,
+): Promise<VerifyFormState> {
+  const lang = parseSiteLang(formData.get('lang'));
+  const id = await signupIdFromCookie();
+  if (!id) redirect(sitePath(lang, '/signup'));
+  const { data: signup } = await createAdminClient()
+    .from('site_signups')
+    .select('email, details, verified_at')
+    .eq('id', id)
+    .maybeSingle();
+  // Only a signup step 2 finished; anything else can still log in by hand.
+  if (!signup?.verified_at) redirect('/login');
+  await clearSignupCookie();
+
   const supabase = await createClient();
-  const signIn = await supabase.auth.signInWithPassword({ email, password: parsed.data.password });
+  const signIn = await supabase.auth.signInWithPassword({
+    email: signup.email,
+    password: String(formData.get('password') ?? ''),
+  });
   if (signIn.error) {
     // The restaurant exists; the owner can still log in by hand.
     console.error('[signup] sign-in after signup failed', signIn.error);
     redirect('/login');
   }
 
+  const details = signup.details as StoredDetails;
   const query = new URLSearchParams({ welcome: '1', cycle: details.cycle });
   if (details.planCode) query.set('plan', details.planCode);
   redirect(`/admin/subscription?${query}`);
