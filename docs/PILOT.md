@@ -61,7 +61,9 @@ Before the first pilot:
       below).
 - [x] Buy or borrow an 80 mm and a 58 mm thermal printer and print a test bill from the browser.
       Done by 2026-12-15.
-- [ ] Design and print the QR standees for each table.
+- [x] QR codes for the tables: every restaurant, a pilot included, prints its own from Tables & QR
+      (Print QR cards), so we design and print no standees (docs/DECISIONS.md W-23, SA-117).
+      Settled 2026-12-18.
 - [x] Ask a CA about GST registration for the SaaS business, and about the tax defaults shown to
       restaurants. Done by 2026-12-16.
 - [x] Write the Terms of Service and Privacy Policy (India's DPDP Act) and put them in place of

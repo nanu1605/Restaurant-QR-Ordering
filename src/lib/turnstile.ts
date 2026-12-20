@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getServerEnv } from '@/lib/env.server';
+import { retryingConnect } from '@/lib/http/connect-retry';
 
 /**
  * Cloudflare Turnstile, the bot check on the website's forms
@@ -42,10 +43,12 @@ export async function verifyTurnstile(
   const body = new URLSearchParams({ secret: config.secretKey, response: token });
   if (remoteIp) body.set('remoteip', remoteIp);
   try {
-    const response = await (config.fetchImpl ?? fetch)(config.verifyUrl, {
+    // A check whose connection never opened goes again, the token unspent (docs/DECISIONS.md
+    // VPS-169): 15 s leaves a second try room after fetch's 10 s connect timeout.
+    const response = await retryingConnect(config.fetchImpl ?? fetch)(config.verifyUrl, {
       method: 'POST',
       body,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
       console.error('[turnstile] siteverify answered', response.status);

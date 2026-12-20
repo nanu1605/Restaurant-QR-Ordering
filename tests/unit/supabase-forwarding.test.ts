@@ -240,14 +240,26 @@ describe('the server clients', () => {
     );
   });
 
+  /** Each client's fetch (always set, for VPS-169's retry) adds no visitor header to Auth. */
+  const expectNobodyNamed = async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    const options = await clients();
+    for (const option of options) await option!.global!.fetch!(AUTH, { method: 'POST' });
+    expect(fetchSpy).toHaveBeenCalledTimes(options.length);
+    for (const [, init] of fetchSpy.mock.calls) {
+      expect(new Headers(init?.headers).get('sb-forwarded-for')).toBeNull();
+      expect(new Headers(init?.headers).get('x-real-ip')).toBeNull();
+    }
+  };
+
   it('name nobody when the setting is off', async () => {
     settings.headers = new Headers({ 'x-real-ip': VISITOR });
-    for (const options of await clients()) expect(options?.global).toBeUndefined();
+    await expectNobodyNamed();
   });
 
   it('name nobody when the request has no address', async () => {
     settings.forward = true;
     settings.headers = new Headers({ 'x-real-ip': 'unknown' });
-    for (const options of await clients()) expect(options?.global).toBeUndefined();
+    await expectNobodyNamed();
   });
 });

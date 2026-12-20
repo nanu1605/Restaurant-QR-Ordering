@@ -15397,6 +15397,54 @@ entries below.
   - **Checks.** The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31
     to VPS-168. The docs change ran nothing against the server; `pnpm format:check` clean; unit
     tests 1,964 in 108 files, none new.
+- **VPS-169 · A request whose connection never opened goes again (2026-12-20):** since 12:11 UTC
+  on 19 December a few percent of the server's new connections to Cloudflare-fronted hosts stall
+  in the TCP or TLS handshake.
+  - **How it showed.** `web-staging` logged `[health] health_check failed` and
+    `[cron/jobs] jobs_waiting failed` about 12 times an hour: 278 from 06:00 UTC on the 19th, every
+    one `TypeError: fetch failed`, 258 with `UND_ERR_CONNECT_TIMEOUT`, 18 `UND_ERR_SOCKET` and two
+    others, none a PostgREST error.
+  - **The server team's probes,** from the host itself: about 9% of handshakes to hosted Supabase's
+    two addresses were slow or failed; so were 16 of 360 connections (4.4%) to api.resend.com,
+    openrouter.ai and challenges.cloudflare.com; api.telegram.org saw one SYN retransmit in 60.
+    MTU, conntrack, the NIC, DNS and UDP were ruled out.
+  - **Outside samples,** every 5 s: staging's `/api/health` answered 10 of 120 with a `503`, each
+    after 11 to 16 s; production's, through Cloudflare, 120 of 120 in under 3.2 s, since its
+    database is on the server.
+  - **The route** is Hostinger's to fix; the server team took a ticket to the owner.
+  - **What it touched in production** (`/super` → **Health** showed no failed email in 30 days,
+    with one email sent since the stalls began):
+    - every email, since the app sends them all through Resend's API, login codes included
+      (GoTrue sends none here);
+    - Turnstile's siteverify on the website's forms, which fails closed;
+    - the menu readers.
+  - **The change.** `retryingConnect` (`src/lib/http/connect-retry.ts`) wraps fetch and sends a
+    request again, up to three tries in all, only when the error or its cause is
+    `UND_ERR_CONNECT_TIMEOUT`. The handshake never finished, so nothing of the request left, and a
+    second send can't double a POST.
+    - **Never retried:** a reset or a closed socket, which can come after the request went out; a
+      request whose signal has aborted; a request whose body reads only once (a stream, or a
+      `Request`'s own). These still fail at once.
+    - **Logging:** each retry logs one warning, naming the host alone, which Sentry's console
+      capture leaves out.
+  - **Where it wraps:**
+    - **Resend's send:** its 15 s timeout leaves a second try room after the 10 s connect timeout.
+    - **Turnstile's siteverify:** its timeout went from 10 s, which tied with the connect timeout and
+      left no room, to 15 s. A connection that never opened left the token unspent.
+    - **The menu readers'** Chat Completions call.
+    - **The three server Supabase clients'** `global.fetch`. The server and proxy clients now always
+      set it, around `forwardingFetch` when they name the visitor (VPS-4). On production these
+      clients reach the gateway on the server, where no handshake stalls, so nothing changes there.
+  - **Not done:**
+    - a shorter connect timeout, which needs an undici `Agent` of our own as fetch's dispatcher;
+    - keep-alive tuning;
+    - retries for Razorpay's and Meta's calls, whose hosts aren't behind Cloudflare and saw no loss.
+  - **Checks.**
+    - Unit tests 2,075 in 113 files: `connect-retry.test.ts` is new, and the forwarding test's
+      "name nobody" cases now call the always-set fetch.
+    - Typecheck, lint and format clean.
+    - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to
+      VPS-169.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

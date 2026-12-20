@@ -3,6 +3,7 @@ import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 
 import { getServerEnv } from '@/lib/env.server';
+import { retryingConnect } from '@/lib/http/connect-retry';
 import { supabaseServerUrl } from '@/lib/supabase/url';
 import type { Database } from '@/types/database';
 
@@ -20,5 +21,8 @@ export function createAdminClient() {
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
+    // A call whose connection never opened goes again (docs/DECISIONS.md VPS-169): staging's
+    // hosted database is across the internet; production's gateway is on the server.
+    global: { fetch: retryingConnect() },
   });
 }
