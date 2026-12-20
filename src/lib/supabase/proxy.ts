@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { getPublicEnv } from '@/lib/env';
+import { retryingConnect } from '@/lib/http/connect-retry';
 import { supabaseAuthCookieName } from '@/lib/supabase/cookie-name';
 import { forwardedVisitorIp, forwardingFetch } from '@/lib/supabase/forwarded-for';
 import { supabaseServerUrl } from '@/lib/supabase/url';
@@ -34,7 +35,10 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     {
       // The same name as the server and the browser clients use (docs/DECISIONS.md VPS-20).
       cookieOptions: { name: supabaseAuthCookieName(env.NEXT_PUBLIC_SUPABASE_URL) },
-      ...(visitorIp ? { global: { fetch: forwardingFetch(serverUrl, visitorIp) } } : null),
+      // A call whose connection never opened goes again (docs/DECISIONS.md VPS-169).
+      global: {
+        fetch: retryingConnect(visitorIp ? forwardingFetch(serverUrl, visitorIp) : undefined),
+      },
       cookies: {
         getAll() {
           return request.cookies.getAll();

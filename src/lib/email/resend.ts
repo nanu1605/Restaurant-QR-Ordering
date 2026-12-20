@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import { getServerEnv } from '@/lib/env.server';
+import { retryingConnect } from '@/lib/http/connect-retry';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 /**
@@ -144,7 +145,9 @@ async function post(config: EmailConfig, email: Email): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
-    const response = await (config.fetchImpl ?? fetch)(
+    // A send whose connection never opened goes again (docs/DECISIONS.md VPS-169): 15 s leaves
+    // a second try room after fetch's 10 s connect timeout.
+    const response = await retryingConnect(config.fetchImpl ?? fetch)(
       `${config.baseUrl.replace(/\/+$/, '')}/emails`,
       {
         method: 'POST',

@@ -5,6 +5,8 @@
  * (it carries an API key), but kept free of server imports so tests can run it.
  */
 
+import { retryingConnect } from '@/lib/http/connect-retry';
+
 export type VisionProvider = {
   /** Short label for logs and the import record, e.g. "commandcode". */
   name: string;
@@ -174,7 +176,8 @@ export async function chatCompletion({
   const giveUp = () => controller.abort();
   signal?.addEventListener('abort', giveUp, { once: true });
   try {
-    return await call(provider, body, jsonSchema, controller, fetchImpl);
+    // A call whose connection never opened goes again (docs/DECISIONS.md VPS-169).
+    return await call(provider, body, jsonSchema, controller, retryingConnect(fetchImpl));
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
     if (controller.signal.aborted) {
