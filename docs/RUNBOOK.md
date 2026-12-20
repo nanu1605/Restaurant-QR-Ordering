@@ -474,6 +474,15 @@ in `db`, as The first platform admin (production) runs it:
   that doesn't parse. Next.js answers them with its plain 21-byte `Internal Server Error` instead
   of the page or the 404, and Sentry gets the error; nothing else is served, and pages opened in a
   browser send a header that parses. Nothing to do.
+- **`[http] no connection to <host> in time; sending again (2 of 3)` in a web container's lines**
+  (VPS-169): a request whose TCP or TLS handshake didn't finish in fetch's 10 s, sent again on a
+  new connection. Nothing had left, so nothing goes twice. A few an hour came from the lossy route
+  to Cloudflare-fronted hosts seen since 2026-12-19: Resend, OpenRouter, Turnstile and hosted
+  staging's database. While the second or third try works there is nothing to do. When all three
+  fail, the caller's own error follows: `[health] health_check failed`,
+  `[cron/jobs] jobs_waiting failed`, or an email logged as failed on `/super` → **Health**. Many of
+  those mean the route itself is down, and the server team checks the host's connections to that
+  host.
 - **Errors:** Sentry (errors only, no personal data). The server's `console.error` lines for
   unexpected database errors arrive there too.
 - **System health** (`/super` → **Health**, Admin and Support; SA-86 to SA-92): scheduled jobs
@@ -868,7 +877,7 @@ shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIO
 
 Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
 the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
-(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-168 for the kit). The server team's host
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-169 for the kit). The server team's host
 scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server
@@ -4465,6 +4474,18 @@ local runs, menus and the panels never load it. Nothing goes into an env file.
    when none is sent; these screens offer no "no value"). Auto-tagging stays on (Admin → Account
    settings), as it puts `gclid` on the ads' links. Enhanced conversions (Goals → Settings) and
    the Google tag's user-provided data collection stay off.
+
+   Google had switched these on by itself, as well as enhanced conversions for leads and the tag's
+   automatic event detection (page views on history changes, scrolls, outbound clicks, form
+   interactions, video and file downloads). All of them were turned off on 2026-12-20.
+   - **Where the tag's settings live:** it is a Tag Manager container. In Google Ads: Tools →
+     **Data manager** → **Google Tag Manager** → the destination `AW-…` → **Manage** →
+     **Settings**. **Allow user-provided data capabilities** and **Manage automatic event
+     detection** stay off there.
+   - **Publishing:** a change in the container goes live only after **Submit** → **Publish**.
+   - **Before a release that touches the tag,** check the served file at
+     `https://www.googletagmanager.com/gtag/js?id=AW-…`. It must have `"vtp_isEnabled":false` in
+     `__ogt_1p_data_v2`, and every `vtp_enable…` false in `__ogt_auto_events`.
 
 3. **The values** (set 2026-12-20): `GOOGLE_ADS_ID`, `DEMO_CONVERSION_LABEL` and
    `SIGNUP_CONVERSION_LABEL` in `src/features/site/google-ads.ts`. They are public: every page that
