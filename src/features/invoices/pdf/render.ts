@@ -5,9 +5,18 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import * as fontkitModule from '@pdf-lib/fontkit';
-import { PDFDocument, rgb, type PDFFont, type PDFImage } from 'pdf-lib';
+import {
+  concatTransformationMatrix,
+  PDFDocument,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  type PDFFont,
+  type PDFImage,
+} from 'pdf-lib';
 
 import { readSignaturePng } from '../signature-png';
+import { JAINAV_MARK } from './jainav-mark';
 import {
   CREATOR,
   layoutTaxDocument,
@@ -16,9 +25,11 @@ import {
   PRODUCER,
   RULE_WIDTH,
   TABLE_HEAD_GREY,
+  WATERMARK_GREY,
   type FontWeight,
   type TextMeasure,
   type TextOp,
+  type WatermarkOp,
 } from './layout';
 import type { TaxDocumentSnapshot } from './snapshot';
 
@@ -188,6 +199,11 @@ function textFields(doc: TaxDocumentSnapshot): [string, string | null][] {
   ];
   if (doc.kind === 'invoice') {
     fields.push(['Razorpay payment ID', doc.razorpayPaymentId]);
+    fields.push(['bank account name', doc.bank?.accountName ?? null]);
+    fields.push(['bank name', doc.bank?.bankName ?? null]);
+    fields.push(['bank branch', doc.bank?.branch ?? null]);
+    fields.push(['bank account number', doc.bank?.accountNumber ?? null]);
+    fields.push(['bank IFSC', doc.bank?.ifsc ?? null]);
   } else {
     fields.push(['invoice number', doc.invoiceNumber]);
     fields.push(['Razorpay refund ID', doc.refund?.razorpayRefundId ?? null]);
@@ -250,7 +266,9 @@ export async function renderTaxDocumentPdf(
   for (const [field, value] of textFields(doc)) assertDrawable(fonts, field, value);
   const image = signatureFor(doc, signature);
   const { ops } = layoutTaxDocument(doc, measureWith(fonts), image);
-  const texts = ops.filter((op): op is TextOp => op.kind === 'text');
+  const texts = ops.filter(
+    (op): op is TextOp | WatermarkOp => op.kind === 'text' || op.kind === 'watermark',
+  );
   // The fixed wording, the amounts and the dates are checked too, before anything is drawn.
   for (const op of texts) assertDrawable(fonts, 'layout', op.text);
 
@@ -285,6 +303,7 @@ export async function renderTaxDocumentPdf(
 
   const page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   const black = rgb(0, 0, 0);
+  const pale = rgb(WATERMARK_GREY, WATERMARK_GREY, WATERMARK_GREY);
   for (const op of ops) {
     if (op.kind === 'text') {
       page.drawText(op.text, {
@@ -294,6 +313,29 @@ export async function renderTaxDocumentPdf(
         font: embedded[op.weight],
         color: black,
       });
+    } else if (op.kind === 'watermark') {
+      // Turned by the page's own numbers, not by an angle pdf-lib would take the cosine of.
+      page.pushOperators(
+        pushGraphicsState(),
+        concatTransformationMatrix(op.cos, op.sin, -op.sin, op.cos, op.x, op.y),
+      );
+      page.drawText(op.text, {
+        x: 0,
+        y: 0,
+        size: op.size,
+        font: embedded[op.weight],
+        color: pale,
+      });
+      page.pushOperators(popGraphicsState());
+    } else if (op.kind === 'mark') {
+      for (const shape of JAINAV_MARK.paths) {
+        page.drawSvgPath(shape, {
+          x: op.x,
+          y: op.y + op.height,
+          scale: op.height / JAINAV_MARK.height,
+          color: black,
+        });
+      }
     } else if (op.kind === 'line') {
       page.drawLine({
         start: { x: op.x1, y: op.y1 },

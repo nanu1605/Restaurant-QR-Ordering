@@ -11,7 +11,7 @@ import { z } from 'zod';
 
 /** The columns of public.tax_invoices a PDF reads (one literal, so the select is typed). */
 export const TAX_INVOICE_PDF_COLUMNS =
-  'id, number, issued_at, issue_date, signing_mode, signature_image_id, layout_version, supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2, supplier_city, supplier_pincode, supplier_state_code, supplier_state_name, supplier_gstin, supplier_cin, supplier_phone, supplier_email, supplier_website, recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1, recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code, recipient_state_name, recipient_is_sez, place_of_supply_code, place_of_supply_name, supply_type, reverse_charge, purpose, description, sac, taxable_paise, rate_bps, cgst_paise, sgst_paise, igst_paise, total_paise, gross_paise, discount_paise, payment_source, payment_mode, razorpay_payment_id, paid_at';
+  'id, number, issued_at, issue_date, signing_mode, signature_image_id, layout_version, supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2, supplier_city, supplier_pincode, supplier_state_code, supplier_state_name, supplier_gstin, supplier_cin, supplier_phone, supplier_email, supplier_website, supplier_bank_account_name, supplier_bank_name, supplier_bank_branch, supplier_bank_account_number, supplier_bank_ifsc, recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1, recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code, recipient_state_name, recipient_is_sez, place_of_supply_code, place_of_supply_name, supply_type, reverse_charge, purpose, description, sac, taxable_paise, rate_bps, cgst_paise, sgst_paise, igst_paise, total_paise, gross_paise, discount_paise, payment_source, payment_mode, razorpay_payment_id, paid_at';
 
 /** The columns of public.tax_credit_notes a PDF reads. */
 export const TAX_CREDIT_NOTE_PDF_COLUMNS =
@@ -50,6 +50,15 @@ export type SupplierParticulars = {
   phone: string;
   email: string;
   website: string;
+};
+
+/** The supplier's bank account, as an invoice prints it for a transfer (SA-118). */
+export type BankDetails = {
+  accountName: string;
+  bankName: string;
+  branch: string | null;
+  accountNumber: string;
+  ifsc: string;
 };
 
 export type Recipient = {
@@ -93,6 +102,8 @@ type DocumentCommon = {
 
 export type InvoiceSnapshot = DocumentCommon & {
   kind: 'invoice';
+  /** Null while Platform settings had none, and for every invoice issued with layout 1. */
+  bank: BankDetails | null;
   grossPaise: number;
   discountPaise: number;
   paymentSource: 'razorpay' | 'payment_link' | 'manual';
@@ -176,6 +187,11 @@ const commonRow = z.object({
 
 const invoiceRow = commonRow.extend({
   number: z.string().regex(/^MM\/[0-9]{4}-[0-9]{2}\/[0-9]{5}$/),
+  supplier_bank_account_name: optionalText,
+  supplier_bank_name: optionalText,
+  supplier_bank_branch: optionalText,
+  supplier_bank_account_number: optionalText,
+  supplier_bank_ifsc: optionalText,
   gross_paise: paise,
   discount_paise: paise,
   payment_source: z.enum(['razorpay', 'payment_link', 'manual']),
@@ -246,6 +262,16 @@ function common(row: CommonRow): Omit<DocumentCommon, 'number'> {
   };
 }
 
+/** The bank account an invoice's copy keeps: all of it (the branch may be missing) or none. */
+function bankDetails(row: z.infer<typeof invoiceRow>): BankDetails | null {
+  const accountName = row.supplier_bank_account_name;
+  const bankName = row.supplier_bank_name;
+  const accountNumber = row.supplier_bank_account_number;
+  const ifsc = row.supplier_bank_ifsc;
+  if (!accountName || !bankName || !accountNumber || !ifsc) return null;
+  return { accountName, bankName, branch: row.supplier_bank_branch, accountNumber, ifsc };
+}
+
 /** An invoice's copy, as public.tax_invoices keeps it (TAX_INVOICE_PDF_COLUMNS). */
 export function parseInvoiceSnapshot(data: unknown): InvoiceSnapshot {
   const row = invoiceRow.parse(data);
@@ -253,6 +279,7 @@ export function parseInvoiceSnapshot(data: unknown): InvoiceSnapshot {
     kind: 'invoice',
     number: row.number,
     ...common(row),
+    bank: bankDetails(row),
     grossPaise: row.gross_paise,
     discountPaise: row.discount_paise,
     paymentSource: row.payment_source,

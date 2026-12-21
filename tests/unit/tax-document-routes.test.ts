@@ -6,7 +6,7 @@ import { GET as ownerGet } from '@/app/admin/(panel)/subscription/documents/[id]
 import { GET as teamGet, HEAD as teamHead } from '@/app/super/(panel)/money/documents/[id]/route';
 import { renderTaxDocumentPdf } from '@/features/invoices/pdf/render';
 
-import { intraInvoice } from './tax-document-fixtures';
+import { documentRow, intraInvoice } from './tax-document-fixtures';
 
 // Downloading a tax invoice or credit note (docs/DECISIONS.md SA-107): the owner's route only
 // reads what the database gives it (tax_document_pdf decides who gets which copy); the team's
@@ -64,60 +64,7 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 /** An invoice's copy as the database returns it (snake_case, the columns the PDF reads). */
 function invoiceRow() {
-  const doc = intraInvoice({ id: ID });
-  const s = doc.supplier;
-  const r = doc.recipient;
-  return {
-    id: doc.id,
-    number: doc.number,
-    issued_at: doc.issuedAt,
-    issue_date: doc.issueDate,
-    signing_mode: doc.signingMode,
-    signature_image_id: doc.signatureImageId,
-    layout_version: doc.layoutVersion,
-    supplier_legal_name: s.legalName,
-    supplier_trade_name: s.tradeName,
-    supplier_address_line1: s.addressLine1,
-    supplier_address_line2: s.addressLine2,
-    supplier_city: s.city,
-    supplier_pincode: s.pincode,
-    supplier_state_code: s.stateCode,
-    supplier_state_name: s.stateName,
-    supplier_gstin: s.gstin,
-    supplier_cin: s.cin,
-    supplier_phone: s.phone,
-    supplier_email: s.email,
-    supplier_website: s.website,
-    recipient_legal_name: r.legalName,
-    recipient_trade_name: r.tradeName,
-    recipient_gstin: r.gstin,
-    recipient_address_line1: r.addressLine1,
-    recipient_address_line2: r.addressLine2,
-    recipient_city: r.city,
-    recipient_pincode: r.pincode,
-    recipient_state_code: r.stateCode,
-    recipient_state_name: r.stateName,
-    recipient_is_sez: r.isSez,
-    place_of_supply_code: doc.placeOfSupply.code,
-    place_of_supply_name: doc.placeOfSupply.name,
-    supply_type: doc.supplyType,
-    reverse_charge: false,
-    purpose: doc.purpose,
-    description: doc.description,
-    sac: doc.sac,
-    taxable_paise: doc.taxablePaise,
-    rate_bps: doc.rateBps,
-    cgst_paise: doc.cgstPaise,
-    sgst_paise: doc.sgstPaise,
-    igst_paise: doc.igstPaise,
-    total_paise: doc.totalPaise,
-    gross_paise: doc.grossPaise,
-    discount_paise: doc.discountPaise,
-    payment_source: doc.paymentSource,
-    payment_mode: doc.paymentMode,
-    razorpay_payment_id: doc.razorpayPaymentId,
-    paid_at: doc.paidAt,
-  };
+  return documentRow(intraInvoice({ id: ID }));
 }
 
 beforeEach(() => {

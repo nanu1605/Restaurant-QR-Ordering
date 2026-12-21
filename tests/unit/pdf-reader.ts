@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -10,13 +11,17 @@ import {
 
 /**
  * Reads a PDF back the way a viewer does, with pdf.js (the legacy build, for Node; its worker runs
- * in this thread), for the invoice PDF tests: the pages, their sizes, and each piece of text with
- * where it sits. pdf.js warnings (a cross-reference table it had to rebuild, a broken font) are
- * collected, so a test can require a clean file.
+ * in this thread), for the invoice PDF tests and the end-to-end invoice spec: the pages, their
+ * sizes, and each piece of text with where it sits. pdf.js warnings (a cross-reference table it had
+ * to rebuild, a broken font) are collected, so a test can require a clean file.
  */
 
+// Found from the repository's root, where Vitest and Playwright both run: Playwright loads this file
+// as CommonJS, which has no import.meta.
 GlobalWorkerOptions.workerSrc = pathToFileURL(
-  createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.worker.mjs'),
+  createRequire(join(process.cwd(), 'package.json')).resolve(
+    'pdfjs-dist/legacy/build/pdf.worker.mjs',
+  ),
 ).href;
 
 export type PdfTextItem = {
@@ -30,13 +35,18 @@ export type PdfTextItem = {
   fontName: string;
 };
 
+/** Text not level with the page's foot (a watermark): how far it is turned, anticlockwise. */
+export type PdfTurnedText = PdfTextItem & { degrees: number };
+
 export type ReadPdf = {
   pages: number;
   /** [x1, y1, x2, y2] of page 1. */
   view: number[];
+  /** Page 1's level text. */
   items: PdfTextItem[];
-  /** All of page 1's text in drawing order, one space between pieces. */
+  /** All of that text in drawing order, one space between pieces. */
   text: string;
+  turned: PdfTurnedText[];
   /** What pdf.js warned about while reading it. */
   warnings: string[];
   info: Record<string, unknown>;
@@ -62,17 +72,21 @@ export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
     const page = await pdf.getPage(1);
     const content = await page.getTextContent();
     const items: PdfTextItem[] = [];
+    const turned: PdfTurnedText[] = [];
     for (const item of content.items) {
       // pdf.js adds a space of its own between pieces of text on one line: not drawn text.
       if (!('str' in item) || item.str.trim() === '') continue;
-      items.push({
+      const [a, b] = item.transform as [number, number];
+      const read = {
         text: item.str,
         x: item.transform[4] as number,
         y: item.transform[5] as number,
         width: item.width,
         size: item.height,
         fontName: item.fontName,
-      });
+      };
+      if (b === 0) items.push(read);
+      else turned.push({ ...read, degrees: (Math.atan2(b, a) * 180) / Math.PI });
     }
     const { info } = await pdf.getMetadata();
     const annotations = (await page.getAnnotations()) as {
@@ -88,6 +102,7 @@ export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
         .map((item) => item.text)
         .join(' ')
         .replace(/\s+/g, ' '),
+      turned,
       warnings,
       info: info as Record<string, unknown>,
       annotations: annotations.map((annotation) => ({
@@ -121,10 +136,12 @@ function concat(m: number[], ctm: number[]): number[] {
 }
 
 /**
- * The images page 1 paints, where a viewer paints them: pdf.js's operators for the page, with the
- * transformation each image is painted under (its unit square, unrotated here).
+ * What page 1 paints, as a viewer paints it: pdf.js's operators for the page, each with the
+ * transformation and the fill colour it is painted under.
  */
-export async function readPdfImages(bytes: Uint8Array): Promise<PdfImage[]> {
+async function pagePainting(
+  bytes: Uint8Array,
+): Promise<{ fn: number; args: unknown[]; ctm: number[]; fill: string }[]> {
   const task = getDocument({
     data: new Uint8Array(bytes),
     verbosity: VerbosityLevel.ERRORS,
@@ -135,19 +152,48 @@ export async function readPdfImages(bytes: Uint8Array): Promise<PdfImage[]> {
   try {
     const page = await (await task.promise).getPage(1);
     const { fnArray, argsArray } = await page.getOperatorList();
-    const images: PdfImage[] = [];
-    const saved: number[][] = [];
-    let ctm = [1, 0, 0, 1, 0, 0];
+    const painted: { fn: number; args: unknown[]; ctm: number[]; fill: string }[] = [];
+    let state = { ctm: [1, 0, 0, 1, 0, 0], fill: '#000000' };
+    const saved: (typeof state)[] = [];
     fnArray.forEach((fn, index) => {
-      if (fn === OPS.save) saved.push(ctm);
-      else if (fn === OPS.restore) ctm = saved.pop() ?? ctm;
-      else if (fn === OPS.transform) ctm = concat(Array.from(argsArray[index] as number[]), ctm);
-      else if (fn === OPS.paintImageXObject) {
-        images.push({ x: ctm[4]!, y: ctm[5]!, width: ctm[0]!, height: ctm[3]! });
-      }
+      const args = (argsArray[index] ?? []) as unknown[];
+      if (fn === OPS.save) saved.push(state);
+      else if (fn === OPS.restore) state = saved.pop() ?? state;
+      else if (fn === OPS.transform) {
+        state = { ...state, ctm: concat(Array.from(args as number[]), state.ctm) };
+      } else if (fn === OPS.setFillRGBColor) state = { ...state, fill: args[0] as string };
+      else painted.push({ fn, args, ...state });
     });
-    return images;
+    return painted;
   } finally {
     await task.destroy();
   }
+}
+
+/** The images page 1 paints: each fills its unit square, unrotated here. */
+export async function readPdfImages(bytes: Uint8Array): Promise<PdfImage[]> {
+  return (await pagePainting(bytes))
+    .filter(({ fn }) => fn === OPS.paintImageXObject)
+    .map(({ ctm }) => ({ x: ctm[4]!, y: ctm[5]!, width: ctm[0]!, height: ctm[3]! }));
+}
+
+/** A shape page 1 fills: its bounds, as an image's rectangle, and its colour. */
+export type PdfShape = PdfImage & { fill: string };
+
+export async function readPdfShapes(bytes: Uint8Array): Promise<PdfShape[]> {
+  return (await pagePainting(bytes))
+    .filter(({ fn, args }) => fn === OPS.constructPath && args[0] === OPS.fill)
+    .map(({ args, ctm, fill }) => {
+      const [x1, y1, x2, y2] = Array.from(args[2] as Iterable<number>) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const from = concat([1, 0, 0, 1, x1, y1], ctm);
+      const to = concat([1, 0, 0, 1, x2, y2], ctm);
+      const [left, right] = [from[4]!, to[4]!].sort((a, b) => a - b) as [number, number];
+      const [bottom, top] = [from[5]!, to[5]!].sort((a, b) => a - b) as [number, number];
+      return { x: left, y: bottom, width: right - left, height: top - bottom, fill };
+    });
 }
