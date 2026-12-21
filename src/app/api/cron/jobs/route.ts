@@ -82,7 +82,9 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   let waiting;
   try {
-    const { data, error } = await admin.rpc('jobs_waiting');
+    // A GET, which the function's STABLE allows: a read, so it goes again when its connection
+    // drops before the answer (docs/DECISIONS.md VPS-170).
+    const { data, error } = await admin.rpc('jobs_waiting', undefined, { get: true });
     const parsed = jobsWaitingSchema.safeParse(data);
     if (error || !parsed.success) {
       logFailure('[cron/jobs] jobs_waiting failed', error ?? { data });
