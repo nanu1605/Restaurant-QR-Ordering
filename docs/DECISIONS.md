@@ -4621,12 +4621,14 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   in Platform settings → **Invoices** (settings.manage, through `platform_update_settings`,
   audited by the keys that changed); **Save invoice settings** waits until something changes ("No
   changes to save."). Each document copies them when issued (SA-103). The section also says when
-  GST invoices began, which only the release sets (SA-101).
+  GST invoices began, which only the release sets (SA-101). The company's bank account joined them
+  on 2026-12-22 (SA-118).
 - **SA-107 · The PDF:** drawn on the server with pdf-lib 1.17.1 and @pdf-lib/fontkit 1.1.1 (exact
   versions, outside the bundle: `serverExternalPackages`) in Noto Sans Regular and Bold (OFL,
   committed whole, embedded as subsets), traced into the standalone build, which the Dockerfile
   checks. One A4 page, layout 1 (`layout_version`, so a later layout never redraws an old document
-  another way): "TAX INVOICE" and "ORIGINAL FOR RECIPIENT" (Rule 48(2)); MenuMesh's legal and
+  another way; layout 2, SA-118, adds the company's branding and bank account to the same page):
+  "TAX INVOICE" and "ORIGINAL FOR RECIPIENT" (Rule 48(2)); MenuMesh's legal and
   trade name, registered office, state, GSTIN, CIN, phone, email and website (the Companies Act
   s.12(3)(c) line); number and date; the place of supply with its code and "Reverse charge: No";
   Bill to, with the address (also the place of delivery), GSTIN and state; the line, SAC, gross,
@@ -4882,6 +4884,35 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   or **Trial ends in 3 days, no autopay** (both open Dues), and the team sends the link then. The
   pricing page still lists the yearly Pro price. To revisit if Razorpay offers a mandate without
   the per-charge approval, or if a renewal reminder email is built.
+- **SA-118 · The company's logo, watermark and bank account on the bill (2026-12-22):** the owner
+  asked for all three on what MenuMesh bills a restaurant. They are layout 2 of the PDF (SA-107),
+  the `layout_version` default of `tax_invoices` and `tax_credit_notes` from
+  `20261222100000_invoice_branding_bank_details.sql` on. **The logo:** the Jainav Infotech mark at
+  the top left, 30 pt high, with the legal name beside it: the six shapes of the company's logo
+  master, drawn as vectors in black (`src/features/invoices/pdf/jainav-mark.ts`), so nothing is
+  loaded and no image is embedded. **The watermark:** "Jainav Infotech Private Limited" once, up
+  the page's diagonal from the bottom left to the top right, in a pale grey under every word and
+  line. That direction keeps it out of the signature box, inside which only a signature goes. Its
+  position is rounded, so no platform's arithmetic changes a file's bytes. **The bank account:**
+  account name, bank, branch (optional), account number and IFSC, under the total in words, on
+  invoices only, as nobody pays a credit note; the total still says "paid in full". It is five
+  `platform_settings.supplier_bank_*` columns, all or none of them (a check, the function and the
+  form), the number 9 to 18 digits and the IFSC in its format. They are empty until an Admin saves
+  them in Platform settings → **Invoices** → Bank details, and the real ones are never in the
+  code, a test or these docs (tests use made-up ones). Each invoice copies them when issued, as it
+  does the rest of the supplier; one issued while there are none prints none. A change is audited
+  with both values, since a wrong account sends restaurants' money astray, and the form sends the
+  account only when it was edited, so a page left open from before can't empty it or bring the old
+  one back. The logo and the watermark's words are part of the layout, not settings: a new logo or
+  company name is layout 3. **Documents already issued** keep layout 1, whose bytes are unchanged
+  (`tests/unit/invoice-pdf.test.ts` pins seven files' SHA-256 from before, and five of layout
+  2's), so a stored PDF still matches one drawn again. **Going back:** a build before this one
+  can't draw layout 2 (`LAYOUT_UNKNOWN`), the one exception to migrations staying compatible for a
+  release: after a rollback to one, documents issued since the migration are numbered as usual but
+  wait, undrawn, not downloadable and not emailed, until a newer build runs; new ones can take
+  layout 1 again meanwhile (docs/RUNBOOK.md, Rolling back). Shipping the drawing one release ahead
+  of the default would avoid it: not done, as it costs a second release and no restaurant had paid
+  yet.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in

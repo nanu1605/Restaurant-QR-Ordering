@@ -328,6 +328,17 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
+  One exception, going back to a build before the bill's logo and bank details (docs/DECISIONS.md
+  SA-118; `v1.3.1` and older): it can't draw the tax invoices and credit notes issued since, whose
+  layout is newer. They are issued and numbered as usual, but their PDFs, downloads and emails wait
+  until a newer build is back. To send new ones meanwhile, in the old layout, run these as
+  production's SQL (Incidents), and again with 2 once the newer build is live:
+
+  ```sql
+  alter table public.tax_invoices alter column layout_version set default 1;
+  alter table public.tax_credit_notes alter column layout_version set default 1;
+  ```
+
 - **Database:** a forward-fix migration through a normal release. Restoring a backup is for lost
   data, not bad code (Backups and restore (VPS)).
 
@@ -592,10 +603,10 @@ restaurant is created. A team account that is also a restaurant login can't star
 ## GST invoices
 
 MenuMesh issues a GST tax invoice for every payment a restaurant makes and a credit note for every
-refund (docs/DECISIONS.md SA-101 to SA-113): numbered `MM/2026-27/00001` and `CN/2026-27/00001`,
-drawn as a PDF with the director's signature image in its signature box (or, if PC batches are
-ever chosen again, signed on the PC), then emailed to the restaurant and downloadable on its
-Subscription page. Admin and Finance see the pages below (money.view); signing, recording and
+refund (docs/DECISIONS.md SA-101 to SA-113, SA-118): numbered `MM/2026-27/00001` and
+`CN/2026-27/00001`, drawn as a PDF with the director's signature image in its signature box (or, if
+PC batches are ever chosen again, signed on the PC), then emailed to the restaurant and downloadable
+on its Subscription page. Admin and Finance see the pages below (money.view); signing, recording and
 sending need money.record, which both have; Sales and Support see none of them.
 
 - Money → **GST register** (`/super/money/register`): every document by month, with its status,
@@ -606,8 +617,8 @@ sending need money.record, which both have; Sales and Support see none of them.
   MenuMesh didn't record.
 - A restaurant's **Billing** tab: its billing details, each invoice's downloads, email and
   **Manage** menu, and its credit notes.
-- Platform settings → **Invoices** (Admin): MenuMesh's particulars as printed, the two SACs, how
-  documents are signed and the director's signature image.
+- Platform settings → **Invoices** (Admin): MenuMesh's particulars as printed, the company's bank
+  details, the two SACs, how documents are signed and the director's signature image.
 
 Home's Needs attention (Razorpay money not recorded; GST invoices and credit notes; Invoices and
 credit notes not issued; Invoices made out without billing details) and the daily digest say what
@@ -704,6 +715,23 @@ image**, or **Replace image** once there is one.
 - Each upload is a new version, audited as "Signature image uploaded" (its SHA-256, size and
   dimensions, never the image). Documents issued after it are drawn with it; those issued before
   keep theirs, even when drawn again. No version a document uses is ever deleted.
+
+### Bank details
+
+Each tax invoice prints the company's bank account under its total in words, so a restaurant can
+pay the next one by bank transfer (then **Record payment** on its Billing tab). An Admin sets it in
+Platform settings → **Invoices** → Bank details: account name, bank, branch (optional), account
+number and IFSC, then **Save invoice settings**.
+
+- Only invoices issued after the save print it; one issued before keeps what it had, and an invoice
+  issued while the fields are empty prints no account. Credit notes never print one.
+- Check every digit against the cheque book or the bank's site before saving, and on the next
+  invoice's PDF. The audit log (`/super/audit`) shows each change with the account before and
+  after: one nobody recognises is an incident (it would send restaurants' payments elsewhere).
+- Staging gets made-up details only, such as account number `000123456789` and IFSC `SAMP0000001`.
+- The details are typed there and nowhere else: not in the repo, a pull request or a chat.
+- The logo and the watermark come with the PDF's layout, not from settings: a new logo or company
+  name needs a code change (docs/DECISIONS.md SA-118).
 
 ### Refunds and credit notes
 
@@ -3952,7 +3980,8 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
    mode by then: that switches the product on, and until it is on the step can fail each night and
    step 7 fails (Incidents, Create … plan in Razorpay says `401`).
 4. **The invoice settings**, `/super` → Platform settings → **Invoices**: the supplier's particulars
-   as on the GST registration certificate, and both SACs 998313. Then the signature: first
+   as on the GST registration certificate, the company's bank details (GST invoices, Bank details),
+   and both SACs 998313. Then the signature: first
    **Upload image** with the director's own (GST invoices, Signing modes) and check its preview,
    then signing "Signed with the director's signature image (no DSC)" and **Save invoice
    settings**.
