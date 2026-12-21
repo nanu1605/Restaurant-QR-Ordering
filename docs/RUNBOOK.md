@@ -483,6 +483,21 @@ in `db`, as The first platform admin (production) runs it:
   `[cron/jobs] jobs_waiting failed`, or an email logged as failed on `/super` → **Health**. Many of
   those mean the route itself is down, and the server team checks the host's connections to that
   host.
+- **`[http] connection to <host> dropped before the answer; sending again (2 of 3)`** (VPS-170;
+  `3 of 3` when a stall came first): the connection closed or was reset (`UND_ERR_SOCKET`,
+  `ECONNRESET`) before any answer, perhaps after the request went out, and the request went again
+  once. Only a request that may go twice does: a read (GET or HEAD, the health check's and the
+  minute job's database calls among them) or one with an `Idempotency-Key` (every email, as Resend
+  sends one per key). A Turnstile check, a menu reader's call and any other write without a key go
+  once, so their caller's error follows at once, as it does after a second drop in one call. While
+  the second try works there is nothing to do.
+- **Both `[http]` lines together are the gauge of the network loss**, now that the tries hide it
+  from the callers, whose errors come only once the tries run out. Count both, a host at a time,
+  in the web container's lines (Deploys on the VPS, The journal); `web-staging`'s show staging's
+  database host. On 20 and 21 December staging logged about 7 stalls an hour there, and about one
+  drop an hour, which nothing sent again before VPS-170. supabase-js also tries a failed database
+  read again by itself and logs nothing, so the count is a floor. A count that climbs means the
+  route got worse, and the server team checks the host's connections to that host.
 - **Errors:** Sentry (errors only, no personal data). The server's `console.error` lines for
   unexpected database errors arrive there too.
 - **System health** (`/super` → **Health**, Admin and Support; SA-86 to SA-92): scheduled jobs
@@ -877,7 +892,7 @@ shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIO
 
 Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
 the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
-(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-169 for the kit). The server team's host
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-170 for the kit). The server team's host
 scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server

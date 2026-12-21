@@ -39,7 +39,7 @@ describe('GET /api/health', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toMatchObject({ status: 'ok', db: 'ok' });
-    expect(db.rpc).toHaveBeenCalledWith('health_check');
+    expect(db.rpc).toHaveBeenCalledWith('health_check', undefined, { get: true });
     expect(log).not.toHaveBeenCalled();
   });
 

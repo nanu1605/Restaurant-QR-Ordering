@@ -146,7 +146,9 @@ async function post(config: EmailConfig, email: Email): Promise<string> {
   const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
     // A send whose connection never opened goes again (docs/DECISIONS.md VPS-169): 15 s leaves
-    // a second try room after fetch's 10 s connect timeout.
+    // a second try room after fetch's 10 s connect timeout. So does one whose connection dropped
+    // before the answer (VPS-170): the email's Idempotency-Key, the same on every try, has Resend
+    // send it once even if the first try got there.
     const response = await retryingConnect(config.fetchImpl ?? fetch)(
       `${config.baseUrl.replace(/\/+$/, '')}/emails`,
       {

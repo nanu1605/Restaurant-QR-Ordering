@@ -144,7 +144,7 @@ describe('GET /api/cron/jobs', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ ok: true, started: [] });
     expect(db.rpc).toHaveBeenCalledTimes(1);
-    expect(db.rpc).toHaveBeenCalledWith('jobs_waiting');
+    expect(db.rpc).toHaveBeenCalledWith('jobs_waiting', undefined, { get: true });
     expect(next.tasks).toHaveLength(0);
     expect(error).not.toHaveBeenCalled();
   });

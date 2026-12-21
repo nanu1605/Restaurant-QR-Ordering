@@ -24,7 +24,9 @@ export async function GET() {
   const time = new Date().toISOString();
 
   try {
-    const { data, error } = await createAdminClient().rpc('health_check');
+    // A GET, which the function's STABLE allows: a read, so it goes again when its connection
+    // drops before the answer (docs/DECISIONS.md VPS-170).
+    const { data, error } = await createAdminClient().rpc('health_check', undefined, { get: true });
     if (error || data !== 'ok') {
       logFailure('[health] health_check failed', error ?? { data });
       return NextResponse.json(
