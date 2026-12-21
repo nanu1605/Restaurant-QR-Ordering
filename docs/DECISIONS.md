@@ -15445,6 +15445,69 @@ entries below.
     - Typecheck, lint and format clean.
     - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to
       VPS-169.
+  - **After the merge.** Once staging ran it, an outside sample of its `/api/health` every 5 s, 120
+    requests from 19:15 to 19:28 UTC on 20 December, got 119 `200`s and one `503`, against 10
+    `503`s in 120 before (Outside samples, above). The median answer took 1.08 s and the slowest
+    `200`s 11.6 to 12.0 s, which fits a 10 s stall and a second try that answered. The `503` took
+    16.6 s: a connection that dropped after the request went out, which VPS-170 takes up.
+  - **Production:** went live with v1.3.1 on 2026-12-21 at 05:13:33Z, by its line in
+    `deploys.log`. Its first 15 minutes logged no `sending again` and no failure; its database is
+    on the server.
+- **VPS-170 · A read, or a request with an Idempotency-Key, whose connection dropped before the
+  answer goes again once (2026-12-21):** VPS-169 sends nothing again after a connection that closes
+  or resets before the answer, as the request may have gone out by then, and those are the failures
+  staging has left.
+  - **How it showed.** From 21:40 UTC on 20 December to 05:26 UTC on the 21st, about 7.75 hours,
+    `web-staging` logged 53 `[http] no connection to … in time; sending again (2 of 3)` for
+    staging's database host and no `3 of 3`, so no stall used up its tries. Eight failures still
+    reached the app, none of them a connect timeout: six `[health] health_check failed` and one
+    `[cron/jobs] jobs_waiting failed` with `UND_ERR_SOCKET` (`other side closed`), and one
+    `jobs_waiting` with `ECONNRESET` (05:01:07 UTC). That is about one an hour, from about eight
+    before VPS-169. The one `503` in VPS-169's sample after the merge was such a drop too.
+  - **The change.**
+    - `retryingConnect` sends a request again, once a call, when the error or one of its causes
+      has the code `UND_ERR_SOCKET` or `ECONNRESET` (walked as for the connect timeout), and only
+      when a second send does no harm: the method is `GET` or `HEAD`, or the request has an
+      `Idempotency-Key` header. The method is `init.method`, else the `Request`'s, else `GET`; the
+      headers are `init.headers` when given, else the `Request`'s, as fetch takes them. VPS-169's
+      guards still hold (an aborted signal, a body that reads once), and this try counts within
+      the three: a call never makes more than three.
+    - **Logging:** a warning in words of its own,
+      `[http] connection to <host> dropped before the answer; sending again (n of 3)`, so the logs
+      count drops apart from stalls; the host alone, as before.
+    - **The two database reads:** `/api/health` and `/api/cron/jobs` call `health_check` and
+      `jobs_waiting` by GET (`rpc(name, undefined, { get: true })`). Both take no arguments and are
+      `stable` (`20260911233809_health_check.sql`, `20261205101200_tax_document_email_job.sql`),
+      and on the local stack both answered the same by GET as by POST. postgrest-js (2.116.0) also
+      tries a failed GET up to three more times by itself, as it does every select: after an error
+      or a `503` or `520`, waiting 1, 2 and 4 s (or what `Retry-After` says), and logging nothing.
+      A POST it never tries again.
+    - **Not cached:** Next.js 16 runs a route handler at each request unless the file opts into
+      static generation (`dynamic` as `force-static` or `error`, a `revalidate`, or
+      `generateStaticParams`), and neither route does; at request time a fetch with no `cache`
+      option is not cached, and route handlers memoize no fetch (`node_modules/next/dist/docs`,
+      Route Handlers and `fetch`; `is-static-gen-enabled.js`). Nothing was added to the routes.
+    - **Emails:** Resend's send already carries the email's own key (`signup/…`, `lead/…` and
+      the like), the same on every try, and Resend sends one email per key for 24 hours, so a
+      second try after a drop can't send it twice. If Resend is still working on the first try,
+      the second gets a `409`, VPS-28's `in_flight`.
+  - **Still once after a drop**, as the server may have acted on the first:
+    - Turnstile's siteverify: its token is one-use, and a check that got there may have spent it;
+    - the menu readers' calls, each paid for;
+    - any other POST, PATCH, PUT or DELETE without a key, the default `rpc` call among them.
+  - **Before the answer only.** The wrapper sees what fails before fetch resolves, so before the
+    answer's headers. A connection that drops while a body is read fails that read after fetch has
+    returned, and nothing sends it again.
+  - **Production** reaches its database on the server, so expect little change there.
+  - **Checks.**
+    - Unit tests 2,091 in 113 files. `connect-retry.test.ts` adds 16, among them a `node:http`
+      server on 127.0.0.1 that closes, or resets, the first request's connection, so the errors
+      undici really throws meet the wrapper. Its "never sends again" case lost the closed socket,
+      which the drop cases now cover, and gained a headers timeout. The two routes' tests expect
+      the GET.
+    - Typecheck, lint and format clean; `pnpm audit --prod` clean.
+    - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to
+      VPS-170.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
