@@ -22,10 +22,10 @@ import { formatDateTime } from '@/features/platform/platform';
 import { actionError, actionOk } from '@/lib/action-result';
 import { refusalMessage } from '@/lib/db-errors';
 
-// The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108, SA-113): MenuMesh
-// as the supplier its GST invoices print, the SACs and the signing mode, saved through the
-// existing audited settings function; the director's signature image, uploaded on its own; when
-// GST invoices began, shown and never edited.
+// The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108, SA-113, SA-118):
+// MenuMesh as the supplier its GST invoices print, the company's bank account, the SACs and the
+// signing mode, saved through the existing audited settings function; the director's signature
+// image, uploaded on its own; when GST invoices began, shown and never edited.
 
 vi.mock('@/features/invoices/actions', () => ({
   updateInvoiceSettings: vi.fn(),
@@ -46,6 +46,11 @@ const seeded = Object.fromEntries(
 function settings(row: Partial<Record<string, unknown>> = {}): InvoiceSettings {
   return parseInvoiceSettings({
     ...seeded,
+    supplier_bank_account_name: null,
+    supplier_bank_name: null,
+    supplier_bank_branch: null,
+    supplier_bank_account_number: null,
+    supplier_bank_ifsc: null,
     invoice_sac_subscription: '998313',
     invoice_sac_setup_fee: '998313',
     invoice_signing: 'pc_batch',
@@ -232,6 +237,11 @@ describe('the Invoices section', () => {
       supplierPhone: seeded.supplier_phone,
       supplierEmail: 'support@menumesh.in',
       supplierWebsite: 'menumesh.in',
+      bankAccountName: '',
+      bankName: '',
+      bankBranch: '',
+      bankAccountNumber: '',
+      bankIfsc: '',
       sacSubscription: '998313',
       sacSetupFee: '998314',
       signing: 'pc_batch',
@@ -301,6 +311,82 @@ describe('the Invoices section', () => {
       await screen.findByText('No signing service is set up yet. Keep the daily PC batches.'),
     ).toBeInTheDocument();
     expect(updateInvoiceSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('the company’s bank details', () => {
+  const section = (row: Partial<Record<string, unknown>> = {}) => (
+    <InvoiceSettingsSection
+      settings={settings(row)}
+      taxInvoicesFrom={BEGAN}
+      signatureImage={null}
+    />
+  );
+  const bank = () => within(form()).getByRole('group', { name: 'Bank details' });
+
+  it('are empty until saved, and are saved whole, tidied as the invoice prints them', async () => {
+    render(section());
+    for (const label of ['Account name', 'Bank', 'Branch (optional)', 'Account number', 'IFSC']) {
+      expect(within(bank()).getByLabelText(label)).toHaveValue('');
+    }
+    type('Account name', 'JAINAV INFOTECH PRIVATE LIMITED');
+    type('Bank', ' Sample  Bank ');
+    type('Account number', '0001 2345 6789');
+    type('IFSC', 'samp0000001');
+    save();
+    await waitFor(() => expect(updateInvoiceSettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateInvoiceSettings).mock.calls[0]![0]).toMatchObject({
+      bankAccountName: 'JAINAV INFOTECH PRIVATE LIMITED',
+      bankName: 'Sample Bank',
+      bankBranch: '',
+      bankAccountNumber: '000123456789',
+      bankIfsc: 'SAMP0000001',
+    });
+    // Edited here, so they are sent.
+    expect(vi.mocked(updateInvoiceSettings).mock.calls[0]![1]).toBe(true);
+    await waitFor(() => expect(field('Account number')).toHaveValue('000123456789'));
+  });
+
+  it('are left as saved when something else is, whatever this page still shows', async () => {
+    // Opened before the account was saved elsewhere: here it is still empty.
+    render(section());
+    type('SAC for the setup fee', '998314');
+    save();
+    await waitFor(() => expect(updateInvoiceSettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateInvoiceSettings).mock.calls[0]![1]).toBe(false);
+  });
+
+  it('show the account as saved, and can be emptied together but not in part', async () => {
+    render(
+      section({
+        supplier_bank_account_name: 'JAINAV INFOTECH PRIVATE LIMITED',
+        supplier_bank_name: 'Sample Bank',
+        supplier_bank_account_number: '000123456789',
+        supplier_bank_ifsc: 'SAMP0000001',
+      }),
+    );
+    expect(field('Account number')).toHaveValue('000123456789');
+    expect(field('IFSC')).toHaveValue('SAMP0000001');
+    type('Account number', '');
+    save();
+    expect(
+      await screen.findByText('Enter the account number, or empty all the bank details.'),
+    ).toBeInTheDocument();
+    expect(field('Account number')).toHaveAttribute('aria-invalid', 'true');
+    expect(updateInvoiceSettings).not.toHaveBeenCalled();
+
+    type('Account name', '');
+    type('Bank', '');
+    type('IFSC', '');
+    save();
+    await waitFor(() => expect(updateInvoiceSettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateInvoiceSettings).mock.calls[0]![0]).toMatchObject({
+      bankAccountName: '',
+      bankName: '',
+      bankAccountNumber: '',
+      bankIfsc: '',
+    });
+    expect(vi.mocked(updateInvoiceSettings).mock.calls[0]![1]).toBe(true);
   });
 });
 
