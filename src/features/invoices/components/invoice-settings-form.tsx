@@ -17,6 +17,7 @@ import { gstState, gstStateLabel, SELECTABLE_GST_STATES } from '../gst-states';
 import { gstinStateCode, upperCaseAsTyped } from '../gstin';
 import type { SignatureImageInfo } from '../signature-image';
 import {
+  BANK_FIELDS,
   INVOICE_SIGNING_LABELS,
   INVOICE_SIGNING_MODES,
   invoiceSettingsFormValues,
@@ -30,9 +31,10 @@ import {
 import { SignatureImageField } from './signature-image-field';
 
 /**
- * The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108, SA-113): MenuMesh
- * as the supplier, as every tax invoice and credit note prints it, the SAC of each charge, how the
- * documents are signed, and the director's signature image they can be signed with. Saved through
+ * The Invoices section of Platform settings (docs/DECISIONS.md SA-106, SA-108, SA-113, SA-118):
+ * MenuMesh as the supplier, as every tax invoice and credit note prints it, the company's bank
+ * account, as every tax invoice prints it, the SAC of each charge, how the documents are signed,
+ * and the director's signature image they can be signed with. Saved through
  * platform_update_settings (settings.manage), which applies the same rules and audits what
  * changed; documents already issued keep their own copy. The image is uploaded on its own, stored
  * at once. When GST invoices began is shown, not edited: only the release sets it.
@@ -73,7 +75,7 @@ export function InvoiceSettingsSection({
     setError,
     setValue,
     reset,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, isDirty, dirtyFields },
   } = useForm<InvoiceSettingsInput>({
     resolver: zodResolver(invoiceSettingsSchema),
     values: invoiceSettingsFormValues(settings),
@@ -112,7 +114,10 @@ export function InvoiceSettingsSection({
       return;
     }
     // A request that fails on its way is said above the button, as a refusal is.
-    const result = await updateInvoiceSettings(values).catch(() => actionError(GENERIC_ERROR));
+    const bankEdited = BANK_FIELDS.some((name) => dirtyFields[name]);
+    const result = await updateInvoiceSettings(values, bankEdited).catch(() =>
+      actionError(GENERIC_ERROR),
+    );
     if (!applyActionResult(result, setError)) return;
     // What was saved, as saved: reset() would otherwise keep the edited fields as typed
     // (resetOptions keeps dirty values for a refresh that comes while editing).
@@ -173,9 +178,9 @@ export function InvoiceSettingsSection({
           Invoices
         </h2>
         <p className="text-sm text-ink-muted">
-          MenuMesh as its GST tax invoices and credit notes print it, the SAC of each charge, and
-          how they are signed. Changes apply to documents issued after saving; issued ones keep
-          theirs.
+          MenuMesh as its GST tax invoices and credit notes print it, the bank account on invoices,
+          the SAC of each charge, and how they are signed. Changes apply to documents issued after
+          saving; issued ones keep theirs.
         </p>
         <p className="text-sm text-ink">
           GST invoices began on {formatDateTime(taxInvoicesFrom)}. Money received before then was
@@ -275,6 +280,29 @@ export function InvoiceSettingsSection({
             {text('supplierWebsite', 'Website', {
               inputMode: 'url',
               hint: 'Printed as the host name, e.g. menumesh.in.',
+            })}
+          </>,
+        )}
+        {group(
+          'Bank details',
+          <>
+            <FieldDescription className="sm:col-span-2 lg:col-span-3">
+              The company’s account, printed on each tax invoice so a restaurant can pay by bank
+              transfer. Not printed on credit notes. Empty all five to print none.
+            </FieldDescription>
+            {text('bankAccountName', 'Account name', { hint: 'As the bank has it.' })}
+            {text('bankName', 'Bank')}
+            {text('bankBranch', 'Branch (optional)')}
+            {text('bankAccountNumber', 'Account number', {
+              inputMode: 'numeric',
+              className: 'font-mono',
+              maxLength: 24,
+              hint: 'Check every digit: restaurants pay into this account.',
+            })}
+            {text('bankIfsc', 'IFSC', {
+              className: 'font-mono uppercase',
+              maxLength: 14,
+              hint: 'Eleven characters, as on the cheque book.',
             })}
           </>,
         )}

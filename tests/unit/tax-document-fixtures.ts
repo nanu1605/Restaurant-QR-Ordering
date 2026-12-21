@@ -1,5 +1,6 @@
 import { gstinCheckCharacter } from '@/features/invoices/gstin';
 import type {
+  BankDetails,
   CreditNoteSnapshot,
   InvoiceSnapshot,
   Recipient,
@@ -28,6 +29,15 @@ export const SUPPLIER: SupplierParticulars = {
   phone: '+91 92441 17127',
   email: 'support@menumesh.in',
   website: 'menumesh.in',
+};
+
+/** A made-up bank account (no bank has the code SAMP), as Platform settings would keep one. */
+export const BANK: BankDetails = {
+  accountName: 'JAINAV INFOTECH PRIVATE LIMITED',
+  bankName: 'Sample Bank',
+  branch: 'Sample Branch, Indore',
+  accountNumber: '000123456789',
+  ifsc: 'SAMP0000001',
 };
 
 /** An SEZ unit's GSTIN in Madhya Pradesh, as pgTAP 695 makes it. */
@@ -87,8 +97,9 @@ export function intraInvoice(overrides: Partial<InvoiceSnapshot> = {}): InvoiceS
     issueDate: '2026-12-04',
     signingMode: 'pc_batch',
     signatureImageId: null,
-    layoutVersion: 1,
+    layoutVersion: 2,
     supplier: SUPPLIER,
+    bank: BANK,
     recipient: MP_RECIPIENT,
     placeOfSupply: { code: '23', name: 'Madhya Pradesh' },
     supplyType: 'intra',
@@ -157,7 +168,7 @@ export function refundCreditNote(overrides: Partial<CreditNoteSnapshot> = {}): C
     issueDate: '2026-12-09',
     signingMode: 'pc_batch',
     signatureImageId: null,
-    layoutVersion: 1,
+    layoutVersion: 2,
     supplier: invoice.supplier,
     recipient: invoice.recipient,
     placeOfSupply: invoice.placeOfSupply,
@@ -186,8 +197,8 @@ export function refundCreditNote(overrides: Partial<CreditNoteSnapshot> = {}): C
 
 /**
  * The longest values the copies and billing details allow: names of 160, address lines of 200,
- * a city of 80, the settings' email of 254 and website of 100, a line of 300, the widest letters,
- * and the largest amount a payment may be (Rs 10,00,000).
+ * a city of 80, the settings' email of 254, website of 100 and bank account, a line of 300, the
+ * widest letters, and the largest amount a payment may be (Rs 10,00,000).
  */
 export function worstCaseInvoice(): InvoiceSnapshot {
   const wide = (length: number) => 'W'.repeat(length);
@@ -213,6 +224,13 @@ export function worstCaseInvoice(): InvoiceSnapshot {
       phone: '+91 9244 1171 279999',
       email: `${'w'.repeat(64)}@${'w'.repeat(63)}.${'w'.repeat(63)}.${'w'.repeat(57)}.in`,
       website: `${'w'.repeat(63)}.${'w'.repeat(33)}.in`,
+    },
+    bank: {
+      accountName: wide(160),
+      bankName: words(100),
+      branch: wide(100),
+      accountNumber: '9'.repeat(18),
+      ifsc: 'WWWW0WWWWWW',
     },
     recipient: {
       legalName: wide(160),
@@ -297,6 +315,11 @@ export function documentRow(doc: TaxDocumentSnapshot): Record<string, unknown> {
   if (doc.kind === 'invoice') {
     return {
       ...common,
+      supplier_bank_account_name: doc.bank?.accountName ?? null,
+      supplier_bank_name: doc.bank?.bankName ?? null,
+      supplier_bank_branch: doc.bank?.branch ?? null,
+      supplier_bank_account_number: doc.bank?.accountNumber ?? null,
+      supplier_bank_ifsc: doc.bank?.ifsc ?? null,
       gross_paise: doc.grossPaise,
       discount_paise: doc.discountPaise,
       payment_source: doc.paymentSource,

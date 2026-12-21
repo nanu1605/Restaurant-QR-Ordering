@@ -1,6 +1,6 @@
 -- Platform settings screen and the permission check (docs/SUPER_ADMIN_PLAN.md
--- 12a; docs/DECISIONS.md SA-2, SA-4, SA-5), and the invoices' supplier, SACs and
--- signing (14a; SA-106, SA-108).
+-- 12a; docs/DECISIONS.md SA-2, SA-4, SA-5), and the invoices' supplier, bank
+-- account, SACs and signing (14a; SA-106, SA-108, SA-118).
 begin;
 select no_plan();
 
@@ -39,16 +39,20 @@ set trial_days = 14, grace_days = 7, setup_fee_paise = 99900, setup_fee_discount
     supplier_city = 'Indore', supplier_pincode = '452016', supplier_state_code = '23',
     supplier_gstin = '23AAHCJ6800H1ZS', supplier_cin = 'U62099MP2026PTC087972',
     supplier_phone = '+91 92441 17127', supplier_email = 'support@menumesh.in',
-    supplier_website = 'menumesh.in', invoice_sac_subscription = '998313',
+    supplier_website = 'menumesh.in', supplier_bank_account_name = null, supplier_bank_name = null,
+    supplier_bank_branch = null, supplier_bank_account_number = null, supplier_bank_ifsc = null,
+    invoice_sac_subscription = '998313',
     invoice_sac_setup_fee = '998313', invoice_signing = 'pc_batch',
     invoice_signing_none_allowed = false, invoice_signature_image_id = null
 where id = 1;
--- What the invoice settings add to the row (14a, and the signature image, SA-113), left out where
--- a check is about the others, as is when tax invoices began (tax_invoices_from, set once by its
--- migration).
+-- What the invoice settings add to the row (14a, the signature image, SA-113, and the bank account,
+-- SA-118), left out where a check is about the others, as is when tax invoices began
+-- (tax_invoices_from, set once by its migration).
 select array['supplier_legal_name', 'supplier_trade_name', 'supplier_address_line1',
   'supplier_address_line2', 'supplier_city', 'supplier_pincode', 'supplier_state_code',
   'supplier_gstin', 'supplier_cin', 'supplier_phone', 'supplier_email', 'supplier_website',
+  'supplier_bank_account_name', 'supplier_bank_name', 'supplier_bank_branch',
+  'supplier_bank_account_number', 'supplier_bank_ifsc',
   'invoice_sac_subscription', 'invoice_sac_setup_fee', 'invoice_signing',
   'invoice_signing_none_allowed', 'invoice_signature_image_id']::text[] as invoice_keys \gset
 
@@ -192,7 +196,9 @@ select is(
     "supplier_city": "Indore", "supplier_pincode": "452016", "supplier_state_code": "23",
     "supplier_gstin": "23AAHCJ6800H1ZS", "supplier_cin": "U62099MP2026PTC087972",
     "supplier_phone": "+91 92441 17127", "supplier_email": "support@menumesh.in",
-    "supplier_website": "menumesh.in", "invoice_sac_subscription": "998314",
+    "supplier_website": "menumesh.in", "supplier_bank_account_name": null,
+    "supplier_bank_name": null, "supplier_bank_branch": null, "supplier_bank_account_number": null,
+    "supplier_bank_ifsc": null, "invoice_sac_subscription": "998314",
     "invoice_sac_setup_fee": "998313", "invoice_signing": "pc_batch",
     "invoice_signing_none_allowed": false, "invoice_signature_image_id": null}'::jsonb,
   'the invoice settings save, tidied: spaces, GSTIN and CIN upper case, the website lower case'
@@ -273,6 +279,107 @@ select is(
             where k not in ('supplier_trade_name', 'supplier_address_line2')),
   '{"supplier_trade_name": "MenuMesh", "supplier_address_line2": "Near Bangali Square"}'::jsonb,
   'tabs and line breaks are tidied like spaces: one line, nothing at either end'
+);
+
+-- ─── The bank account invoices print (SA-118) ───────────────────────────────
+-- The whole account or none; made-up details throughout.
+select is(
+  array[
+    pg_temp.settings_error('{"supplier_bank_name": "Sample Bank"}'),
+    pg_temp.settings_error('{"supplier_bank_branch": "Sample Branch"}'),
+    pg_temp.settings_error('{"supplier_bank_account_name": "JAINAV INFOTECH PRIVATE LIMITED",
+      "supplier_bank_account_number": "000123456789", "supplier_bank_ifsc": "SAMP0000001"}'),
+    pg_temp.settings_error('{"supplier_bank_account_name": "JAINAV INFOTECH PRIVATE LIMITED",
+      "supplier_bank_name": "Sample Bank", "supplier_bank_ifsc": "SAMP0000001"}'),
+    pg_temp.settings_error('{"supplier_bank_account_name": "JAINAV INFOTECH PRIVATE LIMITED",
+      "supplier_bank_name": "Sample Bank", "supplier_bank_account_number": "000123456789"}')
+  ],
+  array['INVALID_INPUT supplier_bank_account_name', 'INVALID_INPUT supplier_bank_account_name',
+    'INVALID_INPUT supplier_bank_name', 'INVALID_INPUT supplier_bank_account_number',
+    'INVALID_INPUT supplier_bank_ifsc'],
+  'a part of a bank account is refused, naming what is missing'
+);
+select public.platform_update_settings('{
+  "supplier_bank_account_name": "  JAINAV   INFOTECH PRIVATE LIMITED ",
+  "supplier_bank_name": " Sample  Bank", "supplier_bank_branch": "Sample Branch, Indore ",
+  "supplier_bank_account_number": " 0001 2345 6789 ", "supplier_bank_ifsc": " samp0000001 "
+}') as banked \gset
+select is(
+  (select jsonb_object_agg(k, v) from jsonb_each(:'banked'::jsonb) as e(k, v)
+   where k like 'supplier\_bank\_%'),
+  '{"supplier_bank_account_name": "JAINAV INFOTECH PRIVATE LIMITED",
+    "supplier_bank_name": "Sample Bank", "supplier_bank_branch": "Sample Branch, Indore",
+    "supplier_bank_account_number": "000123456789", "supplier_bank_ifsc": "SAMP0000001"}'::jsonb,
+  'the whole account saves, tidied: spaces, the number''s and the IFSC''s too, the IFSC upper case'
+);
+select is(
+  (select row(actor_user_id, before, after)::text from public.audit_logs
+   where action = 'platform_settings.updated' and created_at = now()
+     and after ? 'supplier_bank_account_number'),
+  row(:'admin'::uuid,
+    '{"supplier_bank_account_name": null, "supplier_bank_name": null, "supplier_bank_branch": null,
+      "supplier_bank_account_number": null, "supplier_bank_ifsc": null}'::jsonb,
+    '{"supplier_bank_account_name": "JAINAV INFOTECH PRIVATE LIMITED",
+      "supplier_bank_name": "Sample Bank", "supplier_bank_branch": "Sample Branch, Indore",
+      "supplier_bank_account_number": "000123456789", "supplier_bank_ifsc": "SAMP0000001"}'::jsonb
+  )::text,
+  'and who set which account is audited'
+);
+select is(
+  array[
+    pg_temp.settings_error(jsonb_build_object('supplier_bank_account_name', repeat('A', 161))),
+    pg_temp.settings_error('{"supplier_bank_account_name": "जैनव इन्फोटेक"}'),
+    pg_temp.settings_error(jsonb_build_object('supplier_bank_name', repeat('A', 101))),
+    pg_temp.settings_error('{"supplier_bank_name": "बैंक"}'),
+    pg_temp.settings_error(jsonb_build_object('supplier_bank_branch', repeat('A', 101))),
+    pg_temp.settings_error('{"supplier_bank_branch": "इंदौर"}'),
+    pg_temp.settings_error('{"supplier_bank_account_number": "12345678"}'),
+    pg_temp.settings_error('{"supplier_bank_account_number": "1234567890123456789"}'),
+    pg_temp.settings_error('{"supplier_bank_account_number": "00012345678X"}'),
+    pg_temp.settings_error('{"supplier_bank_account_number": 123456789}'),
+    pg_temp.settings_error('{"supplier_bank_ifsc": "SAMP1000001"}'),
+    pg_temp.settings_error('{"supplier_bank_ifsc": "SAMP000001"}'),
+    pg_temp.settings_error('{"supplier_bank_ifsc": "SAM00000001"}')
+  ],
+  array['INVALID_INPUT supplier_bank_account_name', 'INVALID_INPUT supplier_bank_account_name',
+    'INVALID_INPUT supplier_bank_name', 'INVALID_INPUT supplier_bank_name',
+    'INVALID_INPUT supplier_bank_branch', 'INVALID_INPUT supplier_bank_branch',
+    'INVALID_INPUT supplier_bank_account_number', 'INVALID_INPUT supplier_bank_account_number',
+    'INVALID_INPUT supplier_bank_account_number', 'INVALID_INPUT supplier_bank_account_number',
+    'INVALID_INPUT supplier_bank_ifsc', 'INVALID_INPUT supplier_bank_ifsc',
+    'INVALID_INPUT supplier_bank_ifsc'],
+  'each part is checked as its column is'
+);
+select is(
+  array[
+    pg_temp.settings_error('{"supplier_bank_account_number": ""}'),
+    pg_temp.settings_error('{"supplier_bank_ifsc": null}'),
+    pg_temp.settings_error('{"supplier_bank_account_number": "000987654321"}'),
+    pg_temp.settings_error('{"supplier_bank_branch": " "}'),
+    pg_temp.settings_error('{"grace_days": 5}')
+  ],
+  array['INVALID_INPUT supplier_bank_account_number', 'INVALID_INPUT supplier_bank_ifsc', 'saved',
+    'saved', 'saved'],
+  'one part can be changed, only the branch emptied, and other settings save beside it'
+);
+select tests.clear_auth();
+select throws_ok(
+  $$ update public.platform_settings set supplier_bank_ifsc = null $$, '23514', null,
+  'the table keeps the account whole for any other writer'
+);
+select throws_ok(
+  $$ update public.platform_settings set supplier_bank_account_number = '0009 8765 4321' $$,
+  '23514', null, 'and its number digits alone');
+select tests.authenticate_as_platform_admin(:'admin');
+select is(
+  pg_temp.settings_error('{"supplier_bank_account_name": null, "supplier_bank_name": "",
+    "supplier_bank_branch": null, "supplier_bank_account_number": " ", "supplier_bank_ifsc": ""}'),
+  'saved', 'all of it can be emptied together'
+);
+select is(
+  (select num_nulls(supplier_bank_account_name, supplier_bank_name, supplier_bank_branch,
+     supplier_bank_account_number, supplier_bank_ifsc) from public.platform_settings where id = 1),
+  5, 'which leaves none'
 );
 
 -- ─── Whole-rupee fees (SA-104) ──────────────────────────────────────────────

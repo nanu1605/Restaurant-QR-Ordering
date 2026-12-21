@@ -1740,6 +1740,11 @@ export type Database = {
           storage_limit_mb: number | null
           supplier_address_line1: string
           supplier_address_line2: string | null
+          supplier_bank_account_name: string | null
+          supplier_bank_account_number: string | null
+          supplier_bank_branch: string | null
+          supplier_bank_ifsc: string | null
+          supplier_bank_name: string | null
           supplier_cin: string
           supplier_city: string
           supplier_email: string
@@ -1776,6 +1781,11 @@ export type Database = {
           storage_limit_mb?: number | null
           supplier_address_line1: string
           supplier_address_line2?: string | null
+          supplier_bank_account_name?: string | null
+          supplier_bank_account_number?: string | null
+          supplier_bank_branch?: string | null
+          supplier_bank_ifsc?: string | null
+          supplier_bank_name?: string | null
           supplier_cin: string
           supplier_city: string
           supplier_email: string
@@ -1812,6 +1822,11 @@ export type Database = {
           storage_limit_mb?: number | null
           supplier_address_line1?: string
           supplier_address_line2?: string | null
+          supplier_bank_account_name?: string | null
+          supplier_bank_account_number?: string | null
+          supplier_bank_branch?: string | null
+          supplier_bank_ifsc?: string | null
+          supplier_bank_name?: string | null
           supplier_cin?: string
           supplier_city?: string
           supplier_email?: string
@@ -4050,6 +4065,11 @@ export type Database = {
           signing_mode: string
           supplier_address_line1: string
           supplier_address_line2: string | null
+          supplier_bank_account_name: string | null
+          supplier_bank_account_number: string | null
+          supplier_bank_branch: string | null
+          supplier_bank_ifsc: string | null
+          supplier_bank_name: string | null
           supplier_cin: string
           supplier_city: string
           supplier_email: string
@@ -4116,6 +4136,11 @@ export type Database = {
           signing_mode: string
           supplier_address_line1: string
           supplier_address_line2?: string | null
+          supplier_bank_account_name?: string | null
+          supplier_bank_account_number?: string | null
+          supplier_bank_branch?: string | null
+          supplier_bank_ifsc?: string | null
+          supplier_bank_name?: string | null
           supplier_cin: string
           supplier_city: string
           supplier_email: string
@@ -4182,6 +4207,11 @@ export type Database = {
           signing_mode?: string
           supplier_address_line1?: string
           supplier_address_line2?: string | null
+          supplier_bank_account_name?: string | null
+          supplier_bank_account_number?: string | null
+          supplier_bank_branch?: string | null
+          supplier_bank_ifsc?: string | null
+          supplier_bank_name?: string | null
           supplier_cin?: string
           supplier_city?: string
           supplier_email?: string

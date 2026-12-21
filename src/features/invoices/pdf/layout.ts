@@ -1,21 +1,28 @@
 import { amountInWords, formatINR } from '@/lib/money';
 
+import { JAINAV_MARK } from './jainav-mark';
 import type { CreditNoteSnapshot, InvoiceSnapshot, TaxDocumentSnapshot } from './snapshot';
 
 /**
- * Where everything on a tax invoice's or credit note's page goes (docs/DECISIONS.md SA-107),
- * layout 1: one A4 page, black text, thin rules, a very light grey table head, no images but the
- * director's signature image in the signature box of a document signed with it (SA-113). Pure: it
- * measures text through a TextMeasure (the fonts' own advance widths) and returns what to draw;
- * render.ts draws it with pdf-lib. A document always draws with the layout it was issued with
- * (layout_version), so a layout that changes what a page shows is a new version, never an edit.
+ * Where everything on a tax invoice's or credit note's page goes (docs/DECISIONS.md SA-107,
+ * SA-118). Layout 1: one A4 page, black text, thin rules, a very light grey table head, no images
+ * but the director's signature image in the signature box of a document signed with it (SA-113).
+ * Layout 2 adds the supplier's branding: the Jainav Infotech mark beside the company's name, its
+ * name as a pale watermark across the page under everything, and on an invoice the company's bank
+ * account. Pure: it measures text through a TextMeasure (the fonts' own advance widths) and returns
+ * what to draw; render.ts draws it with pdf-lib. A document always draws with the layout it was
+ * issued with (layout_version), so a layout that changes what a page shows is a new version, never
+ * an edit: both are kept, and layout 1 still gives the bytes it always gave.
  *
  * Every item fits its column: text wraps at spaces (a word longer than its column breaks between
  * letters), amounts never wrap. When a document's longest values don't fit one page, every text
  * shrinks by the same step until they do (SCALES); the signature box and the columns never move.
  */
 
-export const LAYOUT_VERSION = 1;
+/** The layout new documents are issued with: the layout_version default of both tables. */
+export const LAYOUT_VERSION = 2;
+/** Every layout this code draws. */
+const LAYOUT_VERSIONS: readonly number[] = [1, 2];
 export const PRODUCER = 'MenuMesh invoices v1';
 export const CREATOR = 'MenuMesh (menumesh.in)';
 
@@ -56,10 +63,22 @@ const NOTES_FLOOR = 40;
 export const TABLE_HEAD_GREY = 0.93;
 export const RULE_WIDTH = 0.5;
 
+/** Layout 2's watermark: the company's name, up the page's diagonal from the bottom left. */
+export const WATERMARK_TEXT = 'Jainav Infotech Private Limited';
+/** Pale enough that every word over it reads as on white, and that it prints as a light grey. */
+export const WATERMARK_GREY = 0.92;
+/** How much of the page's diagonal it runs along. */
+const WATERMARK_SPAN = 0.8;
+/** Noto Sans' capitals, per point of size: the watermark is centred on them. */
+const CAP_HEIGHT = 0.714;
+
 const BASE = {
   title: 16,
   copy: 8,
   name: 10.5,
+  /** Layout 2: the mark's height, and the name beside it. */
+  mark: 30,
+  brandName: 12,
   recipient: 9.5,
   heading: 8,
   body: 8.5,
@@ -100,7 +119,22 @@ export type BoxOp = {
 };
 /** The signature image, drawn to this rectangle (its lower-left corner and size). */
 export type ImageOp = { kind: 'image'; x: number; y: number; width: number; height: number };
-export type DrawOp = TextOp | LineOp | BoxOp | ImageOp;
+/** The company's mark (jainav-mark.ts), in black, drawn to this rectangle. */
+export type MarkOp = { kind: 'mark'; x: number; y: number; width: number; height: number };
+/** The watermark: one line of text in WATERMARK_GREY, its baseline starting at x, y. */
+export type WatermarkOp = {
+  kind: 'watermark';
+  text: string;
+  weight: FontWeight;
+  size: number;
+  width: number;
+  /** The direction it runs in, as the cosine and sine of its angle to the page's foot. */
+  cos: number;
+  sin: number;
+  x: number;
+  y: number;
+};
+export type DrawOp = TextOp | LineOp | BoxOp | ImageOp | MarkOp | WatermarkOp;
 
 export type PageLayout = { ops: DrawOp[]; scale: number };
 
@@ -139,6 +173,33 @@ export function signatureImagePlacement(size: SignatureImageSize): Omit<ImageOp,
     y: box.lly + (box.ury - box.lly - height) / 2,
     width,
     height,
+  };
+}
+
+/**
+ * Where the watermark goes: along the page's diagonal, bottom left to top right, centred on the
+ * page, as large as WATERMARK_SPAN gives. That way it never comes near the signature box. Its
+ * numbers are rounded, so the same copy gives the same bytes whatever computes them.
+ */
+export function watermarkPlacement(m: TextMeasure): Omit<WatermarkOp, 'kind'> {
+  const rounded = (value: number, places: number) => Number(value.toFixed(places));
+  const diagonal = Math.sqrt(PAGE_WIDTH ** 2 + PAGE_HEIGHT ** 2);
+  const cos = rounded(PAGE_WIDTH / diagonal, 4);
+  const sin = rounded(PAGE_HEIGHT / diagonal, 4);
+  const size = rounded((diagonal * WATERMARK_SPAN) / m.width('bold', 1, WATERMARK_TEXT), 2);
+  const width = m.width('bold', size, WATERMARK_TEXT);
+  // Back along the line by half its width, and down across it by half its capitals.
+  const along = width / 2;
+  const across = (CAP_HEIGHT * size) / 2;
+  return {
+    text: WATERMARK_TEXT,
+    weight: 'bold',
+    size,
+    width,
+    cos,
+    sin,
+    x: rounded(PAGE_WIDTH / 2 - cos * along + sin * across, 2),
+    y: rounded(PAGE_HEIGHT / 2 - sin * along - cos * across, 2),
   };
 }
 
@@ -226,6 +287,8 @@ export type DocumentText = {
   amountColumns: number;
   summary: { label: string; value: string; strong: boolean }[];
   words: string;
+  /** The supplier's bank account, on an invoice whose copy has one (layout 2); else empty. */
+  bankRows: Row[];
   notes: string[];
   signatureFor: string;
   /** In place of the box when the document isn't signed. */
@@ -283,6 +346,18 @@ export function documentText(doc: TaxDocumentSnapshot): DocumentText {
     );
     notes.push(`Questions about this credit note: ${supplier.email}.`);
   }
+
+  // Not on a credit note, which nobody pays.
+  const bank = doc.kind === 'invoice' && doc.layoutVersion >= 2 ? doc.bank : null;
+  const bankRows: Row[] = bank
+    ? [
+        ['Account name:', bank.accountName],
+        ['Bank:', bank.bankName],
+        ...(bank.branch ? [['Branch:', bank.branch] as const] : []),
+        ['Account number:', bank.accountNumber],
+        ['IFSC:', bank.ifsc],
+      ]
+    : [];
 
   return {
     title: invoice ? 'TAX INVOICE' : 'CREDIT NOTE',
@@ -357,6 +432,7 @@ export function documentText(doc: TaxDocumentSnapshot): DocumentText {
       },
     ],
     words: amountInWords(doc.totalPaise),
+    bankRows,
     notes,
     signatureFor: `For ${supplier.legalName}`,
     unsignedWording: doc.signingMode === 'none' ? UNSIGNED_WORDING[doc.kind] : null,
@@ -494,6 +570,23 @@ function labelColumn(page: Page, rows: readonly Row[], max: number): number {
   return Math.min(max, widest + 8);
 }
 
+/**
+ * Layout 2's billhead: the company's mark with its name to the right, the shorter of the two
+ * centred on the other. Returns the top of the lines under them.
+ */
+function placeBrand(page: Page, name: string): number {
+  const height = page.size(BASE.mark);
+  const width = (height * JAINAV_MARK.width) / JAINAV_MARK.height;
+  const x = LEFT + width + page.size(9);
+  const nameWidth = LEFT + LEFT_COLUMN_WIDTH - x;
+  const size = page.size(BASE.brandName);
+  const lines = wrapText(page.m, 'bold', size, name, nameWidth).length;
+  const nameTop = TOP - Math.max(0, (height - lines * page.lineHeight(size)) / 2);
+  page.ops.push({ kind: 'mark', x: LEFT, y: TOP - height, width, height });
+  const nameBottom = page.paragraph(name, 'bold', size, x, nameWidth, nameTop);
+  return Math.min(TOP - height, nameBottom) - page.size(5);
+}
+
 function place(
   doc: TaxDocumentSnapshot,
   text: DocumentText,
@@ -502,19 +595,15 @@ function place(
   signature: SignatureImageSize | null,
 ) {
   const page = new Page(m, scale);
+  const branded = doc.layoutVersion >= 2;
   const gap = page.size(8);
   const body = page.size(BASE.body);
   const heading = page.size(BASE.heading);
 
   // ── Header: the supplier (left); the title and the document's details (right).
-  let left = page.paragraph(
-    text.supplierName,
-    'bold',
-    page.size(BASE.name),
-    LEFT,
-    LEFT_COLUMN_WIDTH,
-    TOP,
-  );
+  let left = branded
+    ? placeBrand(page, text.supplierName)
+    : page.paragraph(text.supplierName, 'bold', page.size(BASE.name), LEFT, LEFT_COLUMN_WIDTH, TOP);
   for (const line of text.supplierLines) {
     left = page.paragraph(line, 'regular', body, LEFT, LEFT_COLUMN_WIDTH, left);
   }
@@ -599,8 +688,9 @@ function place(
     fill: 'grey',
     border: false,
   });
-  // The head's box goes under its text.
+  // The head's box goes under its text, and the watermark over that box but under all else.
   page.ops.unshift(page.ops.pop()!);
+  if (branded) page.ops.splice(1, 0, { kind: 'watermark', ...watermarkPlacement(m) });
   page.rule(headTop);
   page.rule(headBottom);
   let rowBottom = headBottom - pad;
@@ -628,6 +718,13 @@ function place(
   }
   left = page.paragraph('Amount in words', 'bold', heading, LEFT, LEFT_COLUMN_WIDTH, top);
   left = page.paragraph(text.words, 'regular', body, LEFT, LEFT_COLUMN_WIDTH, left);
+  if (text.bankRows.length > 0) {
+    left = page.paragraph('Bank details', 'bold', heading, LEFT, LEFT_COLUMN_WIDTH, left - gap);
+    const bankLabel = labelColumn(page, text.bankRows, 110);
+    for (const [label, value] of text.bankRows) {
+      left = page.row(label, value, LEFT, LEFT_COLUMN_WIDTH, bankLabel, left);
+    }
+  }
   const contentBottom = Math.min(left, right);
 
   // ── The foot of the page, placed upwards: footer, signature, notes.
@@ -712,7 +809,7 @@ export function layoutTaxDocument(
   m: TextMeasure,
   signature: SignatureImageSize | null = null,
 ): PageLayout {
-  if (doc.layoutVersion !== LAYOUT_VERSION) {
+  if (!LAYOUT_VERSIONS.includes(doc.layoutVersion)) {
     throw new PdfLayoutError('LAYOUT_UNKNOWN', `Layout ${doc.layoutVersion} is not known here`);
   }
   if ((doc.signingMode === 'image') !== (signature !== null)) {

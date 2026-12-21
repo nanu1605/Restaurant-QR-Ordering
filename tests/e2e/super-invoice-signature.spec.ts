@@ -3,18 +3,20 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { fakeSignaturePng } from '../fake-signature-image';
+import { readPdf } from '../unit/pdf-reader';
 
 import { adminClient, createTestRestaurant, runJobs } from './helpers';
 import { createPlatformAdmin, logInAsPlatformAdmin, restaurantAction } from './platform-fixtures';
 
 /**
- * Signing with the director's signature image (docs/DECISIONS.md SA-113), end to end: an Admin
- * uploads the image in Platform settings and chooses it, the team records a payment, and its tax
- * invoice is drawn with the image and goes to the restaurant at once: never "Being signed", its
- * PDF downloads as the restaurant's copy, and its email goes. The image is a made-up squiggle drawn
- * in code (tests/fake-signature-image.ts). This changes how every invoice issued from then on is
- * signed, which the other specs read, so it runs as its own project after every other one, and
- * puts the setting back.
+ * Signing with the director's signature image (docs/DECISIONS.md SA-113), and the company's bank
+ * account and watermark on the bill (SA-118), end to end: an Admin uploads the image in Platform
+ * settings, chooses it and enters the account, the team records a payment, and its tax invoice is
+ * drawn with them and goes to the restaurant at once: never "Being signed", its PDF downloads as
+ * the restaurant's copy, and its email goes. The image is a made-up squiggle drawn in code
+ * (tests/fake-signature-image.ts), and the account is made up too. This changes how every invoice
+ * issued from then on is signed, which the other specs read, so it runs as its own project after
+ * every other one, and puts the settings back.
  */
 
 const MOCK = 'http://127.0.0.1:3190';
@@ -48,7 +50,9 @@ test('an invoice signed with the signature image goes out at once, its PDF the r
   test.slow();
   const { data: original } = await adminClient()
     .from('platform_settings')
-    .select('invoice_signing, invoice_signature_image_id')
+    .select(
+      'invoice_signing, invoice_signature_image_id, supplier_bank_account_name, supplier_bank_name, supplier_bank_branch, supplier_bank_account_number, supplier_bank_ifsc',
+    )
     .eq('id', 1)
     .single()
     .throwOnError();
@@ -91,6 +95,12 @@ test('an invoice signed with the signature image goes out at once, its PDF the r
     const signing = section.getByLabel('How documents are signed');
     await signing.selectOption({ label: 'Signed with the director’s signature image (no DSC)' });
     await expect(signing).toHaveAccessibleDescription(/drawn with the director’s signature image/);
+    const bank = section.getByRole('group', { name: 'Bank details' });
+    await bank.getByLabel('Account name').fill('JAINAV INFOTECH PRIVATE LIMITED');
+    await bank.getByLabel('Bank', { exact: true }).fill('Sample Bank');
+    await bank.getByLabel('Branch (optional)').fill('');
+    await bank.getByLabel('Account number').fill('0001 2345 6789');
+    await bank.getByLabel('IFSC').fill('samp0000001');
     await section.getByRole('button', { name: 'Save invoice settings' }).click();
     await expect(page.getByText('Invoice settings saved')).toBeVisible();
     const { data: saved } = await adminClient()
@@ -156,6 +166,12 @@ test('an invoice signed with the signature image goes out at once, its PDF the r
     const pdf = await readFile(await file.path());
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(pdf.toString('latin1')).toContain('/Subtype /Image');
+    // As a viewer reads it: the account just saved, and the company's name across the page.
+    const bill = await readPdf(new Uint8Array(pdf));
+    expect(bill.text).toContain(
+      'Bank details Account name: JAINAV INFOTECH PRIVATE LIMITED Bank: Sample Bank Account number: 000123456789 IFSC: SAMP0000001',
+    );
+    expect(bill.turned.map((line) => line.text)).toEqual(['Jainav Infotech Private Limited']);
 
     await runTaxDocuments(request);
     await expect
@@ -171,13 +187,6 @@ test('an invoice signed with the signature image goes out at once, its PDF the r
     await page.goto('/super/money/signing');
     await expect(page.getByRole('main')).not.toContainText(invoice!.number);
   } finally {
-    await adminClient()
-      .from('platform_settings')
-      .update({
-        invoice_signing: original!.invoice_signing,
-        invoice_signature_image_id: original!.invoice_signature_image_id,
-      })
-      .eq('id', 1)
-      .throwOnError();
+    await adminClient().from('platform_settings').update(original!).eq('id', 1).throwOnError();
   }
 });

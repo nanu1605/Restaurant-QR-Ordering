@@ -124,6 +124,11 @@ const INVOICE_SETTINGS_FIELDS: Record<string, string> = {
   supplier_phone: 'supplierPhone',
   supplier_email: 'supplierEmail',
   supplier_website: 'supplierWebsite',
+  supplier_bank_account_name: 'bankAccountName',
+  supplier_bank_name: 'bankName',
+  supplier_bank_branch: 'bankBranch',
+  supplier_bank_account_number: 'bankAccountNumber',
+  supplier_bank_ifsc: 'bankIfsc',
   invoice_sac_subscription: 'sacSubscription',
   invoice_sac_setup_fee: 'sacSetupFee',
   invoice_signing: 'signing',
@@ -132,18 +137,22 @@ const INVOICE_SETTINGS_FIELDS: Record<string, string> = {
 };
 
 /**
- * Saves the supplier's particulars, the SACs and the signing mode; the database audits what
- * changed. Unsigned invoices are refused there except on local and CI databases (SA-108), and the
- * signature image until one is uploaded (SA-113).
+ * Saves the supplier's particulars and bank account, the SACs and the signing mode; the database
+ * audits what changed. Unsigned invoices are refused there except on local and CI databases
+ * (SA-108), and the signature image until one is uploaded (SA-113). `bankEdited`: whether the bank
+ * details were edited here; else the account stays as saved, whatever the page shows (SA-118).
  */
-export async function updateInvoiceSettings(input: InvoiceSettingsInput): Promise<ActionResult> {
+export async function updateInvoiceSettings(
+  input: InvoiceSettingsInput,
+  bankEdited: boolean,
+): Promise<ActionResult> {
   await requirePlatformPermission('settings.manage');
   const parsed = invoiceSettingsSchema.safeParse(input);
   if (!parsed.success) return fromZodError(parsed.error);
 
   const supabase = await createClient();
   const { error } = await supabase.rpc('platform_update_settings', {
-    p_patch: invoiceSettingsPatch(parsed.data),
+    p_patch: invoiceSettingsPatch(parsed.data, bankEdited === true),
   });
   if (error) return onField(error, 'platform_update_settings', INVOICE_SETTINGS_FIELDS);
   refresh();

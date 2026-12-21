@@ -442,8 +442,14 @@ test('the export card says when a build failed or its link ended', async ({ page
   await page.reload();
   await expect(card.getByRole('link', { name: /Download ZIP/ })).toBeVisible();
   await setEnd(Date.now() - 60_000);
-  await page.clock.fastForward('01:01:00');
-  await expect(card.getByRole('status')).toHaveText('The last link has ended.');
+  // The card starts timing the link once its script runs, which on a slow machine is after the
+  // first jump: the clock jumps again until the card has noticed.
+  await expect(async () => {
+    await page.clock.fastForward('01:01:00');
+    await expect(card.getByRole('status')).toHaveText('The last link has ended.', {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 15_000 });
   await expect(card.getByRole('link', { name: /Download ZIP/ })).toBeHidden();
 });
 

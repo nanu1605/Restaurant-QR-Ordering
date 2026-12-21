@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
 import * as fontkitModule from '@pdf-lib/fontkit';
 import {
   decodePDFRawStream,
@@ -10,9 +13,11 @@ import {
 } from 'pdf-lib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { JAINAV_MARK } from '@/features/invoices/pdf/jainav-mark';
 import {
   CREATOR,
   indiaDay,
+  LAYOUT_VERSION,
   layoutTaxDocument,
   PAGE_HEIGHT,
   PAGE_WIDTH,
@@ -24,6 +29,8 @@ import {
   SEZ_ENDORSEMENT,
   SIGNATURE_BOX,
   UNSIGNED_WORDING,
+  WATERMARK_GREY,
+  WATERMARK_TEXT,
   wrapText,
   type TextMeasure,
 } from '@/features/invoices/pdf/layout';
@@ -37,8 +44,10 @@ import {
   type TaxDocumentSnapshot,
 } from '@/features/invoices/pdf/snapshot';
 
-import { readPdf } from './pdf-reader';
+import { fakeSignaturePng } from '../fake-signature-image';
+import { readPdf, readPdfShapes } from './pdf-reader';
 import {
+  BANK,
   interInvoice,
   intraInvoice,
   MAHARASHTRA_GSTIN,
@@ -46,10 +55,11 @@ import {
   SEZ_GSTIN,
   SEZ_RECIPIENT,
   setupFeeInvoice,
+  SUPPLIER,
   worstCaseInvoice,
 } from './tax-document-fixtures';
 
-// GST tax invoices and credit notes as PDFs (docs/DECISIONS.md SA-107): drawn with the real
+// GST tax invoices and credit notes as PDFs (docs/DECISIONS.md SA-107, SA-118): drawn with the real
 // renderer and read back with pdf.js, as a viewer reads them.
 
 const fontkit = ((fontkitModule as unknown as { default?: typeof fontkitModule }).default ??
@@ -305,6 +315,209 @@ describe('a credit note', () => {
   });
 });
 
+describe('the company’s branding', () => {
+  it('has the company’s mark at the top left, in black, with its name beside it', async () => {
+    for (const doc of [intraInvoice(), refundCreditNote()]) {
+      const bytes = await renderTaxDocumentPdf(doc);
+      const shapes = (await readPdfShapes(bytes)).filter((shape) => shape.fill === '#000000');
+      expect(shapes).toHaveLength(JAINAV_MARK.paths.length);
+      const left = Math.min(...shapes.map((shape) => shape.x));
+      const right = Math.max(...shapes.map((shape) => shape.x + shape.width));
+      const bottom = Math.min(...shapes.map((shape) => shape.y));
+      const top = Math.max(...shapes.map((shape) => shape.y + shape.height));
+      // In the page's corner between its margins, 30 points high, in its own proportions.
+      expect(left).toBeCloseTo(40, 0);
+      expect(top).toBeCloseTo(PAGE_HEIGHT - 40, 0);
+      expect(top - bottom).toBeCloseTo(30, 0);
+      expect((right - left) / (top - bottom)).toBeCloseTo(
+        JAINAV_MARK.width / JAINAV_MARK.height,
+        1,
+      );
+      const name = (await readPdf(bytes)).items.find((item) => item.text === SUPPLIER.legalName)!;
+      expect(name.x).toBeGreaterThan(right);
+      expect(name.y).toBeGreaterThan(bottom);
+      expect(name.y).toBeLessThan(top);
+    }
+  });
+
+  it('runs the company’s name across the whole page as a pale watermark, clear of the signature', async () => {
+    // As the owner gave it: the supplier's own name, in capitals and small letters.
+    expect(WATERMARK_TEXT).toBe('Jainav Infotech Private Limited');
+    expect(WATERMARK_TEXT.toUpperCase()).toBe(SUPPLIER.legalName);
+    expect(WATERMARK_GREY).toBeGreaterThanOrEqual(0.9);
+    for (const doc of [intraInvoice(), refundCreditNote(), worstCaseInvoice()]) {
+      const pdf = await read(doc);
+      expect(pdf.warnings).toEqual([]);
+      expect(pdf.turned.map((item) => item.text)).toEqual([WATERMARK_TEXT]);
+      const line = pdf.turned[0]!;
+      // Up the page's diagonal, from the bottom left to the top right.
+      expect(line.degrees).toBeCloseTo((Math.atan2(PAGE_HEIGHT, PAGE_WIDTH) * 180) / Math.PI, 1);
+      const cos = Math.cos((line.degrees * Math.PI) / 180);
+      const sin = Math.sin((line.degrees * Math.PI) / 180);
+      const at = (along: number, up: number) => ({
+        x: line.x + along * cos - up * sin,
+        y: line.y + along * sin + up * cos,
+      });
+      const [low, high] = [-0.293 * line.size, 1.069 * line.size];
+      const corners = [at(0, low), at(line.width, low), at(line.width, high), at(0, high)];
+      for (const corner of corners) {
+        expect(corner.x).toBeGreaterThan(0);
+        expect(corner.x).toBeLessThan(PAGE_WIDTH);
+        expect(corner.y).toBeGreaterThan(0);
+        expect(corner.y).toBeLessThan(PAGE_HEIGHT);
+      }
+      const across = corners.map((corner) => corner.x);
+      const down = corners.map((corner) => corner.y);
+      expect(Math.max(...across) - Math.min(...across)).toBeGreaterThan(PAGE_WIDTH * 0.8);
+      expect(Math.max(...down) - Math.min(...down)).toBeGreaterThan(PAGE_HEIGHT * 0.8);
+      // The signature box lies wholly on the line's right: below its lowest letters.
+      const box = SIGNATURE_BOX;
+      for (const [x, y] of [
+        [box.llx, box.lly],
+        [box.llx, box.ury],
+        [box.urx, box.lly],
+        [box.urx, box.ury],
+      ] as const) {
+        expect(-(x - line.x) * sin + (y - line.y) * cos).toBeLessThan(low);
+      }
+    }
+  });
+
+  it('draws the watermark under every word and line', () => {
+    const m: TextMeasure = {
+      ascent: 1.069,
+      descent: 0.293,
+      width: (weight, size, text) => text.length * size * (weight === 'bold' ? 0.62 : 0.56),
+    };
+    const { ops } = layoutTaxDocument(intraInvoice(), m);
+    // Only the table head's grey goes under it.
+    expect(ops.slice(0, 2).map((op) => op.kind)).toEqual(['box', 'watermark']);
+    expect(ops.filter((op) => op.kind === 'watermark')).toHaveLength(1);
+    expect(ops.filter((op) => op.kind === 'mark')).toHaveLength(1);
+  });
+
+  it('prints the company’s bank account on an invoice, and none while none is saved', async () => {
+    const pdf = await read(intraInvoice());
+    expect(pdf.text).toContain(
+      `Bank details Account name: ${BANK.accountName} Bank: ${BANK.bankName} Branch: ${BANK.branch} Account number: ${BANK.accountNumber} IFSC: ${BANK.ifsc}`,
+    );
+    const noBranch = await read(intraInvoice({ bank: { ...BANK, branch: null } }));
+    expect(noBranch.text).toContain(`Bank: ${BANK.bankName} Account number:`);
+    expect(noBranch.text).not.toContain('Branch');
+    const none = await read(intraInvoice({ bank: null }));
+    expect(none.text).not.toContain('Bank details');
+    expect(none.text).not.toContain('IFSC');
+  });
+
+  it('prints no bank account on a credit note: nobody pays one', async () => {
+    const pdf = await read(refundCreditNote());
+    expect(pdf.text).not.toContain('Bank details');
+    expect(pdf.text).not.toContain('IFSC');
+  });
+});
+
+/** The signature image version the pinned files below are signed with, where they are. */
+const PINNED_IMAGE_ID = '9b1f3c2d-4e5a-4b6c-8d7e-0f1a2b3c4d5e';
+
+async function sha256Of(doc: TaxDocumentSnapshot): Promise<string> {
+  const signature =
+    doc.signingMode === 'image' ? { id: PINNED_IMAGE_ID, png: fakeSignaturePng() } : null;
+  return createHash('sha256')
+    .update(await renderTaxDocumentPdf(doc, signature))
+    .digest('hex');
+}
+
+describe('a document issued before the branding (layout 1)', () => {
+  // Drawn by the code of 2026-12-21, before layout 2: a stored PDF is compared with one drawn
+  // again (store_unsigned_tax_document), so these never change.
+  const first = { layoutVersion: 1, bank: null };
+  const drawn: [string, TaxDocumentSnapshot, string][] = [
+    [
+      'an invoice within the state',
+      intraInvoice(first),
+      '8184e5e9eaf1355cc1978f4b8ade10bd98b77dbef17217b1fa717269d4954f98',
+    ],
+    [
+      'an invoice for another state',
+      interInvoice(first),
+      '7027c13c1d986b7316042dcb0a2db6a177a7fbee769e62370d33e6680b05d744',
+    ],
+    [
+      'a setup fee invoice',
+      setupFeeInvoice(first),
+      'd20b224017411570b9d26c9975b03974595cc900717fc9e60384a2255f0d4285',
+    ],
+    [
+      'a credit note',
+      refundCreditNote({ layoutVersion: 1 }),
+      'd120fd9d13c700ebdbe9fee5f247b71594bef8c188287e865f149942bd09ef2e',
+    ],
+    [
+      'the longest invoice',
+      { ...worstCaseInvoice(), ...first },
+      '6c6c75ca4654f0c6a853a0526337d87135fad84ec50a93f277e2f8396dd822b3',
+    ],
+    [
+      'an unsigned invoice',
+      intraInvoice({ ...first, signingMode: 'none' }),
+      'eeaa34da37486d67378ec5a4fe4f93987f9bbd999b7a5369b5b08f3336c80c9b',
+    ],
+    [
+      'an invoice signed with the image',
+      intraInvoice({ ...first, signingMode: 'image', signatureImageId: PINNED_IMAGE_ID }),
+      'b34d0bea13c1fd54a3873c2306c0aff0d35955edfdb38cacb47a34a25791aef1',
+    ],
+  ];
+
+  it.each(drawn)('keeps %s, byte for byte', async (_name, doc, sha256) => {
+    expect(await sha256Of(doc)).toBe(sha256);
+  });
+
+  it('has no mark, watermark or bank account', async () => {
+    const bytes = await renderTaxDocumentPdf(intraInvoice({ layoutVersion: 1 }));
+    const pdf = await readPdf(bytes);
+    expect(pdf.turned).toEqual([]);
+    expect(pdf.text).not.toContain('Bank details');
+    expect((await readPdfShapes(bytes)).map((shape) => shape.fill)).toEqual(['#ededed']);
+  });
+});
+
+describe('a document issued with the branding (layout 2)', () => {
+  // As layout 1's, once a release has issued documents with it: whatever changes what a page shows
+  // is layout 3, and never an edit that moves one of these.
+  const drawn: [string, TaxDocumentSnapshot, string][] = [
+    [
+      'an invoice with the bank account',
+      intraInvoice(),
+      'cd6e2b9ad8d6eb3847be7cc0a43eafadbfd0d5de130ea0636dfcf24468c7a0d7',
+    ],
+    [
+      'an invoice with none',
+      intraInvoice({ bank: null }),
+      'd316c46df008fd8b170d4878c3b17b6a016f33251218d19477fa5f9c676c60d4',
+    ],
+    [
+      'a credit note',
+      refundCreditNote(),
+      'b0299968cd3fb06a53755d6e807a02fb8f5b1a1285992be2bfeb901996c48857',
+    ],
+    [
+      'the longest invoice',
+      worstCaseInvoice(),
+      '6261cdfd406113bd9a513ea1b987a83b7934f9f484a7b52c43242fcd84a4f9fd',
+    ],
+    [
+      'an invoice signed with the image',
+      intraInvoice({ signingMode: 'image', signatureImageId: PINNED_IMAGE_ID }),
+      'b5fffdc4377285e856f63421e67dee314fb3628263414265545ddf87a369474f',
+    ],
+  ];
+
+  it.each(drawn)('keeps %s, byte for byte', async (_name, doc, sha256) => {
+    expect(await sha256Of(doc)).toBe(sha256);
+  });
+});
+
 describe('the file', () => {
   it('is the same bytes for the same copy, whenever it is drawn', async () => {
     const first = await renderTaxDocumentPdf(intraInvoice());
@@ -459,9 +672,9 @@ describe('what the renderer refuses', () => {
   });
 
   it('refuses a layout it doesn’t know', async () => {
-    await expect(renderTaxDocumentPdf(intraInvoice({ layoutVersion: 2 }))).rejects.toBeInstanceOf(
-      PdfLayoutError,
-    );
+    await expect(
+      renderTaxDocumentPdf(intraInvoice({ layoutVersion: LAYOUT_VERSION + 1 })),
+    ).rejects.toBeInstanceOf(PdfLayoutError);
   });
 });
 
@@ -473,7 +686,7 @@ describe('the copy a PDF reads', () => {
     issue_date: '2026-12-04',
     signing_mode: 'pc_batch',
     signature_image_id: null,
-    layout_version: 1,
+    layout_version: 2,
     supplier_legal_name: 'JAINAV INFOTECH PRIVATE LIMITED',
     supplier_trade_name: 'MenuMesh',
     supplier_address_line1: '8A Brejeshwary Annex',
@@ -487,6 +700,11 @@ describe('the copy a PDF reads', () => {
     supplier_phone: '+91 92441 17127',
     supplier_email: 'support@menumesh.in',
     supplier_website: 'menumesh.in',
+    supplier_bank_account_name: 'JAINAV INFOTECH PRIVATE LIMITED',
+    supplier_bank_name: 'Sample Bank',
+    supplier_bank_branch: 'Sample Branch, Indore',
+    supplier_bank_account_number: '000123456789',
+    supplier_bank_ifsc: 'SAMP0000001',
     recipient_legal_name: 'Sample Kitchen Private Limited',
     recipient_trade_name: 'Sample Kitchen',
     recipient_gstin: null,
@@ -523,6 +741,34 @@ describe('the copy a PDF reads', () => {
     expect(Object.keys(invoiceRow).sort()).toEqual(TAX_INVOICE_PDF_COLUMNS.split(', ').sort());
     expect(() => parseInvoiceSnapshot({ ...invoiceRow, number: 'CN/2026-27/00001' })).toThrow();
     expect(() => parseInvoiceSnapshot({ ...invoiceRow, reverse_charge: true })).toThrow();
+  });
+
+  it('reads an invoice issued while no bank account was saved', () => {
+    const none = Object.fromEntries(
+      Object.keys(invoiceRow)
+        .filter((key) => key.startsWith('supplier_bank_'))
+        .map((key) => [key, null]),
+    );
+    expect(Object.keys(none)).toHaveLength(5);
+    expect(parseInvoiceSnapshot({ ...invoiceRow, ...none })).toEqual(intraInvoice({ bank: null }));
+    expect(parseInvoiceSnapshot({ ...invoiceRow, supplier_bank_branch: null }).bank).toEqual({
+      ...BANK,
+      branch: null,
+    });
+  });
+
+  it('knows the layout the tables give new documents', () => {
+    const migration = readFileSync(
+      'supabase/migrations/20261222100000_invoice_branding_bank_details.sql',
+      'utf8',
+    );
+    const defaults = [
+      ...migration.matchAll(/alter table public\.(\w+)[^;]*layout_version set default (\d+)/g),
+    ];
+    expect(defaults.map(([, table, version]) => [table, Number(version)])).toEqual([
+      ['tax_invoices', LAYOUT_VERSION],
+      ['tax_credit_notes', LAYOUT_VERSION],
+    ]);
   });
 
   it('reads a credit note row, its refund included', () => {

@@ -19,7 +19,7 @@ import { createClient } from '@/lib/supabase/server';
 
 import { fakeSign, tamperPrefix } from '../fake-signature';
 import { readZip, readZipFiles } from '../read-zip';
-import { interInvoice, intraInvoice } from './tax-document-fixtures';
+import { documentRow, interInvoice, intraInvoice } from './tax-document-fixtures';
 
 // Signing on the PC (docs/DECISIONS.md SA-108): the batch ZIP the team downloads, the upload of
 // each signed file (its permission, its checks, what the database is asked to store), and the
@@ -100,60 +100,7 @@ function answer(handlers: Record<string, (args: Record<string, unknown>) => unkn
 
 /** An invoice's copy as public.tax_invoices returns it, for drawing. */
 function invoiceRow(id: string) {
-  const doc = intraInvoice({ id });
-  const s = doc.supplier;
-  const r = doc.recipient;
-  return {
-    id: doc.id,
-    number: doc.number,
-    issued_at: doc.issuedAt,
-    issue_date: doc.issueDate,
-    signing_mode: doc.signingMode,
-    signature_image_id: doc.signatureImageId,
-    layout_version: doc.layoutVersion,
-    supplier_legal_name: s.legalName,
-    supplier_trade_name: s.tradeName,
-    supplier_address_line1: s.addressLine1,
-    supplier_address_line2: s.addressLine2,
-    supplier_city: s.city,
-    supplier_pincode: s.pincode,
-    supplier_state_code: s.stateCode,
-    supplier_state_name: s.stateName,
-    supplier_gstin: s.gstin,
-    supplier_cin: s.cin,
-    supplier_phone: s.phone,
-    supplier_email: s.email,
-    supplier_website: s.website,
-    recipient_legal_name: r.legalName,
-    recipient_trade_name: r.tradeName,
-    recipient_gstin: r.gstin,
-    recipient_address_line1: r.addressLine1,
-    recipient_address_line2: r.addressLine2,
-    recipient_city: r.city,
-    recipient_pincode: r.pincode,
-    recipient_state_code: r.stateCode,
-    recipient_state_name: r.stateName,
-    recipient_is_sez: r.isSez,
-    place_of_supply_code: doc.placeOfSupply.code,
-    place_of_supply_name: doc.placeOfSupply.name,
-    supply_type: doc.supplyType,
-    reverse_charge: false,
-    purpose: doc.purpose,
-    description: doc.description,
-    sac: doc.sac,
-    taxable_paise: doc.taxablePaise,
-    rate_bps: doc.rateBps,
-    cgst_paise: doc.cgstPaise,
-    sgst_paise: doc.sgstPaise,
-    igst_paise: doc.igstPaise,
-    total_paise: doc.totalPaise,
-    gross_paise: doc.grossPaise,
-    discount_paise: doc.discountPaise,
-    payment_source: doc.paymentSource,
-    payment_mode: doc.paymentMode,
-    razorpay_payment_id: doc.razorpayPaymentId,
-    paid_at: doc.paidAt,
-  };
+  return documentRow(intraInvoice({ id }));
 }
 
 /** A document waiting to be signed, as platform_tax_documents_to_sign lists it. */

@@ -57,7 +57,8 @@ update public.restaurants set legal_name = 'Profile Foods', gstin = :'gstin_mh' 
 -- What the settings say now, to compare the copies with.
 select row(supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2,
     supplier_city, supplier_pincode, supplier_state_code, supplier_gstin, supplier_cin, supplier_phone,
-    supplier_email, supplier_website)::text as supplier,
+    supplier_email, supplier_website, supplier_bank_account_name, supplier_bank_name,
+    supplier_bank_branch, supplier_bank_account_number, supplier_bank_ifsc)::text as supplier,
   invoice_signing as signing
 from public.platform_settings where id = 1 \gset
 
@@ -129,11 +130,14 @@ select is(
 select is(
   (select row(supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2,
      supplier_city, supplier_pincode, supplier_state_code, supplier_gstin, supplier_cin, supplier_phone,
-     supplier_email, supplier_website)::text
+     supplier_email, supplier_website, supplier_bank_account_name, supplier_bank_name,
+     supplier_bank_branch, supplier_bank_account_number, supplier_bank_ifsc)::text
    from pg_temp.invoice(:'manual_pay')),
   :'supplier',
-  'the supplier is copied from Platform settings'
+  'the supplier is copied from Platform settings, its bank account too'
 );
+select is((pg_temp.invoice(:'manual_pay')).layout_version, 2,
+  'it is printed with the layout that has the company''s mark, watermark and account (SA-118)');
 select is(
   (select row(recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1,
      recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code,
@@ -462,7 +466,9 @@ select is(
 -- ─── Settings changed later: only new invoices ──────────────────────────────
 select tests.authenticate_as_platform_admin(:'admin');
 select public.platform_update_settings('{"invoice_sac_subscription": "998314",
-  "supplier_legal_name": "JAINAV INFOTECH PVT LTD"}');
+  "supplier_legal_name": "JAINAV INFOTECH PVT LTD", "supplier_bank_account_name": "JAINAV INFOTECH",
+  "supplier_bank_name": "Sample Bank", "supplier_bank_branch": "Sample Branch",
+  "supplier_bank_account_number": "000123456789", "supplier_bank_ifsc": "SAMP0000001"}');
 select public.platform_record_manual_payment(:'mp', jsonb_build_object(
   'amount_paise', 106082, 'mode', 'upi', 'billing_cycle', 'monthly',
   'period_start', '2027-01-04', 'period_end', '2027-02-03'
@@ -479,6 +485,20 @@ select is(
      (pg_temp.invoice(:'later_pay')).supplier_legal_name]),
   array['JAINAV INFOTECH PRIVATE LIMITED', 'JAINAV INFOTECH PVT LTD'],
   'and so is a changed supplier name'
+);
+select is(
+  (select row(supplier_bank_account_name, supplier_bank_name, supplier_bank_branch,
+     supplier_bank_account_number, supplier_bank_ifsc)::text from pg_temp.invoice(:'later_pay')),
+  row('JAINAV INFOTECH', 'Sample Bank', 'Sample Branch', '000123456789', 'SAMP0000001')::text,
+  'a new invoice copies the bank account saved before it'
+);
+select is(
+  (select row(supplier_legal_name, supplier_trade_name, supplier_address_line1, supplier_address_line2,
+     supplier_city, supplier_pincode, supplier_state_code, supplier_gstin, supplier_cin, supplier_phone,
+     supplier_email, supplier_website, supplier_bank_account_name, supplier_bank_name,
+     supplier_bank_branch, supplier_bank_account_number, supplier_bank_ifsc)::text
+   from pg_temp.invoice(:'manual_pay')),
+  :'supplier', 'and one issued earlier keeps what it was issued with'
 );
 
 -- ─── Nothing changes an invoice ─────────────────────────────────────────────
