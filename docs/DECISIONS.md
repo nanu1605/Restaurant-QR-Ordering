@@ -2820,6 +2820,12 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
     behind) and `csp.test.ts` (the policy changes only on those pages); end-to-end
     `site-google-ads.spec.ts` (the policies by page, and no tag on a test host even with an ad
     click); `subscription.spec.ts` runs the split signup.
+- **W-25 · DMARC at quarantine (2026-12-23):** mail that claims to be from `menumesh.in` and passes
+  neither SPF nor DKIM in the domain's name now goes to spam instead of the inbox. The record had
+  been at `p=none` since the website's launch; Cloudflare's reports for the 30 days before show 124
+  emails, all passing, sent by the app through Resend and by the owner from a GoDaddy mailbox. Only
+  Google reports, so that is mail to Gmail. Way back: `p=none` in the same record. `p=reject` and the
+  logo beside the sender (BIMI, B-8) stay for later.
 
 ## Brand refresh (after launch, from 2026-10-03)
 
