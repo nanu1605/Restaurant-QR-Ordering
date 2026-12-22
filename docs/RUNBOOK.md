@@ -1556,9 +1556,10 @@ way up to `/` may be writable by anyone else, or `app-apply` refuses the compose
     (521411e:docker/host/app-compose:207-256), and without it Compose would also bring what
     `scheduler` depends on, `web` and through it the gateway, the Supabase services and `db`
     (compose.yml:444-445), up to date, recreating any whose settings changed since it was made
-    (Compose's own behaviour, UNVERIFIED here). It runs on a fresh database: no restaurant to
-    remind, no digest until the first admin joins (it goes to joined admins only: The server
-    rehearsal and the cut-over, part 4), and the rest cleans up or counts what is there.
+    (Compose's own behaviour, seen in a throwaway project on 2026-12-22: docs/DECISIONS.md VPS-171).
+    It runs on a fresh database: no restaurant to remind, no digest until the first admin joins (it
+    goes to joined admins only: The server rehearsal and the cut-over, part 4), and the rest cleans
+    up or counts what is there.
     `scheduler-staging` started only on the staging night, once Vercel staging's cron jobs were
     disabled (part 3, step 5): until then those ran staging's `daily` and `digest` on the same
     hosted database at the same minutes, and `web-staging` kept the image deployed here by hand
@@ -2395,6 +2396,14 @@ The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026; done 16
   rm compose.yml
   ```
 
+  Or, when only the image's line differs from the installed file, take just the sum there and make
+  the file on the server, as on 2026-12-22 (each image written as in `compose.yml`, tag and
+  digest):
+
+  ```sh
+  sudo sed 's#<old image>#<new image>#' /srv/menumesh/compose.yml > ~/incoming/compose.yml
+  ```
+
   On the server: the same sum, or stop; the service as it is, whose `Up …` says since when it has
   run without a restart; then the file and the service:
 
@@ -2402,15 +2411,17 @@ The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026; done 16
   sha256sum ~/incoming/compose.yml
   sudo docker ps --filter label=com.docker.compose.project=menumesh --filter label=com.docker.compose.service=storage --format '{{.Names}} {{.Image}} {{.Status}}'
   sudo app-apply menumesh compose ~/incoming/compose.yml && rm ~/incoming/compose.yml
-  sudo app-compose menumesh up -d storage
+  sudo app-compose menumesh up -d --no-deps storage
   ```
 
-  `up` pulls the image while the old container still answers, then recreates that one service (in
-  the rehearsal Storage was away for under 4 s; photos already resized come from the web
-  container's cache meanwhile). Then the `docker ps` line again, until it names the new image and
-  says `(healthy)`, and from any machine `curl -s https://api.menumesh.in/storage/v1/version`, which
-  prints `1.112.8`; a menu photo opens. The way back is the same steps with the commit before: what
-  the new version changed in the database stays, and v1.89.12 ran on it in the rehearsal.
+  `up` pulls the image while the old container still answers, then recreates the service (in the
+  rehearsal Storage was away for under 4 s; photos already resized come from the web container's
+  cache meanwhile). `--no-deps` keeps it to that one service: without it Compose also recreates what
+  Storage depends on, `db` and `rest`, if their settings changed since they were made. Then the
+  `docker ps` line again, until it names the new image and says `(healthy)`, and from any machine
+  `curl -s https://api.menumesh.in/storage/v1/version`, which prints `1.112.8`; a menu photo opens.
+  The way back is the same steps with the commit before: what the new version changed in the
+  database stays, and v1.89.12 ran on it in the rehearsal.
 
 - **After a backup image deploy**, these, each read-only, with WAL shipping's `failed_count`
   noted before the deploy (Backups and restore (VPS), WAL shipping):
