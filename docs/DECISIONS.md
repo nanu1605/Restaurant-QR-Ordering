@@ -7592,7 +7592,7 @@ workflows go 14 days later, in a stop of their own) is Stop D.
     `postgrest/postgrest:v14.18`, `supabase/realtime:v2.148.3`, `supabase/storage-api:v1.89.12` and
     `envoyproxy/envoy:v1.39.6`: exactly the release's tags, each by its index digest, read on
     2026-11-11. Storage passes the 14-day rule on 2026-11-18T23:31Z and the release on 2026-11-19
-    (VPS-24); nothing deploys before then.
+    (VPS-24); nothing deploys before then. _Storage is `v1.112.8` since VPS-171._
   - **Dropped:** Studio, meta, functions, imgproxy, analytics, vector and the pooler, with their
     init SQL (`_supabase.sql`, `logs.sql`, `pooler.sql`). `realtime.sql`, `webhooks.sql`,
     `roles.sql` and `jwt.sql` are copied byte for byte (`deploy/vps/config/SOURCES.md` lists their
@@ -15559,6 +15559,54 @@ entries below.
     - Typecheck, lint and format clean; `pnpm audit --prod` clean.
     - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to
       VPS-170.
+- **VPS-171 · Storage v1.112.8, for a critical bug in the Node.js inside it (2026-12-22):** on 17
+  December Node.js fixed a memory corruption in `JSON.parse` (CVE-2026-143945) in 26.15.1, for every
+  26.x before it: a malformed, deeply nested document can crash the process or, at worst, run code
+  in it, even where the error is caught. Node 24 and 22 don't have it, so the web image doesn't.
+  Storage v1.89.12's image runs Node 26.13.0.
+  - **Who could reach it:** anyone. The edge passes `/storage/v1/*` on `api.menumesh.in` to the
+    gateway, whose Storage route asks for no key, since public files need none, and Storage reads a
+    JSON body before its own key check, a `preHandler` hook (on the server, `{}` without a key got a
+    complaint about the body, not about the key). Its container holds the service key, the JWT
+    secret and the database password. The exploit Node.js was shown failed behind a proxy, and
+    Storage has three in front, but Node.js promises nothing from that. Cloudflare's log of the
+    zone, read back to 17 December, showed no `POST` to Storage but our own checks.
+  - **The same day, at Cloudflare:** a WAF custom rule that lets only reads and the browser's
+    uploads to signed links through to Storage (its expression: RUNBOOK, The server rehearsal and
+    the cut-over, part 1, the zone's settings). Nothing we have needs more: the browser only opens
+    links and calls `uploadToSignedUrl` (the import's pages and a support screenshot), and every
+    other call is the server's own, through the gateway on the internal network. It comes before the
+    webhooks' Skip rule, or a path that starts like theirs would skip it too. It narrows the hole
+    and doesn't close it, as a link's token and an `Authorization` header hold JSON as well, so it
+    also caps their length. It stays on after the update.
+  - **The update.** Self-hosted Supabase v0.8.7 (21 December) pins v1.112.8, with Node 26.15.1,
+    for this same bug. The image was 4 days old: an exception to the 14-day rule, which guards
+    against a bad release, not for waiting with a public critical bug open. Only Storage moves; that
+    release's Auth and Realtime, updated for bugs in their dependencies, wait for the monthly round.
+    None of our Storage settings changed meaning (`POSTGREST_URL`, which v0.8.7 dropped, was read by
+    neither version).
+  - **In the database,** v1.112.8 runs four migrations of its own at its first start: fewer grants
+    on two lifecycle tables nothing here uses, an index on an empty table, `storage.foldername`,
+    `filename` and `extension` rewritten in SQL (our policies use `foldername`; all three answered
+    the same for 12 odd names), and row level security back on for Storage tables that had lost it
+    (none had).
+  - **On disk,** it keeps the MD5 of a file of 64 KiB or more in a `user.supabase.md5` xattr from
+    its first read on. The nightly archive takes it along with the others, and already allowed for
+    a file that changes while it is read.
+  - **Rehearsed in place** on `pnpm vps:rehearse`'s stack, as the RUNBOOK's steps do it: v1.89.12
+    with files in four buckets (up to the export's 50 MiB), then v1.112.8, back to v1.89.12 on the
+    migrated database, and v1.112.8 again. Each `up -d storage` was healthy in 6.1 to 6.4 s, with a
+    public photo unanswered for 3.2 to 3.6 s. All 177 checks held: the same bytes, types, cache
+    headers and etags; links signed by one version good on the other, uploads included; an owner
+    writes in their own restaurant's folder only; types and sizes refused as before; under 200 MiB
+    of its 512.
+  - **Why nothing warned us:** `pnpm audit` and Dependabot don't look inside other people's images.
+    The server team's note on another Node.js release led here. So a Node.js advisory now means
+    asking each running image for its own:
+    `docker run --rm --entrypoint node <image> --version`.
+  - **Checks.** On v1.112.8, none failed: `pnpm vps:check` 55, `pnpm vps:rehearse` 47 on the stack
+    updated in place and 47 on a new one, and `pnpm vps:backup-test` 135.
+  - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-171.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;
