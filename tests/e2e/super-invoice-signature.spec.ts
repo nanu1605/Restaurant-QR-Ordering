@@ -171,7 +171,7 @@ test('an invoice signed with the signature image goes out at once, its PDF the r
     expect(bill.text).toContain(
       'Bank details Account name: JAINAV INFOTECH PRIVATE LIMITED Bank: Sample Bank Account number: 000123456789 IFSC: SAMP0000001',
     );
-    expect(bill.turned.map((line) => line.text)).toEqual(['Jainav Infotech Private Limited']);
+    expect(bill.turned.map((line) => line.text)).toEqual(['JAINAV INFOTECH PRIVATE LIMITED']);
 
     await runTaxDocuments(request);
     await expect

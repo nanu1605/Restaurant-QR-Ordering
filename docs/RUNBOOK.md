@@ -328,15 +328,16 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
-  One exception, going back to a build before the bill's logo and bank details (docs/DECISIONS.md
-  SA-118; `v1.3.1` and older): it can't draw the tax invoices and credit notes issued since, whose
-  layout is newer. They are issued and numbered as usual, but their PDFs, downloads and emails wait
-  until a newer build is back. To send new ones meanwhile, in the old layout, run these as
-  production's SQL (Incidents), and again with 2 once the newer build is live:
+  One exception, going back to a build before the bill's present look (docs/DECISIONS.md SA-119;
+  `v1.4.2` and older): it can't draw the tax invoices and credit notes issued since, whose layout is
+  newer. They are issued and numbered as usual, but their PDFs, downloads and emails wait until a
+  newer build is back. To send new ones meanwhile, in the older build's layout, run these as
+  production's SQL (Incidents), with 2 for `v1.4.0` to `v1.4.2`, or 1 for `v1.3.1` and older, and
+  again with 3 once the newer build is live:
 
   ```sql
-  alter table public.tax_invoices alter column layout_version set default 1;
-  alter table public.tax_credit_notes alter column layout_version set default 1;
+  alter table public.tax_invoices alter column layout_version set default 2;
+  alter table public.tax_credit_notes alter column layout_version set default 2;
   ```
 
 - **Database:** a forward-fix migration through a normal release. Restoring a backup is for lost
@@ -920,7 +921,7 @@ shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIO
 
 Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
 the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
-(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-171 for the kit). The server team's host
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-172 for the kit). The server team's host
 scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server
@@ -4640,11 +4641,11 @@ production night (The shared server (VPS), The server rehearsal and the cut-over
    emailed when Resend is set; without it, requests are only kept in `/super/leads`.
 4. **DNS** (Cloudflare, for `menumesh.in`, whose zone moved there in The shared server (VPS), The
    server rehearsal and the cut-over, part 1):
-   - DMARC: a TXT record `_dmarc` with `v=DMARC1; p=none; rua=mailto:dmarc@menumesh.in`. The
-     domain has SPF and Resend's DKIM but no DMARC record, which mailbox providers look for
-     (Gmail and Yahoo require it of bulk senders). The report address must be at `menumesh.in`
-     (a GoDaddy forward to any inbox is enough): providers only send reports to another domain
-     when that domain allows it. Move to `p=quarantine` once the reports look clean.
+   - DMARC: a TXT record `_dmarc` with `v=DMARC1; p=quarantine` and the report address of
+     Cloudflare's DMARC Management (the zone → **Email** → **DMARC Management**), which made the
+     record and shows the reports. Mailbox providers look for it (Gmail and Yahoo require it of bulk
+     senders). It began at `p=none` and moved on 23 December 2026 (docs/DECISIONS.md W-25). Before a
+     new service sends as `menumesh.in`, set up its SPF and DKIM: what fails now goes to spam.
    - Google Search Console: add a Domain property for `menumesh.in` and the TXT record it asks
      for. It covers `www` and staging too.
 5. **Release:** a **VPS release** (The shared server (VPS), Deploys on the VPS, Production), whose

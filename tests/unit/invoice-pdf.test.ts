@@ -341,9 +341,9 @@ describe('the company’s branding', () => {
   });
 
   it('runs the company’s name across the whole page as a pale watermark, clear of the signature', async () => {
-    // As the owner gave it: the supplier's own name, in capitals and small letters.
-    expect(WATERMARK_TEXT).toBe('Jainav Infotech Private Limited');
-    expect(WATERMARK_TEXT.toUpperCase()).toBe(SUPPLIER.legalName);
+    // As the owner asked: the supplier's own name, in capitals.
+    expect(WATERMARK_TEXT).toBe('JAINAV INFOTECH PRIVATE LIMITED');
+    expect(WATERMARK_TEXT).toBe(SUPPLIER.legalName);
     expect(WATERMARK_GREY).toBeGreaterThanOrEqual(0.9);
     for (const doc of [intraInvoice(), refundCreditNote(), worstCaseInvoice()]) {
       const pdf = await read(doc);
@@ -482,34 +482,70 @@ describe('a document issued before the branding (layout 1)', () => {
   });
 });
 
-describe('a document issued with the branding (layout 2)', () => {
-  // As layout 1's, once a release has issued documents with it: whatever changes what a page shows
-  // is layout 3, and never an edit that moves one of these.
+describe('a document issued with the first watermark (layout 2)', () => {
+  // Drawn by the code of 2026-12-22, before layout 3: as layout 1's, these never change.
+  const second = { layoutVersion: 2 };
   const drawn: [string, TaxDocumentSnapshot, string][] = [
     [
       'an invoice with the bank account',
-      intraInvoice(),
+      intraInvoice(second),
       'cd6e2b9ad8d6eb3847be7cc0a43eafadbfd0d5de130ea0636dfcf24468c7a0d7',
     ],
     [
       'an invoice with none',
-      intraInvoice({ bank: null }),
+      intraInvoice({ ...second, bank: null }),
       'd316c46df008fd8b170d4878c3b17b6a016f33251218d19477fa5f9c676c60d4',
     ],
     [
       'a credit note',
-      refundCreditNote(),
+      refundCreditNote(second),
       'b0299968cd3fb06a53755d6e807a02fb8f5b1a1285992be2bfeb901996c48857',
     ],
     [
       'the longest invoice',
-      worstCaseInvoice(),
+      { ...worstCaseInvoice(), ...second },
       '6261cdfd406113bd9a513ea1b987a83b7934f9f484a7b52c43242fcd84a4f9fd',
     ],
     [
       'an invoice signed with the image',
-      intraInvoice({ signingMode: 'image', signatureImageId: PINNED_IMAGE_ID }),
+      intraInvoice({ ...second, signingMode: 'image', signatureImageId: PINNED_IMAGE_ID }),
       'b5fffdc4377285e856f63421e67dee314fb3628263414265545ddf87a369474f',
+    ],
+  ];
+
+  it.each(drawn)('keeps %s, byte for byte', async (_name, doc, sha256) => {
+    expect(await sha256Of(doc)).toBe(sha256);
+  });
+});
+
+describe('a document issued with the watermark in capitals (layout 3)', () => {
+  // As the layouts before, once a release has issued documents with it: whatever changes what a
+  // page shows is layout 4, and never an edit that moves one of these.
+  const drawn: [string, TaxDocumentSnapshot, string][] = [
+    [
+      'an invoice with the bank account',
+      intraInvoice(),
+      '4f4df0edee3b8b4093c68b6a0588d9a120905e10d2d06b8d487d3b4a5b1d05f5',
+    ],
+    [
+      'an invoice with none',
+      intraInvoice({ bank: null }),
+      '54a73988bdec26f4588a0f8ead9d2dba68e713127a3831e71d8c29e0df61f54b',
+    ],
+    [
+      'a credit note',
+      refundCreditNote(),
+      'f9386686d290eb4c7523a38e2fcacb62453e303cfc17c146b50c37c5d29e8835',
+    ],
+    [
+      'the longest invoice',
+      worstCaseInvoice(),
+      'f4555bc2e5d5e6eac72c8862157b60415e0280bd627f943c94474749628fc558',
+    ],
+    [
+      'an invoice signed with the image',
+      intraInvoice({ signingMode: 'image', signatureImageId: PINNED_IMAGE_ID }),
+      'd6a7c8cb24f51595876bb9f3b23c57754942263baca89e6f5be694c9a85944c5',
     ],
   ];
 
@@ -686,7 +722,7 @@ describe('the copy a PDF reads', () => {
     issue_date: '2026-12-04',
     signing_mode: 'pc_batch',
     signature_image_id: null,
-    layout_version: 2,
+    layout_version: 3,
     supplier_legal_name: 'JAINAV INFOTECH PRIVATE LIMITED',
     supplier_trade_name: 'MenuMesh',
     supplier_address_line1: '8A Brejeshwary Annex',
@@ -759,7 +795,7 @@ describe('the copy a PDF reads', () => {
 
   it('knows the layout the tables give new documents', () => {
     const migration = readFileSync(
-      'supabase/migrations/20261222100000_invoice_branding_bank_details.sql',
+      'supabase/migrations/20261223100000_invoice_watermark_capitals.sql',
       'utf8',
     );
     const defaults = [

@@ -1924,6 +1924,22 @@ its own open item before QR printing. Kept: the production dry run, which the ow
   - **Left as it is:** a tap during a slow prefetch waits for it (vercel/next.js#100968, in 16.4.6
     too), and after a failed one the tab has no title until the next page. Once a Next.js release has
     the fix, the two `prefetch={false}` and the list in `loading-screens.test.ts` can go.
+  - **In production** with v1.4.2, live since 2026-12-22 19:26:50Z.
+- **P10-21 · pnpm 12.28.0 and es-toolkit 1.53.2 (2026-12-23):** two advisories published on 22
+  December at 18:43 and 18:44 UTC made CI's audit (`pnpm audit --prod --audit-level=high`) fail, so
+  no pull request could pass. Neither reaches the running site.
+  - **pnpm** before 12.10.0 (GHSA-jg5c-8mvg-5wph, critical; ours was 12.4.1) writes a package whose
+    `version` holds `../` outside its store, on an install that resolves versions anew with
+    `enable-global-virtual-store` on. We never turn that on, CI and the image build install from the
+    lockfile, and the web image holds no pnpm. Now 12.28.0, in `packageManager` and by digest in the
+    Dockerfile: the newest over 14 days old. It reads the audit's exceptions from `audit.ignore` in
+    `pnpm-workspace.yaml`, once `auditConfig.ignoreGhsas`.
+  - **es-toolkit** before 1.53.1 (GHSA-mc5p-3gj7-h877, high; ours was 1.52.0, under `recharts`) runs
+    code hidden in the options of its `template`, which neither `recharts` nor the app calls. Now
+    1.53.2. With them, `postcss-selector-parser` 7.1.8 (GHSA-67xj-gfww-g738, moderate), under the
+    `shadcn` CLI, which only development uses.
+  - **On Windows,** a pnpm 12.4.1 installed on the machine fails the first time it fetches a newer
+    one ("resolve the installed pnpm … cannot find the path"); the same command then works.
 
 ## Hindi names (after launch, 2026-10-02)
 
@@ -2804,6 +2820,12 @@ W5a moves the English words into one dictionary with no visible change; W5b adds
     behind) and `csp.test.ts` (the policy changes only on those pages); end-to-end
     `site-google-ads.spec.ts` (the policies by page, and no tag on a test host even with an ad
     click); `subscription.spec.ts` runs the split signup.
+- **W-25 · DMARC at quarantine (2026-12-23):** mail that claims to be from `menumesh.in` and passes
+  neither SPF nor DKIM in the domain's name now goes to spam instead of the inbox. The record had
+  been at `p=none` since the website's launch; Cloudflare's reports for the 30 days before show 124
+  emails, all passing, sent by the app through Resend and by the owner from a GoDaddy mailbox. Only
+  Google reports, so that is mail to Gmail. Way back: `p=none` in the same record. `p=reject` and the
+  logo beside the sender (BIMI, B-8) stay for later.
 
 ## Brand refresh (after launch, from 2026-10-03)
 
@@ -4665,7 +4687,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   versions, outside the bundle: `serverExternalPackages`) in Noto Sans Regular and Bold (OFL,
   committed whole, embedded as subsets), traced into the standalone build, which the Dockerfile
   checks. One A4 page, layout 1 (`layout_version`, so a later layout never redraws an old document
-  another way; layout 2, SA-118, adds the company's branding and bank account to the same page):
+  another way; layout 2, SA-118, adds the company's branding and bank account to the same page, and
+  layout 3, SA-119, puts its watermark in capitals):
   "TAX INVOICE" and "ORIGINAL FOR RECIPIENT" (Rule 48(2)); MenuMesh's legal and
   trade name, registered office, state, GSTIN, CIN, phone, email and website (the Companies Act
   s.12(3)(c) line); number and date; the place of supply with its code and "Reverse charge: No";
@@ -4942,7 +4965,7 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   with both values, since a wrong account sends restaurants' money astray, and the form sends the
   account only when it was edited, so a page left open from before can't empty it or bring the old
   one back. The logo and the watermark's words are part of the layout, not settings: a new logo or
-  company name is layout 3. **Documents already issued** keep layout 1, whose bytes are unchanged
+  company name is a new layout (3 is SA-119's). **Documents already issued** keep layout 1, whose bytes are unchanged
   (`tests/unit/invoice-pdf.test.ts` pins seven files' SHA-256 from before, and five of layout
   2's), so a stored PDF still matches one drawn again. **Going back:** a build before this one
   can't draw layout 2 (`LAYOUT_UNKNOWN`), the one exception to migrations staying compatible for a
@@ -4952,6 +4975,14 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   of the default would avoid it: not done, as it costs a second release and no restaurant had paid
   yet. **Production:** went live with v1.4.0 on 2026-12-22 at 09:48:14Z, by its line in
   `deploys.log`; the migration ran five seconds earlier, at 09:48:09Z.
+- **SA-119 · The watermark in capitals (2026-12-23):** the owner asked for the company's name in the
+  bill's watermark all in capitals: "JAINAV INFOTECH PRIVATE LIMITED". That is layout 3, the same as
+  layout 2 in everything else: the name still runs along 80% of the page's diagonal, so its letters
+  are a little smaller, as capitals are wider. Both tables' `layout_version` default is 3 from
+  `20261223100000_invoice_watermark_capitals.sql` on. Documents issued with layout 2 keep its
+  watermark and their bytes, which `tests/unit/invoice-pdf.test.ts` pins as it does layout 1's.
+  **Going back:** a build before this one can't draw layout 3, as SA-118 has it for layout 2
+  (docs/RUNBOOK.md, Rolling back).
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -5641,8 +5672,8 @@ left out (VPS-30), and a restaurant that joins a running announcement is emailed
   Hindi writes nuktas as separate marks; the new words are वर्ज़न (version) and एरर कोड (error
   code), and, for the sentence that anything just changed was not saved (अगर आपने अभी कुछ बदला है,
   तो वह सेव नहीं हुआ। रीफ़्रेश करने तक कुछ भी सेव नहीं होगा।, review R3-3), सेव (save) and बदला
-  (changed), which the app already uses. That sentence is the developer's Hindi and has not been
-  read by a Hindi speaker.
+  (changed), which the app already uses. That sentence is the developer's Hindi, which the owner
+  read and approved on 2026-12-23.
   - **An exception to W-15:** the website keeps its words server-only so that one language reaches
     the browser, but this dictionary is imported by a client component in the root layout, so every
     page carries both: about 1 KiB of the 2.4 KiB (gzipped) that the notice, its words and the error
@@ -6510,8 +6541,8 @@ limits, which had said its count comes back only after Refresh.
   sentence goes on every kept answer, and many actions that meet the newer build change nothing:
   the super search, opening the alerts bell, signing in, the menu import's reading. It now reads
   "If you just changed something, it wasn’t saved, and nothing will be until you refresh." (Hindi:
-  अगर आपने अभी कुछ बदला है, तो वह सेव नहीं हुआ। रीफ़्रेश करने तक कुछ भी सेव नहीं होगा।, not yet
-  read by a Hindi speaker).
+  अगर आपने अभी कुछ बदला है, तो वह सेव नहीं हुआ। रीफ़्रेश करने तक कुछ भी सेव नहीं होगा।, which the
+  owner approved on 2026-12-23).
 - **R3-4 · A screen reader can still press a frozen control (VPS-8):** the freeze is CSS only. A
   screen reader's double-tap, like a key, acts on the element itself, which `pointer-events` does
   not stop, and the frozen controls stay enabled in the accessibility tree. Recorded in VPS-8's
@@ -15635,6 +15666,19 @@ entries below.
     a link and an upload with a bad token, and a preflight got the answers v1.89.12 gave that
     afternoon, and Cloudflare still refused JSON.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-171.
+- **VPS-172 · The API's address asks crawlers to stay out (2026-12-23):** `api.menumesh.in` had no
+  `robots.txt`, so Cloudflare answered with its general text, which forbids nothing, and Meta's
+  crawler tried Storage paths there on 8 and 10 December. The site file now answers `/robots.txt` on
+  that address with `User-agent: *` and `Disallow: /`. The server team suggested it.
+  - **Who it stops:** crawlers that keep to the file. Browsers don't read it, so guests see dish
+    photos as before, and a guest's page is `noindex` already.
+  - **The odd spelling:** the server's check of a site file (`app-apply`) refuses text over two
+    lines, so the line breaks are `%0A` in a rewritten query, which `{query.n}` gives back.
+  - **Checks.** None failed: `pnpm vps:check` 55, and `pnpm vps:edge` 23, one of them new: the exact
+    text, whatever query a crawler sends.
+  - It takes effect when the owner applies the site file on the server (`app-apply menumesh site`, as
+    in the RUNBOOK's First install, step 22), not with a release.
+  - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-172.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

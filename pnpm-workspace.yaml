@@ -6,6 +6,6 @@ allowBuilds:
 # braces has no patched release for this nested-pattern DoS. It only reaches
 # dev tooling (eslint-config-next, shadcn) that globs fixed patterns, never
 # user input. Drop this once a fixed braces/micromatch ships.
-auditConfig:
-  ignoreGhsas:
+audit:
+  ignore:
     - GHSA-vfj7-8cjw-p6xm

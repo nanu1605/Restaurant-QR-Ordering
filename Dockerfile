@@ -21,8 +21,8 @@
 # (docs/DECISIONS.md VPS-14).
 ARG NODE_IMAGE=node:24.22.0-trixie-slim@sha256:a6155384446670e9719bdc4fd0ebe4d4b29fb32a8d6aa523da3547a6cfbcf22c
 
-# pnpm's own image, at the version package.json's packageManager pins (built 2026-09-10).
-FROM ghcr.io/pnpm/pnpm:12.4.1@sha256:f37ab4b175b5b3bcd8f7334287f908959b09a849b73d5e13678d9fa70ffdb246 AS pnpm
+# pnpm's own image, at the version package.json's packageManager pins (built 2026-12-07).
+FROM ghcr.io/pnpm/pnpm:12.28.0@sha256:197e2c8e9860be69d4ce0f7dd1bc856673f1fa5419da3df474049daf2d74d024 AS pnpm
 
 # ---- deps: node_modules from the lockfile alone, so source edits keep this layer cached
 FROM ${NODE_IMAGE} AS deps

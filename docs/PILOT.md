@@ -30,9 +30,8 @@ day goes.
 
 ## What a pilot does not have yet
 
-| Missing                                                  | Phase | What to do meanwhile                              |
-| -------------------------------------------------------- | ----- | ------------------------------------------------- |
-| Charging for MenuMesh (built; needs your Razorpay setup) | 8     | Pilots are free; no payment details are collected |
+Nothing planned is missing. Charging for MenuMesh (Phase 8) has been open since 21 December 2026; a
+pilot stays free for as long as its trial runs, which `/super` can extend.
 
 ## Human tasks (only you can do these)
 

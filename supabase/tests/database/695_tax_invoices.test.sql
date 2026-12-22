@@ -136,8 +136,8 @@ select is(
   :'supplier',
   'the supplier is copied from Platform settings, its bank account too'
 );
-select is((pg_temp.invoice(:'manual_pay')).layout_version, 2,
-  'it is printed with the layout that has the company''s mark, watermark and account (SA-118)');
+select is((pg_temp.invoice(:'manual_pay')).layout_version, 3,
+  'it is printed with the layout that has the company''s mark, watermark and account (SA-118, SA-119)');
 select is(
   (select row(recipient_legal_name, recipient_trade_name, recipient_gstin, recipient_address_line1,
      recipient_address_line2, recipient_city, recipient_pincode, recipient_state_code,
