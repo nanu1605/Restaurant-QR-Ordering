@@ -5,15 +5,15 @@ import type { CreditNoteSnapshot, InvoiceSnapshot, TaxDocumentSnapshot } from '.
 
 /**
  * Where everything on a tax invoice's or credit note's page goes (docs/DECISIONS.md SA-107,
- * SA-118, SA-119). Layout 1: one A4 page, black text, thin rules, a very light grey table head, no images
- * but the director's signature image in the signature box of a document signed with it (SA-113).
- * Layout 2 adds the supplier's branding: the Jainav Infotech mark beside the company's name, its
- * name as a pale watermark across the page under everything, and on an invoice the company's bank
- * account. Layout 3 is layout 2 with the watermark in capitals. Pure: it measures text through a
- * TextMeasure (the fonts' own advance widths) and returns what to draw; render.ts draws it with
- * pdf-lib. A document always draws with the layout it was issued with (layout_version), so a layout
- * that changes what a page shows is a new version, never an edit: all are kept, and layouts 1 and 2
- * still give the bytes they always gave.
+ * SA-118, SA-119). Layout 1: one A4 page, black text, thin rules, a very light grey table head, no
+ * images but the director's signature image in the signature box of a document signed with it
+ * (SA-113). Layout 2 adds the supplier's branding: the Jainav Infotech mark beside the company's
+ * name, its name as a pale watermark across the page under everything, and on an invoice the
+ * company's bank account. Layout 3 is layout 2 with the watermark in capitals. Pure: it measures
+ * text through a TextMeasure (the fonts' own advance widths) and returns what to draw; render.ts
+ * draws it with pdf-lib. A document always draws with the layout it was issued with
+ * (layout_version), so a layout that changes what a page shows is a new version, never an edit: all
+ * are kept, and layouts 1 and 2 still give the bytes they always gave.
  *
  * Every item fits its column: text wraps at spaces (a word longer than its column breaks between
  * letters), amounts never wrap. When a document's longest values don't fit one page, every text
@@ -67,7 +67,7 @@ export const RULE_WIDTH = 0.5;
 /** The watermark: the company's name in capitals, up the page's diagonal from the bottom left. */
 export const WATERMARK_TEXT = 'JAINAV INFOTECH PRIVATE LIMITED';
 /** Layout 2's, in capitals and small letters. */
-export const LAYOUT_2_WATERMARK_TEXT = 'Jainav Infotech Private Limited';
+const LAYOUT_2_WATERMARK_TEXT = 'Jainav Infotech Private Limited';
 /** Pale enough that every word over it reads as on white, and that it prints as a light grey. */
 export const WATERMARK_GREY = 0.92;
 /** How much of the page's diagonal it runs along. */
