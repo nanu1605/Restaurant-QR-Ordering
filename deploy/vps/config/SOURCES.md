@@ -2,8 +2,9 @@
 
 Some files under `deploy/vps/config/` come from the `supabase/supabase` repository, folder
 `docker/`, at the tag `self-hosted/v0.8.4` (commit `189adda99d1b56da55fc5a6ee3f849354aaea92a`), the
-one self-hosted release the server runs (docs/DECISIONS.md VPS-34). That repository is licensed
-under the Apache License, Version 2.0; `LICENSE-supabase` here is a byte-for-byte copy of its
+one self-hosted release the server runs (docs/DECISIONS.md VPS-34), but for Storage's image, which
+is newer (VPS-171) and changes none of these files. That repository is licensed under the Apache
+License, Version 2.0; `LICENSE-supabase` here is a byte-for-byte copy of its
 `LICENSE` file (sha256 `c29468abcd629e248c2f76848155c386b733872bcabcc4cf65ef1e7c61431042`). It has
 no NOTICE file.
 

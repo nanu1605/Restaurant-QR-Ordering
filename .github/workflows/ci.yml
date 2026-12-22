@@ -27,6 +27,13 @@ jobs:
       CI: true
       E2E_PORT: 3100
     steps:
+      # Local Supabase listens on 54320 to 54329, inside the range Linux picks outgoing
+      # connections' own ports from (32768 to 60999). One of those can hold the database's 54322,
+      # and `supabase start` then fails with "address already in use", as on 22 December 2026.
+      # A reserved port is never picked, only asked for. First, before most connections open.
+      - name: Keep Supabase's ports free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
       - uses: actions/checkout@v7
 
       # Version comes from the packageManager field in package.json.

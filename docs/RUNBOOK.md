@@ -920,7 +920,7 @@ shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIO
 
 Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
 the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
-(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-170 for the kit). The server team's host
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-171 for the kit). The server team's host
 scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server
@@ -1792,7 +1792,24 @@ certificate from a CSR, authenticated origin pulls and their origin test), §5 (
      HSTS off here: the app sends its own (`max-age=63072000`).
    - Security: Bot Fight Mode off, since no rule can exempt the webhooks from it, and a WAF custom
      rule with the Skip action of the server team's `cloudflare.md` for
-     `starts_with(http.request.uri.path, "/api/webhooks/")`, Razorpay's and Resend's calls.
+     `starts_with(http.request.uri.path, "/api/webhooks/")`, Razorpay's and Resend's calls. Before
+     it in the order, since 22 December 2026, a rule with the Block action,
+     `storage: only downloads and signed uploads` (docs/DECISIONS.md VPS-171): from outside, Storage
+     takes reads and the browser's uploads to signed links, and nothing else. A screen that would
+     send it anything more from the browser (a delete, a resumable upload) needs the rule changed
+     first. Its expression, on one line in Cloudflare:
+
+     ```text
+     (starts_with(lower(http.host), "api.menumesh.in")
+     and lower(url_decode(http.request.uri.path, "r")) contains "storage"
+     and (not http.request.method in {"GET" "HEAD" "OPTIONS" "PUT"}
+     or any(lower(http.request.headers["content-type"][*])[*] contains "json")
+     or (http.request.method eq "PUT"
+     and not starts_with(http.request.uri.path, "/storage/v1/object/upload/sign/"))
+     or len(http.request.uri.query) gt 2048
+     or any(len(http.request.headers["authorization"][*])[*] gt 4096)))
+     ```
+
    - Nothing that rewrites pages: Email Address Obfuscation, Rocket Loader, Web Analytics'
      automatic setup and Zaraz off. Each puts a script into the page, which the
      Content-Security-Policy refuses.
@@ -2366,6 +2383,35 @@ The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026; done 16
   again, then `up -d` of the services that read it; an edge file goes through `app-apply` again and
   Caddy reloads; the backup image through `app-deploy menumesh backup` (First install, step 18),
   then the checks below.
+- **A newer image of one Supabase service** is such a change of `compose.yml`, on `main` first and
+  rehearsed in place (docs/DECISIONS.md VPS-171: Storage from v1.89.12 to v1.112.8, whose commands
+  these are). In the maintenance hours, but not from 01:50 to 03:30 IST. On the admin's machine, in
+  Git Bash, the file as committed, its sum and its copy:
+
+  ```sh
+  git show <commit>:deploy/vps/compose.yml > compose.yml
+  sha256sum compose.yml
+  scp compose.yml ops@<the tunnel's SSH host>:incoming/
+  rm compose.yml
+  ```
+
+  On the server: the same sum, or stop; the service as it is, whose `Up …` says since when it has
+  run without a restart; then the file and the service:
+
+  ```sh
+  sha256sum ~/incoming/compose.yml
+  sudo docker ps --filter label=com.docker.compose.project=menumesh --filter label=com.docker.compose.service=storage --format '{{.Names}} {{.Image}} {{.Status}}'
+  sudo app-apply menumesh compose ~/incoming/compose.yml && rm ~/incoming/compose.yml
+  sudo app-compose menumesh up -d storage
+  ```
+
+  `up` pulls the image while the old container still answers, then recreates that one service (in
+  the rehearsal Storage was away for under 4 s; photos already resized come from the web
+  container's cache meanwhile). Then the `docker ps` line again, until it names the new image and
+  says `(healthy)`, and from any machine `curl -s https://api.menumesh.in/storage/v1/version`, which
+  prints `1.112.8`; a menu photo opens. The way back is the same steps with the commit before: what
+  the new version changed in the database stays, and v1.89.12 ran on it in the rehearsal.
+
 - **After a backup image deploy**, these, each read-only, with WAL shipping's `failed_count`
   noted before the deploy (Backups and restore (VPS), WAL shipping):
 
