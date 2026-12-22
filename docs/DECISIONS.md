@@ -15606,6 +15606,14 @@ entries below.
     `docker run --rm --entrypoint node <image> --version`.
   - **Checks.** On v1.112.8, none failed: `pnpm vps:check` 55, `pnpm vps:rehearse` 47 on the stack
     updated in place and 47 on a new one, and `pnpm vps:backup-test` 135.
+  - **`--no-deps`,** which the RUNBOOK's step first lacked: Storage depends on `db` and `rest`, and
+    in a throwaway project where the settings of both had changed, `up -d storage` recreated them
+    too. With the flag it left them alone.
+  - **In production** since 22 December 2026, by 22:28 IST: the file made on the server from the
+    installed one, its sum the committed file's, then Storage alone, its image pulled in 32 s and
+    the service healthy within 19 s. From outside, minutes later, only the version had changed: a
+    missing photo, a link and an upload with a bad token, and a preflight got the answers v1.89.12
+    gave that afternoon, and Cloudflare still refused JSON.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-171.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
