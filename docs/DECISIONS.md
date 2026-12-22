@@ -15660,6 +15660,19 @@ entries below.
     a link and an upload with a bad token, and a preflight got the answers v1.89.12 gave that
     afternoon, and Cloudflare still refused JSON.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-171.
+- **VPS-172 · The API's address asks crawlers to stay out (2026-12-23):** `api.menumesh.in` had no
+  `robots.txt`, so Cloudflare answered with its general text, which forbids nothing, and Meta's
+  crawler tried Storage paths there on 8 and 10 December. The site file now answers `/robots.txt` on
+  that address with `User-agent: *` and `Disallow: /`. The server team suggested it.
+  - **Who it stops:** crawlers that keep to the file. Browsers don't read it, so guests see dish
+    photos as before, and a guest's page is `noindex` already.
+  - **The odd spelling:** the server's check of a site file (`app-apply`) refuses text over two
+    lines, so the line breaks are `%0A` in a rewritten query, which `{query.n}` gives back.
+  - **Checks.** None failed: `pnpm vps:check` 55, and `pnpm vps:edge` 23, one of them new: the exact
+    text, whatever query a crawler sends.
+  - It takes effect when the owner applies the site file on the server (`app-apply menumesh site`, as
+    in the RUNBOOK's First install, step 22), not with a release.
+  - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-172.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

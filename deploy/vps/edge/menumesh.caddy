@@ -41,8 +41,8 @@ https://www.menumesh.in {
 	redir https://menumesh.in{uri} 308
 }
 
-# Supabase through Envoy: only its four prefixes. Anything else is 404 here, and again in Envoy
-# for the web container's own calls.
+# Supabase through Envoy: only its four prefixes. Anything else but robots.txt is 404 here, and
+# again in Envoy for the web container's own calls.
 https://api.menumesh.in {
 	import site_common
 	import tls_menumesh
@@ -69,6 +69,12 @@ https://api.menumesh.in {
 		path /rest/v1/menu_categories /rest/v1/menu_items /rest/v1/menu_addon_groups
 	}
 	log_skip @menu_reads
+	# Nothing here is a page, so crawlers are asked to stay out (docs/DECISIONS.md VPS-172). The
+	# server's check takes no text over two lines, so the line breaks come out of the query.
+	handle /robots.txt {
+		rewrite * /robots.txt?n=%0A
+		respond "User-agent: *{query.n}Disallow: /{query.n}"
+	}
 	@supabase path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/*
 	handle @supabase {
 		reverse_proxy menumesh-gw:8000 {

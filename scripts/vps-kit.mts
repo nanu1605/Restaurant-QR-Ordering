@@ -1399,6 +1399,15 @@ async function edge() {
         if (seen(reply).stub) throw new Error(`${path} reached ${seen(reply).stub}`);
       }
     });
+    test('api.menumesh.in asks crawlers to stay out, whatever query they send', async () => {
+      for (const path of ['/robots.txt', '/robots.txt?n=x']) {
+        const reply = await expectStatus('api.menumesh.in', path, 200);
+        const type = String(reply.headers['content-type']);
+        if (reply.body !== 'User-agent: *\nDisallow: /\n' || !type.startsWith('text/plain')) {
+          throw new Error(`${path}: ${type} ${JSON.stringify(reply.body)}`);
+        }
+      }
+    });
     test('staging asks for the password everywhere but the exempt paths', async () => {
       const unauthorised = await expectStatus('staging.menumesh.in', '/', 401);
       if (!String(unauthorised.headers['www-authenticate']).startsWith('Basic')) {
