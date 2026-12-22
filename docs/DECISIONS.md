@@ -1887,6 +1887,24 @@ its own open item before QR printing. Kept: the production dry run, which the ow
   deploy. The build step and the wait step have a 12-minute timeout each, as backstops, so a slow
   build can't cut the wait short.
 
+### After launch (December 2026)
+
+- **P10-19 · Next.js 16.5.3 (2026-12-22):** 16.5.2 fixes eight advisories in 16.0.0 to 16.5.1, so
+  in our 16.4.6 too, and no 16.4.x has the fixes. Two reach the app: one request to `/_next/image`
+  for a PNG of huge dimensions (GHSA-7v27-pfr2-q832) or a crafted TIFF (GHSA-8887-pcm3-cj28) can
+  use up the memory and end the web process. The optimizer takes any picture in the public Storage
+  buckets, and an owner or manager of any restaurant, one on trial included, can put one there: the
+  buckets check its size and its declared type, not its contents. The harm is an outage until
+  Docker starts the container again; nothing is exposed. With the fix, a PNG over 65,535 pixels a
+  side and any TIFF come back as they are: the web image built from this change did so with a
+  70,000 × 1 PNG and with a TIFF declared as a PNG, still resized an ordinary one, and stayed
+  healthy. The other six need what the app lacks (Vercel's own credentials, a public `distDir`, a
+  route that streams on while nobody reads it, a `Link` to an address from a visitor, a `proxy.ts`
+  matcher on query parameters) or a forged certificate for Google's fonts during a build.
+  **Audits see these late:** Next.js publishes on its own repository first, while `pnpm audit` and
+  Dependabot read GitHub's advisory database, which took 13 to 16 days over November's and had none
+  of these eight on 22 December. So the list on the `vercel/next.js` repository is read by hand too.
+
 ## Hindi names (after launch, 2026-10-02)
 
 The owner read the Hindi customer screens on staging: everything was Hindi except dish names,
