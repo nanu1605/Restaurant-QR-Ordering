@@ -1887,6 +1887,24 @@ its own open item before QR printing. Kept: the production dry run, which the ow
   deploy. The build step and the wait step have a 12-minute timeout each, as backstops, so a slow
   build can't cut the wait short.
 
+### After launch (December 2026)
+
+- **P10-19 · Next.js 16.5.3 (2026-12-22):** 16.5.2 fixes eight advisories in 16.0.0 to 16.5.1, so
+  in our 16.4.6 too, and no 16.4.x has the fixes. Two reach the app: one request to `/_next/image`
+  for a PNG of huge dimensions (GHSA-7v27-pfr2-q832) or a crafted TIFF (GHSA-8887-pcm3-cj28) can
+  use up the memory and end the web process. The optimizer takes any picture in the public Storage
+  buckets, and an owner or manager of any restaurant, one on trial included, can put one there: the
+  buckets check its size and its declared type, not its contents. The harm is an outage until
+  Docker starts the container again; nothing is exposed. With the fix, a PNG over 65,535 pixels a
+  side and any TIFF come back as they are: the web image built from this change did so with a
+  70,000 × 1 PNG and with a TIFF declared as a PNG, still resized an ordinary one, and stayed
+  healthy. The other six need what the app lacks (Vercel's own credentials, a public `distDir`, a
+  route that streams on while nobody reads it, a `Link` to an address from a visitor, a `proxy.ts`
+  matcher on query parameters) or a forged certificate for Google's fonts during a build.
+  **Audits see these late:** Next.js publishes on its own repository first, while `pnpm audit` and
+  Dependabot read GitHub's advisory database, which took 13 to 16 days over November's and had none
+  of these eight on 22 December. So the list on the `vercel/next.js` repository is read by hand too.
+
 ## Hindi names (after launch, 2026-10-02)
 
 The owner read the Hindi customer screens on staging: everything was Hindi except dish names,
@@ -4912,7 +4930,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   wait, undrawn, not downloadable and not emailed, until a newer build runs; new ones can take
   layout 1 again meanwhile (docs/RUNBOOK.md, Rolling back). Shipping the drawing one release ahead
   of the default would avoid it: not done, as it costs a second release and no restaurant had paid
-  yet.
+  yet. **Production:** went live with v1.4.0 on 2026-12-22 at 09:48:14Z, by its line in
+  `deploys.log`; the migration ran five seconds earlier, at 09:48:09Z.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -15529,7 +15548,8 @@ entries below.
   - **Before the answer only.** The wrapper sees what fails before fetch resolves, so before the
     answer's headers. A connection that drops while a body is read fails that read after fetch has
     returned, and nothing sends it again.
-  - **Production** reaches its database on the server, so expect little change there.
+  - **Production:** went live with v1.4.0 on 2026-12-22 at 09:48:14Z, by its line in
+    `deploys.log`. It reaches its database on the server, so expect little change there.
   - **Checks.**
     - Unit tests 2,091 in 113 files. `connect-retry.test.ts` adds 16, among them a `node:http`
       server on 127.0.0.1 that closes, or resets, the first request's connection, so the errors
