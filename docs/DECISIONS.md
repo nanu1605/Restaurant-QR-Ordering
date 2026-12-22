@@ -1925,6 +1925,21 @@ its own open item before QR printing. Kept: the production dry run, which the ow
     too), and after a failed one the tab has no title until the next page. Once a Next.js release has
     the fix, the two `prefetch={false}` and the list in `loading-screens.test.ts` can go.
   - **In production** with v1.4.2, live since 2026-12-22 19:26:50Z.
+- **P10-21 · pnpm 12.28.0 and es-toolkit 1.53.2 (2026-12-23):** two advisories published on 22
+  December at 18:43 and 18:44 UTC made CI's audit (`pnpm audit --prod --audit-level=high`) fail, so
+  no pull request could pass. Neither reaches the running site.
+  - **pnpm** before 12.10.0 (GHSA-jg5c-8mvg-5wph, critical; ours was 12.4.1) writes a package whose
+    `version` holds `../` outside its store, on an install that resolves versions anew with
+    `enable-global-virtual-store` on. We never turn that on, CI and the image build install from the
+    lockfile, and the web image holds no pnpm. Now 12.28.0, in `packageManager` and by digest in the
+    Dockerfile: the newest over 14 days old. It reads the audit's exceptions from `audit.ignore` in
+    `pnpm-workspace.yaml`, once `auditConfig.ignoreGhsas`.
+  - **es-toolkit** before 1.53.1 (GHSA-mc5p-3gj7-h877, high; ours was 1.52.0, under `recharts`) runs
+    code hidden in the options of its `template`, which neither `recharts` nor the app calls. Now
+    1.53.2. With them, `postcss-selector-parser` 7.1.8 (GHSA-67xj-gfww-g738, moderate), under the
+    `shadcn` CLI, which only development uses.
+  - **On Windows,** a pnpm 12.4.1 installed on the machine fails the first time it fetches a newer
+    one ("resolve the installed pnpm … cannot find the path"); the same command then works.
 
 ## Hindi names (after launch, 2026-10-02)
 
