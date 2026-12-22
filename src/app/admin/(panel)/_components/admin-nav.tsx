@@ -24,7 +24,13 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import type { MemberRole } from '@/lib/auth/roles';
 
-type NavItem = { href: string; label: string; icon: LucideIcon; ownerOnly?: boolean };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  ownerOnly?: boolean;
+  prefetch?: false;
+};
 
 // Spec §13.3 navigation order.
 const NAV_ITEMS: NavItem[] = [
@@ -32,7 +38,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/admin/live', label: 'Live orders', icon: Activity },
   { href: '/admin/billing', label: 'Billing', icon: ReceiptIndianRupee },
   { href: '/admin/total-orders', label: 'Total orders', icon: ClipboardList },
-  { href: '/admin/reports', label: 'Reports', icon: ChartColumn },
+  // Its own loading screen: a failed prefetch would leave it blank (docs/DECISIONS.md P10-20).
+  { href: '/admin/reports', label: 'Reports', icon: ChartColumn, prefetch: false },
   { href: '/admin/menu', label: 'Menu', icon: UtensilsCrossed },
   { href: '/admin/tables', label: 'Tables & QR', icon: QrCode },
   { href: '/admin/waiters', label: 'Waiters', icon: Users },
@@ -55,12 +62,13 @@ export function AdminNav({ role, onNavigate }: { role: MemberRole; onNavigate?: 
   return (
     <nav aria-label="Admin sections">
       <ul className="flex flex-col gap-0.5">
-        {items.map(({ href, label, icon: Icon }) => {
+        {items.map(({ href, label, icon: Icon, prefetch }) => {
           const active = isActive(pathname, href);
           return (
             <li key={href}>
               <Link
                 href={href}
+                prefetch={prefetch}
                 onClick={onNavigate}
                 aria-current={active ? 'page' : undefined}
                 className={cn(

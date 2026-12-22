@@ -7,6 +7,7 @@ import {
   expect,
   type Locator,
   type Page,
+  type Route,
 } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
@@ -177,6 +178,26 @@ export async function logInAsOwner(page: Page, restaurant: { slug: string; passw
   await page.goto('/login');
   await logInWithCode(page, restaurant.slug, 'owner', restaurant.password);
   await expect(page).toHaveURL(/\/admin$/);
+}
+
+/**
+ * Holds back the prefetch of one page, so a test can fail it while the tap is on its way, as a weak
+ * network does (docs/DECISIONS.md P10-20). Call it before the page's link appears, then await
+ * `prefetch`. The page's own request goes through, and so does the first small one for its route.
+ */
+export async function holdPrefetch(page: Page, pathname: string) {
+  let hold: (route: Route) => void;
+  const prefetch = new Promise<Route>((resolve) => (hold = resolve));
+  await page.route(
+    (url) => url.pathname === pathname,
+    (route) => {
+      const headers = route.request().headers();
+      if (!headers['next-router-prefetch'] || headers['next-router-segment-prefetch'])
+        return route.fallback();
+      hold(route);
+    },
+  );
+  return { prefetch };
 }
 
 /** A small valid PNG (solid colour), for image uploads. */

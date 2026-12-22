@@ -1904,6 +1904,25 @@ its own open item before QR printing. Kept: the production dry run, which the ow
   **Audits see these late:** Next.js publishes on its own repository first, while `pnpm audit` and
   Dependabot read GitHub's advisory database, which took 13 to 16 days over November's and had none
   of these eight on 22 December. So the list on the `vercel/next.js` repository is read by hand too.
+- **P10-20 · A page stays blank when its prefetch fails (2026-12-22):** new in Next.js 16.5.0 and
+  open upstream (vercel/next.js#103027, fix in review as #100990), so in v1.4.1 too. When a tap lands
+  while the prefetch of its link is on its way, and that prefetch then fails (a dropped connection, a
+  5xx), the page's own answer comes but nothing is drawn until a reload, if the page has a
+  `loading.tsx` below the layouts it shares with the page before. Ours were the guest's cart and
+  orders pages, Reports, and the worker panel opened from the admin panel. On a local production
+  build they stayed blank in all 30 such taps; on v1.4.0's (16.4.6) the first three opened in all 21.
+  - **The guest's pages:** the cart's and the orders page's `loading.tsx` are gone. They were copies of
+    the menu's, one level up, which covers the pages below it: the same skeleton, still up within
+    0.1 s of a tap while the server takes its time.
+  - **Reports and the worker panel** keep their own, unlike anything above them, so the two links to
+    them set `prefetch={false}`. Their skeleton now comes with the server's first bytes, not with the
+    tap.
+  - **Tests:** `customer-states.spec.ts` and `admin-nav.spec.ts` fail any prefetch of the four pages
+    mid-tap, and `loading-screens.test.ts` lists every `loading.tsx`, since an ordinary test never
+    meets this.
+  - **Left as it is:** a tap during a slow prefetch waits for it (vercel/next.js#100968, in 16.4.6
+    too), and after a failed one the tab has no title until the next page. Once a Next.js release has
+    the fix, the two `prefetch={false}` and the list in `loading-screens.test.ts` can go.
 
 ## Hindi names (after launch, 2026-10-02)
 

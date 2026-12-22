@@ -167,9 +167,11 @@ export function AccountMenu({
           <DropdownMenuSeparator />
           {switchTo && (
             <>
+              {/* Not prefetched: the worker panel's loading screen is its own, so a failed prefetch
+                  would leave it blank (docs/DECISIONS.md P10-20). */}
               <DropdownMenuLinkItem
                 closeOnClick
-                render={<Link href={switchTo.href} />}
+                render={<Link href={switchTo.href} prefetch={false} />}
                 className={ITEM}
               >
                 <ArrowLeftRight aria-hidden />

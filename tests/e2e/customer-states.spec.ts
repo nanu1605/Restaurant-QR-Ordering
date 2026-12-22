@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { addDish, createOrderingTable, placeOrderFromMenu, tableState } from './customer-fixtures';
-import { adminClient } from './helpers';
+import { adminClient, holdPrefetch } from './helpers';
 import { ownerClient } from './report-fixtures';
 
 // Spec §13.1 states: invalid QR, read-only, rejected, billed, and orders
@@ -28,6 +28,28 @@ test('a read-only restaurant shows its menu without ordering', async ({ page }) 
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Paneer Tikka' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Add / })).toHaveCount(0);
+});
+
+// Next.js 16.5 leaves a page blank when its link's prefetch fails while the tap is on its way, if the
+// page has a loading screen of its own (docs/DECISIONS.md P10-20).
+test('the cart and the orders open even when their prefetch fails', async ({ page }) => {
+  const table = await createOrderingTable({ approval: false });
+  const cart = await holdPrefetch(page, `${table.url}/cart`);
+  await page.goto(table.url);
+  await addDish(page, 'Paneer Tikka');
+  const cartPrefetch = await cart.prefetch;
+  await page.getByRole('link', { name: /View cart/ }).click();
+  await cartPrefetch.abort('connectionreset');
+  await expect(page.getByText('Estimated total')).toBeVisible();
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page.getByRole('heading', { name: /^Round 1 · / })).toBeVisible();
+
+  const orders = await holdPrefetch(page, `${table.url}/orders`);
+  await page.goto(table.url);
+  const ordersPrefetch = await orders.prefetch;
+  await page.getByRole('link', { name: /Your table’s orders \(1\)/ }).click();
+  await ordersPrefetch.abort('connectionreset');
+  await expect(page.getByRole('heading', { name: /^Round 1 · / })).toBeVisible();
 });
 
 test('without first-order approval an order is accepted straight away', async ({ page }) => {
