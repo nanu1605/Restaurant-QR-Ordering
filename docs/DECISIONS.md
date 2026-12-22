@@ -1924,6 +1924,7 @@ its own open item before QR printing. Kept: the production dry run, which the ow
   - **Left as it is:** a tap during a slow prefetch waits for it (vercel/next.js#100968, in 16.4.6
     too), and after a failed one the tab has no title until the next page. Once a Next.js release has
     the fix, the two `prefetch={false}` and the list in `loading-screens.test.ts` can go.
+  - **In production** with v1.4.2, live since 2026-12-22 19:26:50Z.
 
 ## Hindi names (after launch, 2026-10-02)
 
