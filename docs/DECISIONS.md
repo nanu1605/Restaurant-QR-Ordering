@@ -4912,7 +4912,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   wait, undrawn, not downloadable and not emailed, until a newer build runs; new ones can take
   layout 1 again meanwhile (docs/RUNBOOK.md, Rolling back). Shipping the drawing one release ahead
   of the default would avoid it: not done, as it costs a second release and no restaurant had paid
-  yet.
+  yet. **Production:** went live with v1.4.0 on 2026-12-22 at 09:48:14Z, by its line in
+  `deploys.log`; the migration ran five seconds earlier, at 09:48:09Z.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -15529,7 +15530,8 @@ entries below.
   - **Before the answer only.** The wrapper sees what fails before fetch resolves, so before the
     answer's headers. A connection that drops while a body is read fails that read after fetch has
     returned, and nothing sends it again.
-  - **Production** reaches its database on the server, so expect little change there.
+  - **Production:** went live with v1.4.0 on 2026-12-22 at 09:48:14Z, by its line in
+    `deploys.log`. It reaches its database on the server, so expect little change there.
   - **Checks.**
     - Unit tests 2,091 in 113 files. `connect-retry.test.ts` adds 16, among them a `node:http`
       server on 127.0.0.1 that closes, or resets, the first request's connection, so the errors
