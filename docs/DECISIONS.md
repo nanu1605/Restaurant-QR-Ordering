@@ -1904,6 +1904,7 @@ its own open item before QR printing. Kept: the production dry run, which the ow
   **Audits see these late:** Next.js publishes on its own repository first, while `pnpm audit` and
   Dependabot read GitHub's advisory database, which took 13 to 16 days over November's and had none
   of these eight on 22 December. So the list on the `vercel/next.js` repository is read by hand too.
+  **In production** with v1.4.1, live since 2026-12-22 17:18:57Z.
 - **P10-20 · A page stays blank when its prefetch fails (2026-12-22):** new in Next.js 16.5.0 and
   open upstream (vercel/next.js#103027, fix in review as #100990), so in v1.4.1 too. When a tap lands
   while the prefetch of its link is on its way, and that prefetch then fails (a dropped connection, a
@@ -15628,11 +15629,11 @@ entries below.
   - **`--no-deps`,** which the RUNBOOK's step first lacked: Storage depends on `db` and `rest`, and
     in a throwaway project where the settings of both had changed, `up -d storage` recreated them
     too. With the flag it left them alone.
-  - **In production** since 22 December 2026, by 22:28 IST: the file made on the server from the
-    installed one, its sum the committed file's, then Storage alone, its image pulled in 32 s and
-    the service healthy within 19 s. From outside, minutes later, only the version had changed: a
-    missing photo, a link and an upload with a bad token, and a preflight got the answers v1.89.12
-    gave that afternoon, and Cloudflare still refused JSON.
+  - **In production** since 2026-12-22 16:57:13Z: the file made on the server from the installed one,
+    its sum the committed file's, then Storage alone, its image pulled in 32 s and the service
+    healthy within 19 s. From outside, minutes later, only the version had changed: a missing photo,
+    a link and an upload with a bad token, and a preflight got the answers v1.89.12 gave that
+    afternoon, and Cloudflare still refused JSON.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-171.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
