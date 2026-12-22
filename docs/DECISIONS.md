@@ -5666,8 +5666,8 @@ left out (VPS-30), and a restaurant that joins a running announcement is emailed
   Hindi writes nuktas as separate marks; the new words are वर्ज़न (version) and एरर कोड (error
   code), and, for the sentence that anything just changed was not saved (अगर आपने अभी कुछ बदला है,
   तो वह सेव नहीं हुआ। रीफ़्रेश करने तक कुछ भी सेव नहीं होगा।, review R3-3), सेव (save) and बदला
-  (changed), which the app already uses. That sentence is the developer's Hindi and has not been
-  read by a Hindi speaker.
+  (changed), which the app already uses. That sentence is the developer's Hindi, which the owner
+  read and approved on 2026-12-23.
   - **An exception to W-15:** the website keeps its words server-only so that one language reaches
     the browser, but this dictionary is imported by a client component in the root layout, so every
     page carries both: about 1 KiB of the 2.4 KiB (gzipped) that the notice, its words and the error
@@ -6535,8 +6535,8 @@ limits, which had said its count comes back only after Refresh.
   sentence goes on every kept answer, and many actions that meet the newer build change nothing:
   the super search, opening the alerts bell, signing in, the menu import's reading. It now reads
   "If you just changed something, it wasn’t saved, and nothing will be until you refresh." (Hindi:
-  अगर आपने अभी कुछ बदला है, तो वह सेव नहीं हुआ। रीफ़्रेश करने तक कुछ भी सेव नहीं होगा।, not yet
-  read by a Hindi speaker).
+  अगर आपने अभी कुछ बदला है, तो वह सेव नहीं हुआ। रीफ़्रेश करने तक कुछ भी सेव नहीं होगा।, which the
+  owner approved on 2026-12-23).
 - **R3-4 · A screen reader can still press a frozen control (VPS-8):** the freeze is CSS only. A
   screen reader's double-tap, like a key, acts on the element itself, which `pointer-events` does
   not stop, and the frozen controls stay enabled in the accessibility tree. Recorded in VPS-8's

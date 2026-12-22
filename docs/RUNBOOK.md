@@ -4641,11 +4641,11 @@ production night (The shared server (VPS), The server rehearsal and the cut-over
    emailed when Resend is set; without it, requests are only kept in `/super/leads`.
 4. **DNS** (Cloudflare, for `menumesh.in`, whose zone moved there in The shared server (VPS), The
    server rehearsal and the cut-over, part 1):
-   - DMARC: a TXT record `_dmarc` with `v=DMARC1; p=none; rua=mailto:dmarc@menumesh.in`. The
-     domain has SPF and Resend's DKIM but no DMARC record, which mailbox providers look for
-     (Gmail and Yahoo require it of bulk senders). The report address must be at `menumesh.in`
-     (a GoDaddy forward to any inbox is enough): providers only send reports to another domain
-     when that domain allows it. Move to `p=quarantine` once the reports look clean.
+   - DMARC: a TXT record `_dmarc` with `v=DMARC1; p=none` and the report address of Cloudflare's
+     DMARC Management (the zone → **Email** → **DMARC Management**), which made the record and shows
+     the reports. Mailbox providers look for it (Gmail and Yahoo require it of bulk senders). Move to
+     `p=quarantine` once the reports look clean; on 23 December 2026 all 124 emails of the 30 days
+     before had passed.
    - Google Search Console: add a Domain property for `menumesh.in` and the TXT record it asks
      for. It covers `www` and staging too.
 5. **Release:** a **VPS release** (The shared server (VPS), Deploys on the VPS, Production), whose
