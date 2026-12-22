@@ -5,14 +5,15 @@ import type { CreditNoteSnapshot, InvoiceSnapshot, TaxDocumentSnapshot } from '.
 
 /**
  * Where everything on a tax invoice's or credit note's page goes (docs/DECISIONS.md SA-107,
- * SA-118). Layout 1: one A4 page, black text, thin rules, a very light grey table head, no images
+ * SA-118, SA-119). Layout 1: one A4 page, black text, thin rules, a very light grey table head, no images
  * but the director's signature image in the signature box of a document signed with it (SA-113).
  * Layout 2 adds the supplier's branding: the Jainav Infotech mark beside the company's name, its
  * name as a pale watermark across the page under everything, and on an invoice the company's bank
- * account. Pure: it measures text through a TextMeasure (the fonts' own advance widths) and returns
- * what to draw; render.ts draws it with pdf-lib. A document always draws with the layout it was
- * issued with (layout_version), so a layout that changes what a page shows is a new version, never
- * an edit: both are kept, and layout 1 still gives the bytes it always gave.
+ * account. Layout 3 is layout 2 with the watermark in capitals. Pure: it measures text through a
+ * TextMeasure (the fonts' own advance widths) and returns what to draw; render.ts draws it with
+ * pdf-lib. A document always draws with the layout it was issued with (layout_version), so a layout
+ * that changes what a page shows is a new version, never an edit: all are kept, and layouts 1 and 2
+ * still give the bytes they always gave.
  *
  * Every item fits its column: text wraps at spaces (a word longer than its column breaks between
  * letters), amounts never wrap. When a document's longest values don't fit one page, every text
@@ -20,9 +21,9 @@ import type { CreditNoteSnapshot, InvoiceSnapshot, TaxDocumentSnapshot } from '.
  */
 
 /** The layout new documents are issued with: the layout_version default of both tables. */
-export const LAYOUT_VERSION = 2;
+export const LAYOUT_VERSION = 3;
 /** Every layout this code draws. */
-const LAYOUT_VERSIONS: readonly number[] = [1, 2];
+const LAYOUT_VERSIONS: readonly number[] = [1, 2, 3];
 export const PRODUCER = 'MenuMesh invoices v1';
 export const CREATOR = 'MenuMesh (menumesh.in)';
 
@@ -63,8 +64,10 @@ const NOTES_FLOOR = 40;
 export const TABLE_HEAD_GREY = 0.93;
 export const RULE_WIDTH = 0.5;
 
-/** Layout 2's watermark: the company's name, up the page's diagonal from the bottom left. */
-export const WATERMARK_TEXT = 'Jainav Infotech Private Limited';
+/** The watermark: the company's name in capitals, up the page's diagonal from the bottom left. */
+export const WATERMARK_TEXT = 'JAINAV INFOTECH PRIVATE LIMITED';
+/** Layout 2's, in capitals and small letters. */
+export const LAYOUT_2_WATERMARK_TEXT = 'Jainav Infotech Private Limited';
 /** Pale enough that every word over it reads as on white, and that it prints as a light grey. */
 export const WATERMARK_GREY = 0.92;
 /** How much of the page's diagonal it runs along. */
@@ -76,7 +79,7 @@ const BASE = {
   title: 16,
   copy: 8,
   name: 10.5,
-  /** Layout 2: the mark's height, and the name beside it. */
+  /** From layout 2 on: the mark's height, and the name beside it. */
   mark: 30,
   brandName: 12,
   recipient: 9.5,
@@ -181,18 +184,18 @@ export function signatureImagePlacement(size: SignatureImageSize): Omit<ImageOp,
  * page, as large as WATERMARK_SPAN gives. That way it never comes near the signature box. Its
  * numbers are rounded, so the same copy gives the same bytes whatever computes them.
  */
-export function watermarkPlacement(m: TextMeasure): Omit<WatermarkOp, 'kind'> {
+export function watermarkPlacement(m: TextMeasure, text: string): Omit<WatermarkOp, 'kind'> {
   const rounded = (value: number, places: number) => Number(value.toFixed(places));
   const diagonal = Math.sqrt(PAGE_WIDTH ** 2 + PAGE_HEIGHT ** 2);
   const cos = rounded(PAGE_WIDTH / diagonal, 4);
   const sin = rounded(PAGE_HEIGHT / diagonal, 4);
-  const size = rounded((diagonal * WATERMARK_SPAN) / m.width('bold', 1, WATERMARK_TEXT), 2);
-  const width = m.width('bold', size, WATERMARK_TEXT);
+  const size = rounded((diagonal * WATERMARK_SPAN) / m.width('bold', 1, text), 2);
+  const width = m.width('bold', size, text);
   // Back along the line by half its width, and down across it by half its capitals.
   const along = width / 2;
   const across = (CAP_HEIGHT * size) / 2;
   return {
-    text: WATERMARK_TEXT,
+    text,
     weight: 'bold',
     size,
     width,
@@ -690,7 +693,10 @@ function place(
   });
   // The head's box goes under its text, and the watermark over that box but under all else.
   page.ops.unshift(page.ops.pop()!);
-  if (branded) page.ops.splice(1, 0, { kind: 'watermark', ...watermarkPlacement(m) });
+  if (branded) {
+    const name = doc.layoutVersion === 2 ? LAYOUT_2_WATERMARK_TEXT : WATERMARK_TEXT;
+    page.ops.splice(1, 0, { kind: 'watermark', ...watermarkPlacement(m, name) });
+  }
   page.rule(headTop);
   page.rule(headBottom);
   let rowBottom = headBottom - pad;

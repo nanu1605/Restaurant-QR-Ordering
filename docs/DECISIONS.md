@@ -4681,7 +4681,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   versions, outside the bundle: `serverExternalPackages`) in Noto Sans Regular and Bold (OFL,
   committed whole, embedded as subsets), traced into the standalone build, which the Dockerfile
   checks. One A4 page, layout 1 (`layout_version`, so a later layout never redraws an old document
-  another way; layout 2, SA-118, adds the company's branding and bank account to the same page):
+  another way; layout 2, SA-118, adds the company's branding and bank account to the same page, and
+  layout 3, SA-119, puts its watermark in capitals):
   "TAX INVOICE" and "ORIGINAL FOR RECIPIENT" (Rule 48(2)); MenuMesh's legal and
   trade name, registered office, state, GSTIN, CIN, phone, email and website (the Companies Act
   s.12(3)(c) line); number and date; the place of supply with its code and "Reverse charge: No";
@@ -4958,7 +4959,7 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   with both values, since a wrong account sends restaurants' money astray, and the form sends the
   account only when it was edited, so a page left open from before can't empty it or bring the old
   one back. The logo and the watermark's words are part of the layout, not settings: a new logo or
-  company name is layout 3. **Documents already issued** keep layout 1, whose bytes are unchanged
+  company name is a new layout (3 is SA-119's). **Documents already issued** keep layout 1, whose bytes are unchanged
   (`tests/unit/invoice-pdf.test.ts` pins seven files' SHA-256 from before, and five of layout
   2's), so a stored PDF still matches one drawn again. **Going back:** a build before this one
   can't draw layout 2 (`LAYOUT_UNKNOWN`), the one exception to migrations staying compatible for a
@@ -4968,6 +4969,14 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   of the default would avoid it: not done, as it costs a second release and no restaurant had paid
   yet. **Production:** went live with v1.4.0 on 2026-12-22 at 09:48:14Z, by its line in
   `deploys.log`; the migration ran five seconds earlier, at 09:48:09Z.
+- **SA-119 · The watermark in capitals (2026-12-23):** the owner asked for the company's name in the
+  bill's watermark all in capitals: "JAINAV INFOTECH PRIVATE LIMITED". That is layout 3, the same as
+  layout 2 in everything else: the name still runs along 80% of the page's diagonal, so its letters
+  are a little smaller, as capitals are wider. Both tables' `layout_version` default is 3 from
+  `20261223100000_invoice_watermark_capitals.sql` on. Documents issued with layout 2 keep its
+  watermark and their bytes, which `tests/unit/invoice-pdf.test.ts` pins as it does layout 1's.
+  **Going back:** a build before this one can't draw layout 3, as SA-118 has it for layout 2
+  (docs/RUNBOOK.md, Rolling back).
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in

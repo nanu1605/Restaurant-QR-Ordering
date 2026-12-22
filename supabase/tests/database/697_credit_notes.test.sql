@@ -206,8 +206,8 @@ select is(
    from public.tax_invoices i where i.id = :'fee_invoice'),
   'the supplier, the recipient and the place of supply are the invoice''s'
 );
-select is((pg_temp.note(:'refund1_id')).layout_version, 2,
-  'it is printed with the layout that has the company''s mark and watermark (SA-118)');
+select is((pg_temp.note(:'refund1_id')).layout_version, 3,
+  'it is printed with the layout that has the company''s mark and watermark (SA-118, SA-119)');
 select ok(
   (select number ~ '^CN/[0-9]{4}-[0-9]{2}/[0-9]{5}$' and char_length(number) = 16
      and financial_year = private.financial_year(issued_at, 'Asia/Kolkata')

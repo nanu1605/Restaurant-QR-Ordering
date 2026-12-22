@@ -328,15 +328,16 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
-  One exception, going back to a build before the bill's logo and bank details (docs/DECISIONS.md
-  SA-118; `v1.3.1` and older): it can't draw the tax invoices and credit notes issued since, whose
-  layout is newer. They are issued and numbered as usual, but their PDFs, downloads and emails wait
-  until a newer build is back. To send new ones meanwhile, in the old layout, run these as
-  production's SQL (Incidents), and again with 2 once the newer build is live:
+  One exception, going back to a build before the bill's present look (docs/DECISIONS.md SA-119;
+  `v1.4.2` and older): it can't draw the tax invoices and credit notes issued since, whose layout is
+  newer. They are issued and numbered as usual, but their PDFs, downloads and emails wait until a
+  newer build is back. To send new ones meanwhile, in the older build's layout, run these as
+  production's SQL (Incidents), with 2 for `v1.4.0` to `v1.4.2`, or 1 for `v1.3.1` and older, and
+  again with 3 once the newer build is live:
 
   ```sql
-  alter table public.tax_invoices alter column layout_version set default 1;
-  alter table public.tax_credit_notes alter column layout_version set default 1;
+  alter table public.tax_invoices alter column layout_version set default 2;
+  alter table public.tax_credit_notes alter column layout_version set default 2;
   ```
 
 - **Database:** a forward-fix migration through a normal release. Restoring a backup is for lost
