@@ -367,6 +367,25 @@ html:has(.site) {
   }
 }
 
+/* A bill opened by its own link (docs/DECISIONS.md P11-20) slides up once, like paper leaving a
+   printer. */
+@media (prefers-reduced-motion: no-preference) {
+  .paper-slide-in {
+    animation: paper-slide-in 320ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@keyframes paper-slide-in {
+  from {
+    transform: translateY(2rem);
+    clip-path: inset(0 0 100% 0);
+  }
+  /* An inset too: a browser can't blend one with `none`, and would show the whole bill half way. */
+  to {
+    transform: none;
+    clip-path: inset(0);
+  }
+}
+
 /* A page that keeps an older build's answer back (docs/DECISIONS.md VPS-8): notice.ts sets
    <html data-new-version="kept"> at the first one. Nothing a tap does reaches the server from then
    on, and a control that shows its change at once (dish availability, a waiter's on-duty switch,

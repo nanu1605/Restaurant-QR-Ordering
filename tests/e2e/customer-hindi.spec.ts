@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 
 import { createOrderingTable, tableState } from './customer-fixtures';
 import { adminClient } from './helpers';
+import { createLiveRestaurant } from './live-fixtures';
+import { billTable, ownerClient } from './report-fixtures';
 
 // Hindi customer screens (spec §19 Phase 9, docs/DECISIONS.md P9-7): English
 // first, a हिन्दी switch in the header that the phone remembers, and every
@@ -138,6 +140,31 @@ test('a QR code that does not work says so in Hindi once Hindi is chosen', async
   const response = await page.goto('/t/ZZZZZZZZZZZZZZZZ');
   expect(response?.status()).toBe(404);
   await expect(page.getByRole('heading', { name: 'यह QR कोड काम नहीं कर रहा है' })).toBeVisible();
+});
+
+test('a bill link speaks Hindi on a phone that chose it', async ({ page }) => {
+  const r = await createLiveRestaurant({ approval: false });
+  const { billId } = await billTable(await ownerClient(r.restaurant), r, { table: '5' });
+  const { data } = await adminClient()
+    .from('bills')
+    .select('share_code')
+    .eq('id', billId)
+    .single()
+    .throwOnError();
+  await page.goto(r.tables['5']!.url);
+  await page.getByRole('button', { name: 'हिन्दी' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
+
+  await page.goto(`/t/${data!.share_code}/bill`);
+  await expect(page.getByRole('heading', { name: 'आपका बिल', exact: true })).toBeVisible();
+  await expect(page.getByText('आपके बिल का भुगतान हो गया है। आने के लिए धन्यवाद!')).toBeVisible();
+  await expect(page.getByText(/^यह लिंक \d+ \S+ \d{4} तक चलेगा।$/)).toBeVisible();
+  // The bill itself stays as printed.
+  await expect(page.getByRole('article')).toContainText('Grand total');
+
+  const response = await page.goto('/t/ZZZZZZZZZZZZZZZZ/bill');
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'यह बिल लिंक काम नहीं कर रहा' })).toBeVisible();
 });
 
 test('the staff panel stays in English on a phone that chose Hindi', async ({ page }) => {

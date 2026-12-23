@@ -14,6 +14,15 @@ test('a QR code that does not work gets a friendly page', async ({ page }) => {
   await expect(page.getByText('Please ask the staff for help')).toBeVisible();
 });
 
+test('a bill link that does not work gets a page of its own', async ({ page }) => {
+  const response = await page.goto('/t/ZZZZZZZZZZZZZZZZ/bill');
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'This bill link doesn’t work' })).toBeVisible();
+  await expect(page.getByText('bill links last 30 days')).toBeVisible();
+  await expect(page).toHaveTitle('This bill link doesn’t work');
+  expect(await page.context().cookies()).toEqual([]);
+});
+
 test('a read-only restaurant shows its menu without ordering', async ({ page }) => {
   const table = await createOrderingTable();
   await adminClient()

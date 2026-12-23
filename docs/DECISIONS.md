@@ -3611,6 +3611,61 @@ the website, its demo and emails (W-20), the guest bill (11a), the signup fields
 worker panel and its errors (11e), and the setup fee's "लॉन्च ऑफ़र" wording (P11-19). The
 Release no longer waits on a Hindi review; later corrections are ordinary copy changes.
 
+### Bills on WhatsApp (2026-12-23)
+
+The owner asked for the bill on the guest's phone through WhatsApp, at no cost, and chose the look
+of its screens: the guest's page in the restaurant's style, a small dialog for staff, and the bill
+sliding in like paper.
+
+- **P11-20 · Every bill has its own link:**
+  - **The free route.** The bill page's WhatsApp button and the guest's "Save on WhatsApp" open
+    `wa.me` with the message filled in, so it goes from the restaurant's own WhatsApp, or the
+    guest's, once they press send. WhatsApp's paid Business API would send it by itself, but needs a
+    charge per message, the guest's consent and stored numbers. It is left for later (SPEC §22).
+  - **A column, not a table.** `bills.share_code` is 16 random characters like a table's
+    `qr_token`. One code a bill for its whole life is all a link needs: 30 days are counted from
+    when the bill was made, and a void shows in its status. The column's default gave the bills made
+    before it a code each. `private.bill_document` carries it, so staff and the phone that ordered
+    get it with the bill. The data export names its columns (SA-93), so the code stays out of it.
+  - **At `/t/<code>/bill`.** The shared server's access log already masks what follows `/t/`
+    (`log-redact.caddy`), so codes stay out of it with no change there. The table's pages moved into
+    the route group `t/[qrToken]/(table)`, since their layout looks up a table by that code; their
+    addresses are the same. `RestaurantFrame` is the header and column the two share.
+  - **What it shows.** The customer copy (P11-1), built in `customer_get_bill` as
+    `customer_get_session` builds it; pgTAP compares the two. The name and logo above it are the
+    bill's own, the accent colour is today's. A paid bill says so; an unpaid one says nothing about
+    payment.
+  - **30 days, then nothing.** The link then gets a not-found page of its own, as do an unknown code
+    and a closed restaurant's bill. `customer_get_bill` returns null for these rather than an error,
+    which would fill the database's log. The days are counted in it and, for the staff button and
+    message, in `bill-link.ts`. A suspended restaurant's links work, since it still bills (P5-9). The
+    date shown is the last whole day, since the link stops at the bill's own time of day.
+  - **Voided.** The link says the restaurant cancelled the bill and to ask for the new one, which
+    has a link of its own. Nothing else of a voided bill leaves the database, and the page's title
+    and WhatsApp's preview don't mention it.
+  - **Not in a support session.** The button is left out there, as printing is (SA-49): a copied
+    link would let the team member back into the bill after the owner ended the session.
+  - **No cookie.** The proxy gives these paths the Content-Security-Policy but not the device
+    cookie, which is for ordering (P3-1). A phone that chose Hindi on a menu reads the page in
+    Hindi.
+  - **The guest's number never reaches us.** It is typed in the dialog, goes into the `wa.me`
+    address in the browser and is forgotten when the dialog closes. The dialog takes it as the
+    waiter form does (`normalizeIndianMobile`), not as the Dues page reads a stored phone: that
+    takes the last 10 digits, so one digit too many would open a stranger's chat.
+    - Sentry was run with our settings, a number typed and the link pressed: its breadcrumbs name
+      the elements by tag, id and classes, never a field's value or a link's address.
+    - PostHog's click capture sends a pressed link's whole address unless
+      `mask_all_element_attributes` is on, as it is in `panel-analytics.tsx` (P10-4). The link also
+      carries PostHog's `ph-no-capture` class, so it is skipped whatever that setting says.
+    - An error on the guest's page is reported to Sentry with the page's address, so with the bill's
+      code, as a menu's is with its table's.
+  - **No code on `/t`** (P11-2). The save link and the page are drawn on the server, and their words
+    are in `bill-link-strings.ts`, not in `strings.ts`, which every guest's phone downloads. The
+    orders page is still 248 KiB of 275.
+  - **A rule this breaks.** §16.1's "no decorative motion" gets a second exception after the launch
+    screen (P11-4), at the owner's request: 320 ms, once, not under reduced motion, and only on this
+    page. It ends on `inset(0)` because a browser can't blend `clip-path` from an inset to `none`.
+
 ### Service charge (2026-12-23)
 
 - **P11-21 · The service charge starts unticked:**
@@ -5622,8 +5677,8 @@ left out (VPS-30), and a restaurant that joins a running announcement is emailed
       `global-error.tsx` is not affected, since React clears `<html>`'s attributes when it takes
       it over.
 - **VPS-9 · Error pages that recover from a new build, and still report to Sentry:**
-  `global-error.tsx`, `app/error.tsx`, `staff/error.tsx` and `t/[qrToken]/error.tsx` render one
-  `ErrorFallback` in the page's language. A page from an older build says "Refreshing…" and
+  `global-error.tsx`, `app/error.tsx`, `staff/error.tsx` and `t/[qrToken]/(table)/error.tsx` render
+  one `ErrorFallback` in the page's language. A page from an older build says "Refreshing…" and
   refreshes (nothing is left to lose), or once that cannot help "The new version didn’t load" with
   Refresh; anything else says "Something went wrong" with Try again (`retry()`) and Refresh, and a
   server error's code (its `digest`, which matches the server's log). A whole page has an `<h1>`

@@ -317,6 +317,7 @@ export type Database = {
           service_charge_paise: number
           session_id: string
           sgst_paise: number
+          share_code: string
           status: Database["public"]["Enums"]["bill_status"]
           subtotal_paise: number
           table_label_snapshot: string
@@ -358,6 +359,7 @@ export type Database = {
           service_charge_paise?: number
           session_id: string
           sgst_paise?: number
+          share_code?: string
           status?: Database["public"]["Enums"]["bill_status"]
           subtotal_paise: number
           table_label_snapshot: string
@@ -399,6 +401,7 @@ export type Database = {
           service_charge_paise?: number
           session_id?: string
           sgst_paise?: number
+          share_code?: string
           status?: Database["public"]["Enums"]["bill_status"]
           subtotal_paise?: number
           table_label_snapshot?: string
@@ -4632,6 +4635,7 @@ export type Database = {
         Args: { p_device_id: string; p_qr_token: string; p_type: string }
         Returns: Json
       }
+      customer_get_bill: { Args: { p_code: string }; Returns: Json }
       customer_get_session: {
         Args: { p_device_id?: string; p_qr_token: string }
         Returns: Json

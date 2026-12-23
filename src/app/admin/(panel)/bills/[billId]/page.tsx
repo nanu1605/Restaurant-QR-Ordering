@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 
 import { PageHeader } from '@/components/shared/page-header';
 import { buttonVariants } from '@/components/ui/button';
+import { staffBillMessage } from '@/features/billing/bill-link';
 import {
   BillAuditTrail,
   BillPayments,
@@ -13,6 +14,7 @@ import {
 import { BillDocument } from '@/features/billing/components/bill-document';
 import { RecordPaymentDialog } from '@/features/billing/components/record-payment-dialog';
 import { VoidBillDialog } from '@/features/billing/components/void-bill-dialog';
+import { WhatsAppBillDialog } from '@/features/billing/components/whatsapp-bill-dialog';
 import { getBill } from '@/features/billing/queries';
 import { billUpiQr } from '@/features/billing/upi-qr';
 import { publicImageUrl } from '@/features/menu/images';
@@ -27,20 +29,24 @@ export const metadata: Metadata = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Bill detail (spec §13.3): the bill, its status and payments, history, print and void. */
+/** Bill detail (spec §13.3): the bill, its status, payments, history, print, WhatsApp and void. */
 export default async function BillDetailPage({ params }: PageProps<'/admin/bills/[billId]'>) {
-  await requireMember(ADMIN_PANEL_ROLES);
+  const { support } = await requireMember(ADMIN_PANEL_ROLES);
   const { billId } = await params;
   if (!UUID.test(billId)) notFound();
   const detail = await getBill(billId);
   if (!detail) notFound();
 
   const { bill, print, reopen } = detail;
+  const env = getPublicEnv();
   const upi = await billUpiQr(bill, print);
   const logoUrl = bill.restaurant.logoPath
-    ? publicImageUrl(getPublicEnv().NEXT_PUBLIC_SUPABASE_URL, 'logos', bill.restaurant.logoPath)
+    ? publicImageUrl(env.NEXT_PUBLIC_SUPABASE_URL, 'logos', bill.restaurant.logoPath)
     : null;
   const active = bill.status === 'active';
+  // Sending a bill copy is the restaurant's own (docs/DECISIONS.md SA-49): a link would also
+  // outlast the support session.
+  const share = support ? null : staffBillMessage(detail, env.NEXT_PUBLIC_APP_URL);
 
   return (
     <>
@@ -64,6 +70,7 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
             >
               <Printer aria-hidden /> Print
             </Link>
+            {share && <WhatsAppBillDialog {...share} />}
             {active && bill.paymentStatus === 'unpaid' && (
               <RecordPaymentDialog
                 billId={billId}

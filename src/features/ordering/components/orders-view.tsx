@@ -35,7 +35,10 @@ import { useNow } from '@/hooks/use-now';
 type OrdersViewProps = {
   qrToken: string;
   initial: CustomerSessionView;
-  /** The customer copy of this phone's bill, drawn on the server (docs/DECISIONS.md P11-2). */
+  /**
+   * The customer copy of this phone's bill and its save link, drawn on the server
+   * (docs/DECISIONS.md P11-2).
+   */
   bill?: ReactNode;
 };
 

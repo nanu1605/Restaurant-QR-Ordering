@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 
 import { withDeviceCookie } from '@/features/ordering/device';
 import { isGoogleTagPath } from '@/features/site/google-ads';
@@ -9,9 +9,12 @@ import { getPublicEnv } from '@/lib/env';
 import { requestHostname } from '@/lib/request-host';
 import { updateSession } from '@/lib/supabase/proxy';
 
+/** A bill's own link, /t/<code>/bill (docs/DECISIONS.md P11-20). */
+const BILL_LINK = /^\/t\/[^/]+\/bill$/;
+
 export async function proxy(request: NextRequest) {
   // A fresh nonce per request: Next.js reads it from the request's policy and
-  // puts it on its scripts (docs/DECISIONS.md P9-9). Both steps below forward
+  // puts it on its scripts (docs/DECISIONS.md P9-9). Each step below forwards
   // the request's headers.
   const env = getPublicEnv();
   const csp = contentSecurityPolicy({
@@ -37,10 +40,14 @@ export async function proxy(request: NextRequest) {
   );
 
   // Customer pages (/t/<qr token>/…) have no staff session: they only need the
-  // signed device cookie, which keeps them fast.
-  const response = request.nextUrl.pathname.startsWith('/t/')
-    ? await withDeviceCookie(request)
-    : await updateSession(request);
+  // signed device cookie, which keeps them fast. A bill's own link doesn't need
+  // that either: whoever opens it gets no cookie.
+  const { pathname } = request.nextUrl;
+  const response = BILL_LINK.test(pathname)
+    ? NextResponse.next({ request })
+    : pathname.startsWith('/t/')
+      ? await withDeviceCookie(request)
+      : await updateSession(request);
   response.headers.set('Content-Security-Policy', csp);
   // Only menumesh.in is for search engines: not staging, Vercel's own addresses or local runs
   // (docs/DECISIONS.md W-12). Judged by the host the visitor asked for: under next start and

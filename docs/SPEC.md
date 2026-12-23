@@ -208,7 +208,8 @@ tableorder/
 │  │  ├─ t/[qrToken]/         # customer panel
 │  │  │  ├─ page.tsx          # menu
 │  │  │  ├─ cart/             # review & place order
-│  │  │  └─ orders/           # table's orders & statuses
+│  │  │  ├─ orders/           # table's orders & statuses
+│  │  │  └─ bill/             # a bill by its own link (§13.1)
 │  │  ├─ staff/               # worker panel (board, kitchen view, availability)
 │  │  ├─ admin/               # admin panel
 │  │  │  ├─ page.tsx          # dashboard
@@ -633,6 +634,7 @@ Every new restaurant is created with a set of **default categories** so the menu
 | paid_at | | |
 | void_reason, voided_by, voided_at | | |
 | print_count | int | incremented on each print |
+| share_code | text | unique, 16 random base62 characters like `qr_token`; default `private.random_base62(16)`. The code in the bill's own link, `/t/<share_code>/bill` (docs/DECISIONS.md P11-20) |
 
 **`bill_payments`**: `bill_id`, `mode` enum `cash` \| `upi` \| `card` \| `other`, `amount_paise`, `reference` (optional text), `recorded_by`, `is_void bool default false`. Multiple rows = split payment.
 
@@ -781,10 +783,11 @@ Storage: bucket `menu-images` (public read), bucket `logos` (public read). Write
 ### 9.2 Customer access model
 
 - Possession of a table's `qr_token` = ability to view that restaurant's menu and order for that table. Pranks are handled by first-order approval (§10.2) and rate limits (§9.4).
-- On first visit, set a signed, `httpOnly`, `SameSite=Lax`, 1-year cookie `cid` containing a random device id (uuid). Used for: cancelling only one's own items, rate limiting, audit labels.
+- On first visit, set a signed, `httpOnly`, `SameSite=Lax`, 1-year cookie `cid` containing a random device id (uuid). Used for: cancelling only one's own items, rate limiting, audit labels. A bill's own link sets none.
 - Customers see all current-session orders for their table (any device), but no data from previous sessions.
 - Customers never see other tables, staff names, or bill history.
-- The one bill a guest sees is their own: the customer copy of the session they ordered in, on a phone with a dish on that bill, for up to an hour after it was generated (§13.1; docs/DECISIONS.md P11-1). It leaves out who generated it, the discount reason, print counts and the UPI QR. The "Served by" line follows the printed copy (`print_waiter_on_bill`).
+- The one bill a guest sees on the orders page is their own: the customer copy of the session they ordered in, on a phone with a dish on that bill, for up to an hour after it was generated (§13.1; docs/DECISIONS.md P11-1). It leaves out who generated it, the discount reason, print counts and the UPI QR. The "Served by" line follows the printed copy (`print_waiter_on_bill`).
+- Every bill also has a private web link, `/t/<share_code>/bill` (§13.1; docs/DECISIONS.md P11-20). Possession of the link = ability to see that one bill, the same customer copy, for 30 days after it was made. Staff send it from the restaurant's own WhatsApp, and the phone that sees the bill on its orders page can save it. Once the bill is voided the link only says so; after 30 days, or once the restaurant's account is closed, it doesn't work.
 
 ### 9.3 Database functions (RPC) — the business API
 
@@ -797,6 +800,7 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 | `customer_get_table(p_qr_token)` | Returns restaurant public info, table label, access state, menu (active categories/items/variants with availability), and open session summary |
 | `customer_place_order(p_qr_token, p_device_id, p_idempotency_key, p_items jsonb, p_note, p_lang)` | Records the menu's language (`en`/`hi`, else null) on the order. Validates table active, access state `full`, items/variants belong to restaurant, active and available, qty 1–20, ≤ 30 lines. Locks the dining table row. Opens a session if none is open. Snapshots names/prices from DB. Sets order status `pending_approval` if approval required and session not approved, else `accepted`. Enforces rate limits. Returns order + session summary. Duplicate idempotency key → returns existing order. |
 | `customer_get_session(p_qr_token)` | Current open session's orders and items with statuses (for polling). If the device's last session was billed in the last 60 min, include `last_session_billed: true` so UI can show a "bill generated" message, and `bill`: that session's bill unless voided, as the customer copy (§9.2) |
+| `customer_get_bill(p_code)` | The bill behind a link (`bills.share_code`): the restaurant's name and logo as on the bill, its accent colour, the timezone, `valid_until` (made + 30 days), `cancelled`, and `bill` and `print` as `customer_get_session` gives them, both null once voided. Null, never an error, for an unknown or malformed code, a bill made more than 30 days ago or a closed restaurant |
 | `customer_cancel_item(p_qr_token, p_device_id, p_order_item_id)` | Allowed only if the item's order was placed by this device, item status `placed`, and `now() - order.created_at <= customer_cancel_window_seconds`. Sets `cancelled` |
 | `customer_create_service_request(...)` | Phase 9 |
 
@@ -1098,7 +1102,15 @@ Performance budget: server-rendered, minimal client JS, images lazy-loaded, firs
 - Cancel button only on this device's items that are still cancellable, with a live countdown.
 - "Order more" button → menu.
 - Session billed state: "Your bill has been generated. Please pay at the counter or to your server. Thank you!", then "Your bill": the customer copy of the bill (§11.3), as printed and in English. Once a payment is recorded the message becomes "Your bill is paid. Thank you for visiting!". Only a phone with a dish on that bill sees it, for up to an hour or until that phone orders again, which starts a new session; "Start a new order" opens the menu. A phone with no bill to show (it was voided, or none of the phone's dishes were billed) reads "Thank you for visiting! For any questions about your bill, please ask our staff." (docs/DECISIONS.md P11-1…P11-3).
+- Under the bill, "Save on WhatsApp" opens WhatsApp on the guest's phone with the bill's own link in the message.
 - Polls every 10 s while visible.
+
+**Bill page (`/t/<share_code>/bill`)**: a bill opened by its own link, on any phone (docs/DECISIONS.md P11-20)
+- Header: restaurant logo + name, as on the menu, without the table, the language switch and Call waiter.
+- "Your bill", "Your bill is paid. Thank you for visiting!" once it is, the customer copy as on the orders page (it slides up once, like paper leaving a printer), and "This link works until 21 Jan 2027.", the last whole day it does.
+- English or Hindi as the phone chose on a menu; the bill itself in English. No cookie, no client code of its own, not for search engines. WhatsApp's preview shows "Your bill from <restaurant>", the invoice number and the total.
+- Voided: "The restaurant cancelled this bill. Please ask them for the new one." and nothing of the bill.
+- A link that doesn't work gets a not-found page of its own: "This bill link doesn't work".
 
 ### 13.2 Worker panel (`/staff`) — tablet-first, also works on phones
 
@@ -1142,7 +1154,7 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 - "Generate bill" → confirmation → bill created → navigates to bill detail with **Print** and **Record payment**.
 - Record payment dialog: payment mode buttons (Cash, UPI, Card, Other), amount prefilled with grand total, optional reference; "Split payment" adds rows (plan feature). Cash mode shows a change calculator (amount received → change to return; not stored).
 
-**Bill detail** (`/admin/bills/[billId]`): bill preview, status (Unpaid/Paid/Void), payments, audit trail, buttons: Print, Record payment, Void bill (reason; option "Reopen table to add items" shown only when allowed).
+**Bill detail** (`/admin/bills/[billId]`): bill preview, status (Unpaid/Paid/Void), payments, audit trail, buttons: Print, WhatsApp (while the bill's link works; not in a support session), Record payment, Void bill (reason; option "Reopen table to add items" shown only when allowed). WhatsApp opens a small dialog: the guest's mobile (optional), the message with the bill's link, Copy link, and Open WhatsApp, which opens the restaurant's own WhatsApp with the message filled in. The number stays in the browser (docs/DECISIONS.md P11-20).
 
 **Print** (`/admin/bills/[billId]/print`): see §15.
 
@@ -1323,7 +1335,7 @@ Two faces of one product:
 - **Customer menu**: calm, appetising, quick to scan; the restaurant's accent colour and logo lead, the platform stays in the background.
 - **Worker/Admin panels**: a working tool used under pressure in noisy kitchens and busy floors. High contrast, large touch targets, and the **status colours are the one memorable element** — everything around them stays quiet.
 
-Avoid generic SaaS styling: no gradient washes, no identical soft-shadow cards everywhere, no all-caps eyebrow labels, no decorative motion (one exception: the installed app's launch screen, §19 Phase 9 task 2; docs/DECISIONS.md P11-4). Radius and elevation should encode hierarchy (e.g. drawers and dialogs elevated; table cards flat with a thick status edge).
+Avoid generic SaaS styling: no gradient washes, no identical soft-shadow cards everywhere, no all-caps eyebrow labels, no decorative motion (two exceptions: the installed app's launch screen, §19 Phase 9 task 2, docs/DECISIONS.md P11-4; and a bill sliding in on its own link, P11-20). Radius and elevation should encode hierarchy (e.g. drawers and dialogs elevated; table cards flat with a thick status edge).
 
 ### 16.2 Tokens
 
@@ -1352,7 +1364,7 @@ Typography: **Noto Sans** (with Noto Sans Devanagari for Hindi in Phase 9) via `
 
 Layout: customer — single column, max width 560 px, left-aligned text; staff board — responsive grid of table cards (min 160 px wide); kitchen view — three columns from 768 px, one swipeable column at a time on phones; admin and platform — left sidebar navigation from 1024 px (a menu sheet below) + content area, tables for data that scroll sideways in a focusable region on narrow screens (docs/DECISIONS.md B-6). Touch targets in the panel headers, the worker panel and the customer menu are at least 44 px.
 
-Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, and the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4). Respect `prefers-reduced-motion`.
+Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), and the bill sliding up once on its own link (P11-20). Respect `prefers-reduced-motion`.
 
 ### 16.3 Quality floor
 
@@ -1726,7 +1738,7 @@ Clean, printed, flat menus photographed straight on read well; the usual failure
 - Capacitor-wrapped Android staff app with Bluetooth ESC/POS printing and automatic KOT printing
 - Inventory and recipe management
 - Zomato/Swiggy order integration
-- WhatsApp bills and marketing (WhatsApp Business API)
+- Bills sent on WhatsApp automatically, and marketing (WhatsApp Business API). Staff and guests send a bill's link from their own WhatsApp today (§13.1, §13.3)
 - Customer accounts, loyalty, feedback collection
 - Multi-outlet dashboard for chains
 - Custom GST invoices for subscription fees

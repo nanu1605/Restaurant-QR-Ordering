@@ -1,9 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { addDish, placeOrderFromMenu } from './customer-fixtures';
 import { adminClient } from './helpers';
 import {
   createLiveRestaurant,
+  createStaffLogin,
   type LiveRestaurant,
+  openCustomerPhone,
   openLiveScreen,
   placeCustomerOrder,
   tableCard,
@@ -11,7 +14,7 @@ import {
 
 // Billing (spec §10.5, §13.3, §15): void and reopen, what blocks a bill, split
 // payments and the cash change calculator, plan limits, read-only restaurants,
-// Total orders filters and the test print.
+// Total orders filters, the test print and a bill's own link.
 
 const LIVE = { timeout: 5_000 };
 
@@ -310,4 +313,155 @@ test('test print shows a sample bill on 58 mm paper', async ({ browser, baseURL 
   });
   expect(pageSizes.filter(Boolean)).toEqual([]);
   await context.close();
+});
+
+// docs/DECISIONS.md P11-20.
+test('a manager sends a bill on WhatsApp, and its link opens it on any phone', async ({
+  browser,
+  baseURL,
+}) => {
+  const r = await createLiveRestaurant({ approval: false });
+  const db = adminClient();
+  await db
+    .from('restaurants')
+    .update({ show_upi_qr_on_bill: true, upi_vpa: 'e2e@okicici' })
+    .eq('id', r.restaurantId)
+    .throwOnError();
+  await createStaffLogin(r, 'meera', 'manager', 'Meera Shah');
+  const guest = await openCustomerPhone(browser, r.tables['5']!.url, baseURL!);
+  await addDish(guest.page, 'Paneer Tikka');
+  await placeOrderFromMenu(guest.page);
+
+  const { context, page } = await openLiveScreen(browser, r, 'meera', '/admin/billing', baseURL!);
+  await openBuilder(page, '5');
+  await assignWaiter(page, 'Ravi Kumar');
+  await page.getByRole('radio', { name: 'Percent (%)' }).click();
+  await page.getByRole('textbox', { name: 'Discount percentage' }).fill('10');
+  await page.getByRole('textbox', { name: 'Reason for the discount' }).fill('Regular guest');
+  await generate(page);
+  const { data } = await db
+    .from('bills')
+    .select('id, invoice_number, share_code, generated_at')
+    .eq('restaurant_id', r.restaurantId)
+    .single()
+    .throwOnError();
+  const bill = data!;
+  const link = `${baseURL}/t/${bill.share_code}/bill`;
+  const until = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(Date.parse(bill.generated_at) + 29 * 24 * 60 * 60 * 1000);
+
+  // The dialog: with no number WhatsApp asks which chat; a wrong one can't be opened.
+  const sent: string[] = [];
+  page.on('request', (request) => sent.push(`${request.url()} ${request.postData() ?? ''}`));
+  await page.getByRole('button', { name: 'WhatsApp' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send bill on WhatsApp' });
+  const message = [
+    `Thank you for visiting ${r.restaurant.name}!`,
+    `Your bill ${bill.invoice_number}: ₹252`,
+    link,
+    `The link works until ${until}.`,
+  ].join('\n');
+  await expect(dialog.getByText(message)).toBeVisible();
+  const text = encodeURIComponent(message);
+  const open = dialog.getByRole('link', { name: 'Open WhatsApp' });
+  await expect(open).toHaveAttribute('href', `https://wa.me/?text=${text}`);
+  await expect(open).toHaveAttribute('target', '_blank');
+  await expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await dialog.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByText('Link copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+
+  const mobile = dialog.getByRole('textbox', { name: 'Guest’s mobile (optional)' });
+  await mobile.fill('98765 4321');
+  await expect(dialog.getByRole('alert')).toHaveText('Enter a 10-digit mobile number');
+  await expect(open).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Open WhatsApp' })).toBeDisabled();
+  await mobile.fill('+91 98765-43210');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(open).toHaveAttribute('href', `https://wa.me/919876543210?text=${text}`);
+
+  // Closing forgets the number, and no request carried it.
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'WhatsApp' }).click();
+  await expect(mobile).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  expect(sent.join('\n')).not.toMatch(/98765.{0,3}4321/);
+
+  // Someone else's phone: the customer copy, nothing only staff see, and no cookie.
+  const friend = await openCustomerPhone(browser, link, baseURL!);
+  await expect(
+    friend.page.getByRole('heading', { name: 'Your bill', exact: true, level: 1 }),
+  ).toBeVisible();
+  const copy = friend.page.getByRole('article');
+  await expect(copy).toContainText(bill.invoice_number);
+  await expect(copy).toContainText('Served byRavi Kumar');
+  await expect(copy).toContainText('Grand total₹252.00');
+  await expect(friend.page.getByText(`This link works until ${until}.`)).toBeVisible();
+  await expect(friend.page.getByText(/Your bill is paid/)).toHaveCount(0);
+  await expect(friend.page.getByRole('link')).toHaveCount(0);
+  const html = await friend.page.content();
+  for (const staffOnly of [bill.id, 'Regular guest', 'Meera Shah', 'e2e@okicici']) {
+    expect(html).not.toContain(staffOnly);
+  }
+  expect(await friend.context.cookies()).toEqual([]);
+
+  // WhatsApp reads the preview from the page's head, without running it.
+  const preview = await friend.context.request.get(link, {
+    headers: { 'User-Agent': 'WhatsApp/2.24.6.77 A' },
+  });
+  const [head] = (await preview.text()).split('</head>');
+  expect(head).toContain(`<title>Your bill from ${r.restaurant.name}</title>`);
+  expect(head).toContain(
+    `<meta property="og:title" content="Your bill from ${r.restaurant.name}"/>`,
+  );
+  expect(head).toContain(
+    `<meta property="og:description" content="${bill.invoice_number} · ₹252"/>`,
+  );
+  expect(head).toContain('<meta name="robots" content="noindex, nofollow"/>');
+  expect(head).not.toContain('og:image');
+
+  // The guest's own phone keeps it from the orders page.
+  await guest.page.reload();
+  await expect(
+    guest.page
+      .getByRole('region', { name: 'Your bill' })
+      .getByRole('link', { name: 'Save on WhatsApp' }),
+  ).toHaveAttribute(
+    'href',
+    `https://wa.me/?text=${encodeURIComponent(
+      `My bill from ${r.restaurant.name}, ${bill.invoice_number}: ₹252\n${link}`,
+    )}`,
+  );
+
+  // Paid, then voided: the same link says so.
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  const payment = page.getByRole('dialog', { name: 'Record payment' });
+  await payment.getByRole('button', { name: 'Record payment' }).click();
+  await expect(payment).toBeHidden();
+  await friend.page.reload();
+  await expect(
+    friend.page.getByText('Your bill is paid. Thank you for visiting!', { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Void bill' }).click();
+  const voidDialog = page.getByRole('dialog', { name: /^Void INV/ });
+  await voidDialog.getByRole('radio', { name: 'Add more dishes' }).click();
+  await voidDialog.getByRole('button', { name: 'Void bill' }).click();
+  await expect(voidDialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'WhatsApp' })).toHaveCount(0);
+  await friend.page.reload();
+  await expect(
+    friend.page.getByText('The restaurant cancelled this bill. Please ask them for the new one.'),
+  ).toBeVisible();
+  await expect(friend.page.getByRole('article')).toHaveCount(0);
+  await expect(friend.page).toHaveTitle(r.restaurant.name);
+  expect(await friend.page.content()).not.toContain(bill.invoice_number);
+
+  await Promise.all([context.close(), guest.context.close(), friend.context.close()]);
 });

@@ -1,5 +1,6 @@
 import { APP_NAME, DEFAULT_TIMEZONE } from '@/lib/config';
 import { formatINR } from '@/lib/money';
+import { whatsappUrl } from '@/lib/whatsapp';
 
 import { periodLastDay, type DuesBucket, type DuesRow } from './platform';
 
@@ -105,7 +106,7 @@ export function formatMobile(phone: string | null): string | null {
 /** wa.me opens a chat with the text filled in; null without a mobile number. */
 export function whatsappHref(phone: string | null, text: string): string | null {
   const number = mobile(phone);
-  return number ? `https://wa.me/91${number}?text=${encodeURIComponent(text)}` : null;
+  return number ? whatsappUrl(text, number) : null;
 }
 
 export function telHref(phone: string | null): string | null {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   halfRateLabel,
@@ -10,6 +10,7 @@ import {
   parseTotalOrders,
   percentLabel,
 } from '@/features/billing/bill';
+import { guestBillHref, staffBillMessage, typedNumberHref } from '@/features/billing/bill-link';
 import {
   cashChange,
   checkPayments,
@@ -18,9 +19,15 @@ import {
   readTotalOrdersParams,
   totalOrdersFilters,
 } from '@/features/billing/schemas';
+import { toBillLink } from '@/features/ordering/queries';
 import { addDays, datePresets } from '@/lib/date-range';
 import { dbErrorMessage } from '@/lib/db-errors';
 import { amountInWords } from '@/lib/money';
+
+vi.mock('@/lib/env', async (original) => ({
+  ...(await original<typeof import('@/lib/env')>()),
+  getPublicEnv: () => ({ NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.com' }),
+}));
 
 describe('amountInWords', () => {
   it('writes rupees in words with Indian numbering', () => {
@@ -263,6 +270,7 @@ const document = {
   void_reason: null,
   voided_at: null,
   voided_by_name: null,
+  share_code: 'Ab3dEf6hIj9kLm2n',
   ...totals,
 };
 
@@ -272,6 +280,18 @@ const print = {
   print_waiter_on_bill: true,
   show_branding: true,
   upi: { vpa: 'spice@okicici', payee_name: 'Spice Route' },
+};
+
+/** A bill as admin_get_bill returns it, five minutes after it was made. */
+const stored = {
+  now: '2026-09-17T12:05:00+05:30',
+  bill: document,
+  print,
+  session: { id: 's1', status: 'billed', opened_at: '2026-09-17T11:00:00+05:30' },
+  payments: [],
+  audit: [],
+  reopen: { allowed: true, blocker: null, until: '2026-09-17T12:30:00+05:30' },
+  features: { split_payments: false },
 };
 
 describe('bill parsers', () => {
@@ -320,10 +340,7 @@ describe('bill parsers', () => {
 
   it('parses a stored bill with payments, audit and reopen state', () => {
     const detail = parseBillDetail({
-      now: '2026-09-17T12:05:00+05:30',
-      bill: document,
-      print,
-      session: { id: 's1', status: 'billed', opened_at: '2026-09-17T11:00:00+05:30' },
+      ...stored,
       payments: [
         {
           id: 'p1',
@@ -347,8 +364,6 @@ describe('bill parsers', () => {
           created_at: '2026-09-17T12:00:00+05:30',
         },
       ],
-      reopen: { allowed: true, blocker: null, until: '2026-09-17T12:30:00+05:30' },
-      features: { split_payments: false },
     });
     expect(detail.bill.restaurant).toMatchObject({
       name: 'Spice Route',
@@ -356,18 +371,20 @@ describe('bill parsers', () => {
       city: null,
     });
     expect(detail.bill.discountReason).toBe('Regular guest');
+    expect(detail.bill.shareCode).toBe('Ab3dEf6hIj9kLm2n');
     expect(detail.print.upi).toEqual({ vpa: 'spice@okicici', payeeName: 'Spice Route' });
     expect(detail.payments[0]?.amountPaise).toBe(66200);
     expect(detail.reopen.allowed).toBe(true);
     expect(detail.splitPayments).toBe(false);
   });
 
-  it('parses the sample bill', () => {
+  it('parses the sample bill, which has no link', () => {
     const sample = parsePrintableBill({
-      bill: { ...document, id: null, is_sample: true },
+      bill: { ...document, id: null, is_sample: true, share_code: undefined },
       print: { ...print, upi: null },
     });
     expect(sample.bill.isSample).toBe(true);
+    expect(sample.bill.shareCode).toBeNull();
     expect(sample.print.upi).toBeNull();
   });
 
@@ -481,6 +498,101 @@ describe('bill parsers', () => {
     expect(halfRateLabel(1800)).toBe('9%');
     expect(lineName({ name: 'Butter Chicken', variant: 'Half' })).toBe('Butter Chicken (Half)');
     expect(lineName({ name: 'Paneer Tikka', variant: null })).toBe('Paneer Tikka');
+  });
+});
+
+describe('a bill’s own link (docs/DECISIONS.md P11-20)', () => {
+  const LINK = 'https://menumesh.in/t/Ab3dEf6hIj9kLm2n/bill';
+  const MESSAGE = [
+    'Thank you for visiting Spice Route!',
+    'Your bill INV/2026-27/00001: ₹662',
+    LINK,
+    'The link works until 16 Oct 2026.',
+  ].join('\n');
+  const send = (changes: object = {}, appUrl = 'https://menumesh.in') =>
+    staffBillMessage(parseBillDetail({ ...stored, ...changes }), appUrl);
+
+  it('gives staff the message to send, while the link works', () => {
+    expect(send()).toEqual({ link: LINK, message: MESSAGE });
+    expect(send({}, 'https://menumesh.in/')?.link).toBe(LINK);
+    expect(send({ now: '2026-10-17T11:59:59+05:30' })).not.toBeNull();
+    expect(send({ now: '2026-10-17T12:00:00+05:30' })).toBeNull();
+    expect(
+      send({ bill: { ...document, status: 'void', voided_at: '2026-09-17T12:03:00+05:30' } }),
+    ).toBeNull();
+  });
+
+  it('dates the link in the restaurant’s timezone, and shows paise when there are any', () => {
+    const message = send({
+      bill: { ...document, generated_at: '2026-09-17T20:00:00Z', grand_total_paise: 66250 },
+    })?.message;
+    expect(message).toContain('₹662.50\n');
+    expect(message).toContain('works until 17 Oct 2026.');
+  });
+
+  it('gives the guest their own words', () => {
+    const { bill } = parsePrintableBill({ bill: document, print });
+    const text = `My bill from Spice Route, INV/2026-27/00001: ₹662\n${LINK}`;
+    expect(guestBillHref(bill, 'https://menumesh.in')).toBe(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+    );
+  });
+
+  it('opens the guest’s chat for a mobile number, however it is typed', () => {
+    for (const typed of ['9876543210', '98765 43210', '+91 98765-43210', '098765 43210']) {
+      expect(typedNumberHref(typed, 'Hi & bye\nLink'), typed).toBe(
+        'https://wa.me/919876543210?text=Hi%20%26%20bye%0ALink',
+      );
+    }
+  });
+
+  it('lets WhatsApp ask for the chat when no number is typed', () => {
+    expect(typedNumberHref('', 'Hi')).toBe('https://wa.me/?text=Hi');
+    expect(typedNumberHref('  ', 'Hi')).toBe('https://wa.me/?text=Hi');
+  });
+
+  it('opens nothing for any other number, one with a digit too many included', () => {
+    for (const typed of ['98765 4321', '98765 432109', '5876543210', '022 2345 6789', 'Ravi']) {
+      expect(typedNumberHref(typed, 'Hi'), typed).toBeNull();
+    }
+  });
+
+  const opened = {
+    restaurant: { name: 'Spice Route', logo_path: 'r1/logo.webp', accent_color: '#0E8A8A' },
+    timezone: 'Asia/Kolkata',
+    valid_until: '2026-10-17T06:30:00+00:00',
+    cancelled: false,
+    bill: { ...document, id: null, discount_reason: null, generated_by_name: null },
+    print: { ...print, upi: null },
+  };
+
+  it('parses what a link opens', () => {
+    const link = toBillLink(opened);
+    expect(link).toMatchObject({
+      restaurant: {
+        name: 'Spice Route',
+        logoUrl: 'https://db.example.com/storage/v1/object/public/logos/r1/logo.webp',
+        accentColor: '#0E8A8A',
+      },
+      timezone: 'Asia/Kolkata',
+      validUntil: '2026-10-17T06:30:00+00:00',
+    });
+    expect(link.bill?.bill.grandTotalPaise).toBe(66200);
+    expect(link.bill?.print.upi).toBeNull();
+    // A schema that drifts fails loudly instead of drawing half a bill.
+    expect(() => toBillLink({ ...opened, bill: null })).toThrow();
+  });
+
+  it('parses a cancelled bill, which comes without the bill', () => {
+    const link = toBillLink({
+      ...opened,
+      restaurant: { ...opened.restaurant, logo_path: null },
+      cancelled: true,
+      bill: null,
+      print: null,
+    });
+    expect(link.bill).toBeNull();
+    expect(link.restaurant.logoUrl).toBeNull();
   });
 });
 
