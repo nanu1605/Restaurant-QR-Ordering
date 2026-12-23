@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, test, type Page } from '@playwright/test';
 
 import { adminClient, createTestRestaurant } from './helpers';
@@ -199,12 +201,13 @@ test('a webhook that failed can be reprocessed from the webhooks page', async ({
   const restaurant = await createTestRestaurant({ prefix: 'e2e-hook' });
   const subscriptionId = razorpayId('sub');
   const eventId = razorpayId('evt');
-  // The charge arrives before the subscription is saved: it fails and is kept.
+  // The charge names a restaurant that isn't there: it fails and is kept.
   const charged = subscriptionEvent(
     'charged',
     {
       id: subscriptionId,
       status: 'active',
+      restaurantId: randomUUID(),
       period: { start: new Date(), end: new Date(Date.now() + 30 * DAY) },
     },
     { id: razorpayId('pay'), amount: 89900 },
@@ -245,31 +248,39 @@ test('a webhook that failed can be reprocessed from the webhooks page', async ({
   });
 });
 
-// A link made in the Razorpay Dashboard, or by another product on the account, names no restaurant
-// in its notes: its payment is ignored, never a failed webhook (docs/DECISIONS.md SA-114).
-test('a paid link that names no restaurant is ignored, not failed', async ({ request }) => {
-  const eventId = razorpayId('evt');
-  const paymentId = razorpayId('pay');
-  const paid = await sendWebhook(request, paymentLinkEvent({}, { id: paymentId, amount: 100 }), {
-    eventId,
+// A link made in the Razorpay Dashboard, or a link or subscription of another product on the
+// account, names no restaurant in its notes: its payment is ignored, never a failed webhook
+// (docs/DECISIONS.md SA-114, SA-120).
+for (const [what, paidEvent] of [
+  ['link', (payment: { id: string; amount: number }) => paymentLinkEvent({}, payment)],
+  [
+    'subscription',
+    (payment: { id: string; amount: number }) =>
+      subscriptionEvent('charged', { id: razorpayId('sub'), status: 'active' }, payment),
+  ],
+] as const) {
+  test(`a paid ${what} that names no restaurant is ignored, not failed`, async ({ request }) => {
+    const eventId = razorpayId('evt');
+    const paymentId = razorpayId('pay');
+    const paid = await sendWebhook(request, paidEvent({ id: paymentId, amount: 100 }), { eventId });
+    expect(await paid.json()).toMatchObject({ ok: true, result: 'ignored' });
+    const db = adminClient();
+    const { data: event } = await db
+      .from('webhook_events')
+      .select('processed_at, processing_error')
+      .eq('event_id', eventId)
+      .single()
+      .throwOnError();
+    expect(event!.processing_error).toBeNull();
+    expect(event!.processed_at).not.toBeNull();
+    const { count } = await db
+      .from('subscription_payments')
+      .select('id', { count: 'exact', head: true })
+      .eq('razorpay_payment_id', paymentId)
+      .throwOnError();
+    expect(count).toBe(0);
   });
-  expect(await paid.json()).toMatchObject({ ok: true, result: 'ignored' });
-  const db = adminClient();
-  const { data: event } = await db
-    .from('webhook_events')
-    .select('processed_at, processing_error')
-    .eq('event_id', eventId)
-    .single()
-    .throwOnError();
-  expect(event!.processing_error).toBeNull();
-  expect(event!.processed_at).not.toBeNull();
-  const { count } = await db
-    .from('subscription_payments')
-    .select('id', { count: 'exact', head: true })
-    .eq('razorpay_payment_id', paymentId)
-    .throwOnError();
-  expect(count).toBe(0);
-});
+}
 
 test('the daily cron emails a trial reminder once', async ({ request }) => {
   const restaurant = await createTestRestaurant({ prefix: 'e2e-mail' });

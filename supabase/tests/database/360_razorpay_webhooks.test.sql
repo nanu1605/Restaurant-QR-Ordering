@@ -305,10 +305,11 @@ select is(
 -- ─── Unknown subscription ───────────────────────────────────────────────────
 select is(
   public.razorpay_record_webhook(
-    'evt_unknown', pg_temp.sub_event('subscription.charged', 'sub_Nobody1', 'active', '2026-10-01 10:00')
+    'evt_unknown', pg_temp.sub_event('subscription.charged', 'sub_Nobody1', 'active', '2026-10-01 10:00',
+      gen_random_uuid())
   ),
   'failed',
-  'an event for an unknown subscription fails'
+  'an event for an unknown subscription and restaurant fails'
 );
 select is(
   (select (processed_at is null, processing_error like 'RESTAURANT_NOT_FOUND%')::text
