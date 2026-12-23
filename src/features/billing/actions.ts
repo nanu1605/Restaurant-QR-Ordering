@@ -37,7 +37,7 @@ export type GenerateBillResult =
 const generatedJson = z.object({ bill_id: z.uuid() });
 
 /**
- * Generates the bill. If someone billed the table meanwhile, their bill is
+ * Generates the bill. If someone billed the order meanwhile, their bill is
  * returned so the screen can open it instead.
  */
 export async function generateBill(input: GenerateBillInput): Promise<GenerateBillResult> {
@@ -50,6 +50,7 @@ export async function generateBill(input: GenerateBillInput): Promise<GenerateBi
     discountValue,
     discountReason,
     applyServiceCharge,
+    packingChargePaise,
     expectedGrandTotalPaise,
   } = parsed.data;
 
@@ -61,6 +62,7 @@ export async function generateBill(input: GenerateBillInput): Promise<GenerateBi
     p_discount_reason: discountReason,
     p_apply_service_charge: applyServiceCharge,
     p_expected_grand_total_paise: expectedGrandTotalPaise,
+    p_packing_charge_paise: packingChargePaise ?? undefined,
   });
   if (error) {
     if (dbErrorCode(error) === 'ALREADY_BILLED' && error.details) {

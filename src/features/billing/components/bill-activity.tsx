@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import { Money } from '@/components/shared/money';
 import { formatBillDate, formatClockTime } from '@/features/ordering/format';
 
-import { type AuditEntry, type BillDetail, PAYMENT_MODE_LABELS } from '../bill';
+import { type AuditEntry, type BillDetail, type OrderType, PAYMENT_MODE_LABELS } from '../bill';
 
 const STATUS_STYLES = {
   unpaid: 'border-attention text-attention',
@@ -89,12 +89,14 @@ const ACTION_LABELS: Record<string, string> = {
   'bill.voided': 'Bill voided',
   'session.reopened': 'Table reopened',
   'session.closed_unbilled': 'Closed without bill',
+  'session.handed_over': 'Handed over',
   'waiter.assigned': 'Waiter assigned',
   'waiter.reassigned': 'Waiter reassigned',
   'waiter.unassigned': 'Waiter unassigned',
 };
 
-function describe(entry: AuditEntry): string {
+function describe(entry: AuditEntry, orderType: OrderType): string {
+  if (entry.action === 'session.reopened' && orderType === 'takeaway') return 'Order reopened';
   const label =
     ACTION_LABELS[entry.action] ??
     entry.action.replace(/[._]/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase());
@@ -104,7 +106,7 @@ function describe(entry: AuditEntry): string {
     : label;
 }
 
-/** Who did what to this bill and its table session (docs/DECISIONS.md P5-15). */
+/** Who did what to this bill and its table or takeaway order (docs/DECISIONS.md P5-15). */
 export function BillAuditTrail({ detail }: { detail: BillDetail }) {
   const timezone = detail.print.timezone;
   return (
@@ -121,7 +123,7 @@ export function BillAuditTrail({ detail }: { detail: BillDetail }) {
         <ol className="flex flex-col gap-2">
           {detail.audit.map((entry) => (
             <li key={entry.id} className="flex flex-col text-sm text-ink">
-              <span className="font-medium">{describe(entry)}</span>
+              <span className="font-medium">{describe(entry, detail.bill.orderType)}</span>
               <span className="text-ink-muted">
                 {formatBillDate(entry.createdAt, timezone)} · {entry.actorLabel}
                 {entry.reason && ` · ${entry.reason}`}

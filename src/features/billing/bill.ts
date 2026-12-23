@@ -10,7 +10,9 @@ import { Constants, type Database } from '@/types/database';
  * Bills as the billing screens read them (spec §8.6, §11, §13.3): the live
  * draft from admin_preview_bill, stored bills from admin_get_bill (and the
  * sample bill, same shape), open tables to bill and Total orders. Parsed with
- * zod so schema drift fails loudly; money stays integer paise.
+ * zod so schema drift fails loudly; money stays integer paise. Where nothing
+ * says otherwise, a bill is a table's, without a packing charge
+ * (docs/DECISIONS.md P11-22).
  */
 
 type Enums = Database['public']['Enums'];
@@ -21,8 +23,12 @@ export type PaymentMode = Enums['payment_mode'];
 export type PaymentStatus = Enums['payment_status'];
 export type BillStatus = Enums['bill_status'];
 export type PaperWidth = Enums['paper_width'];
+/** At a table, or takeaway with a token (docs/DECISIONS.md P11-22). */
+export type OrderType = Enums['order_type'];
 
 const paise = z.number().int();
+const orderType = z.enum(Constants.public.Enums.order_type).default('dine_in');
+const tokenNumber = z.number().int().nullable().default(null);
 
 export type BillLine = {
   name: string;
@@ -59,6 +65,8 @@ export type BillTotals = {
   subtotalPaise: number;
   discountPaise: number;
   serviceChargePaise: number;
+  /** Takeaway only. */
+  packingChargePaise: number;
   taxablePaise: number;
   cgstPaise: number;
   sgstPaise: number;
@@ -71,6 +79,7 @@ const totalsShape = {
   subtotal_paise: paise,
   discount_paise: paise,
   service_charge_paise: paise,
+  packing_charge_paise: paise.default(0),
   taxable_paise: paise,
   cgst_paise: paise,
   sgst_paise: paise,
@@ -84,6 +93,7 @@ function totalsFrom(t: z.infer<z.ZodObject<typeof totalsShape>>): BillTotals {
     subtotalPaise: t.subtotal_paise,
     discountPaise: t.discount_paise,
     serviceChargePaise: t.service_charge_paise,
+    packingChargePaise: t.packing_charge_paise,
     taxablePaise: t.taxable_paise,
     cgstPaise: t.cgst_paise,
     sgstPaise: t.sgst_paise,
@@ -103,7 +113,7 @@ export type UnservedDish = {
 };
 
 export type BillDraft = {
-  session: { id: string; tableLabel: string; openedAt: string };
+  session: { id: string; tableLabel: string; openedAt: string; orderType: OrderType };
   waiter: { id: string; name: string } | null;
   /** The restaurant has waiter profiles and this table has no waiter (spec §10.7). */
   waiterRequired: boolean;
@@ -120,6 +130,8 @@ export type BillDraft = {
     pricesIncludeTax: boolean;
     serviceChargeEnabled: boolean;
     serviceChargeBps: number;
+    /** The usual packing charge, which a takeaway bill starts with. */
+    packingChargePaise: number;
     discounts: boolean;
   };
   totals: BillTotals;
@@ -127,7 +139,12 @@ export type BillDraft = {
 
 const draftJson = z
   .object({
-    session: z.object({ id: z.string(), table_label: z.string(), opened_at: z.string() }),
+    session: z.object({
+      id: z.string(),
+      table_label: z.string(),
+      opened_at: z.string(),
+      order_type: orderType,
+    }),
     waiter: z.object({ id: z.string(), name: z.string() }).nullable(),
     waiter_required: z.boolean(),
     waiting_count: z.number().int(),
@@ -150,12 +167,18 @@ const draftJson = z
       prices_include_tax: z.boolean(),
       service_charge_enabled: z.boolean(),
       service_charge_bps: z.number().int(),
+      packing_charge_paise: paise.default(0),
       discounts: z.boolean(),
     }),
     totals: z.object(totalsShape),
   })
   .transform((d): BillDraft => ({
-    session: { id: d.session.id, tableLabel: d.session.table_label, openedAt: d.session.opened_at },
+    session: {
+      id: d.session.id,
+      tableLabel: d.session.table_label,
+      openedAt: d.session.opened_at,
+      orderType: d.session.order_type,
+    },
     waiter: d.waiter,
     waiterRequired: d.waiter_required,
     waitingCount: d.waiting_count,
@@ -171,6 +194,7 @@ const draftJson = z
       pricesIncludeTax: d.settings.prices_include_tax,
       serviceChargeEnabled: d.settings.service_charge_enabled,
       serviceChargeBps: d.settings.service_charge_bps,
+      packingChargePaise: d.settings.packing_charge_paise,
       discounts: d.settings.discounts,
     },
     totals: totalsFrom(d.totals),
@@ -180,18 +204,26 @@ export function parseBillDraft(json: unknown): BillDraft {
   return draftJson.parse(json);
 }
 
-export type DiscountChoice = { type: DiscountType; value: number; applyServiceCharge: boolean };
+/** What the manager chose in the bill builder. */
+export type BillChoice = {
+  type: DiscountType;
+  value: number;
+  applyServiceCharge: boolean;
+  /** Null for the restaurant's usual one (none at a table). */
+  packingChargePaise: number | null;
+};
 
 export async function fetchBillDraft(
   client: SupabaseClient<Database>,
   sessionId: string,
-  discount: DiscountChoice,
+  choice: BillChoice,
 ): Promise<BillDraft> {
   const { data, error } = await client.rpc('admin_preview_bill', {
     p_session_id: sessionId,
-    p_discount_type: discount.type,
-    p_discount_value: discount.value,
-    p_apply_service_charge: discount.applyServiceCharge,
+    p_discount_type: choice.type,
+    p_discount_value: choice.value,
+    p_apply_service_charge: choice.applyServiceCharge,
+    p_packing_charge_paise: choice.packingChargePaise ?? undefined,
   });
   if (error) throw error;
   return parseBillDraft(data);
@@ -249,6 +281,9 @@ export type BillDocument = BillTotals & {
   status: BillStatus;
   paymentStatus: PaymentStatus;
   tableLabel: string;
+  orderType: OrderType;
+  /** Takeaway only. */
+  tokenNumber: number | null;
   waiterName: string | null;
   generatedAt: string;
   generatedByName: string | null;
@@ -279,6 +314,8 @@ const documentJson = z
     status: z.enum(Constants.public.Enums.bill_status),
     payment_status: z.enum(Constants.public.Enums.payment_status),
     table_label: z.string(),
+    order_type: orderType,
+    token_number: tokenNumber,
     waiter_name: z.string().nullable(),
     generated_at: z.string(),
     generated_by_name: z.string().nullable(),
@@ -308,6 +345,8 @@ const documentJson = z
     status: b.status,
     paymentStatus: b.payment_status,
     tableLabel: b.table_label,
+    orderType: b.order_type,
+    tokenNumber: b.token_number,
     waiterName: b.waiter_name,
     generatedAt: b.generated_at,
     generatedByName: b.generated_by_name,
@@ -381,7 +420,13 @@ export type ReopenBlocker = 'void' | 'window' | 'table_busy' | 'table_inactive';
 
 export type BillDetail = PrintableBill & {
   now: string;
-  session: { id: string; status: Enums['session_status']; openedAt: string };
+  session: {
+    id: string;
+    status: Enums['session_status'];
+    openedAt: string;
+    /** When a takeaway order was given to the guest. */
+    handedOverAt: string | null;
+  };
   payments: BillPayment[];
   audit: AuditEntry[];
   reopen: { allowed: boolean; blocker: ReopenBlocker | null; until: string | null };
@@ -397,6 +442,7 @@ const detailJson = z
       id: z.string(),
       status: z.enum(Constants.public.Enums.session_status),
       opened_at: z.string(),
+      handed_over_at: z.string().nullable().default(null),
     }),
     payments: z.array(
       z.object({
@@ -430,7 +476,12 @@ const detailJson = z
     now: d.now,
     bill: d.bill,
     print: d.print,
-    session: { id: d.session.id, status: d.session.status, openedAt: d.session.opened_at },
+    session: {
+      id: d.session.id,
+      status: d.session.status,
+      openedAt: d.session.opened_at,
+      handedOverAt: d.session.handed_over_at,
+    },
     payments: d.payments.map((p) => ({
       id: p.id,
       mode: p.mode,
@@ -456,11 +507,12 @@ export function parseBillDetail(json: unknown): BillDetail {
   return detailJson.parse(json);
 }
 
-// ─── Open tables to bill ──────────────────────────────────────────────────────
+// ─── Open tables and takeaway orders to bill ──────────────────────────────────
 
 export type BillingSession = {
   sessionId: string;
   tableLabel: string;
+  orderType: OrderType;
   openedAt: string;
   waiterName: string | null;
   items: number;
@@ -478,6 +530,7 @@ const billingSessionsJson = z.object({
       .object({
         session_id: z.string(),
         table_label: z.string(),
+        order_type: orderType,
         opened_at: z.string(),
         waiter_name: z.string().nullable(),
         items: z.number().int(),
@@ -488,6 +541,7 @@ const billingSessionsJson = z.object({
       .transform((s): BillingSession => ({
         sessionId: s.session_id,
         tableLabel: s.table_label,
+        orderType: s.order_type,
         openedAt: s.opened_at,
         waiterName: s.waiter_name,
         items: s.items,
@@ -550,6 +604,8 @@ export type TotalOrdersSummary = {
   unpaidBills: number;
   voidBills: number;
   closedUnbilled: number;
+  takeawayBills: number;
+  takeawayPaise: number;
 };
 
 type TotalOrdersBase = {
@@ -580,6 +636,8 @@ const summaryJson = z.object({
   unpaid_bills: z.number().int(),
   void_bills: z.number().int(),
   closed_unbilled: z.number().int(),
+  takeaway_bills: z.number().int().default(0),
+  takeaway_paise: paise.default(0),
 });
 
 const billRowJson = z.object({
@@ -644,6 +702,8 @@ export function parseTotalOrders(json: unknown): TotalOrders {
       unpaidBills: s.unpaid_bills,
       voidBills: s.void_bills,
       closedUnbilled: s.closed_unbilled,
+      takeawayBills: s.takeaway_bills,
+      takeawayPaise: s.takeaway_paise,
     },
     tables: t.tables,
     waiters: t.waiters.map((w) => ({ id: w.id, name: w.name, isActive: w.is_active })),

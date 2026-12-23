@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { PACKING_CHARGE_ERROR, packingCharge } from '@/features/billing/schemas';
 import { UPI_VPA_PATTERN } from '@/lib/upi';
 import { Constants } from '@/types/database';
 
@@ -65,6 +66,10 @@ export const taxTabSchema = z
     pricesIncludeTax: z.boolean(),
     serviceChargeEnabled: z.boolean(),
     serviceChargePercent: z.string(),
+    /** The usual one for takeaway, in rupees; empty for none (docs/DECISIONS.md P11-22). */
+    packingCharge: z
+      .string()
+      .refine((value) => packingCharge(value) !== null, PACKING_CHARGE_ERROR),
     gstin: z
       .string()
       .trim()
@@ -166,6 +171,7 @@ export function settingsPatch(
         prices_include_tax: v.pricesIncludeTax,
         service_charge_enabled: v.serviceChargeEnabled,
         service_charge_bps: percentToBps(v.serviceChargePercent) ?? 0,
+        packing_charge_paise: packingCharge(v.packingCharge) ?? 0,
         gstin: empty(v.gstin),
         fssai_license: empty(v.fssaiLicense),
       };

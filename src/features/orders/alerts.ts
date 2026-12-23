@@ -1,4 +1,4 @@
-import type { Board, ServiceRequestType } from './board';
+import type { Board, BoardRound, ServiceRequestType } from './board';
 
 /**
  * New-order alerts (spec §12) come from comparing each board refresh with the
@@ -11,8 +11,11 @@ export type BoardSnapshot = { orders: Set<string>; sessions: Set<string>; reques
 
 export type NewOrderAlert = {
   orderId: string;
+  /** What the board highlights: the table, or a takeaway order by its session. */
   tableId: string;
   tableLabel: string;
+  /** Set for a takeaway order (docs/DECISIONS.md P11-22). */
+  tokenNumber: number | null;
   roundNumber: number;
   waiting: boolean;
 };
@@ -28,7 +31,10 @@ export type BoardAlerts = {
 };
 
 /** Orders the board shows; rejected and removed rounds never alert. */
-export function snapshotOf(board: Pick<Board, 'tables'>): BoardSnapshot {
+const isVisible = (round: BoardRound) => round.status === 'accepted' || round.isWaiting;
+
+/** What the board shows now, for its next refresh to be compared with. */
+export function snapshotOf(board: Pick<Board, 'tables' | 'takeaway'>): BoardSnapshot {
   const orders = new Set<string>();
   const sessions = new Set<string>();
   const requests = new Set<string>();
@@ -36,9 +42,10 @@ export function snapshotOf(board: Pick<Board, 'tables'>): BoardSnapshot {
     for (const request of table.requests) requests.add(request.id);
     if (!table.session) continue;
     sessions.add(table.session.id);
-    for (const round of table.session.rounds) {
-      if (round.status === 'accepted' || round.isWaiting) orders.add(round.id);
-    }
+    for (const round of table.session.rounds) if (isVisible(round)) orders.add(round.id);
+  }
+  for (const order of board.takeaway) {
+    for (const round of order.rounds) if (isVisible(round)) orders.add(round.id);
   }
   return { orders, sessions, requests };
 }
@@ -50,7 +57,7 @@ export function snapshotOf(board: Pick<Board, 'tables'>): BoardSnapshot {
  */
 export function diffBoard(
   previous: BoardSnapshot | null,
-  board: Pick<Board, 'tables'>,
+  board: Pick<Board, 'tables' | 'takeaway'>,
   ownOrderIds: ReadonlySet<string> = new Set(),
 ): BoardAlerts {
   if (!previous) return { orders: [], sessions: [], requests: [] };
@@ -67,8 +74,7 @@ export function diffBoard(
     if (!session) continue;
     let ownSession = false;
     for (const round of session.rounds) {
-      const visible = round.status === 'accepted' || round.isWaiting;
-      if (!visible || previous.orders.has(round.id)) continue;
+      if (!isVisible(round) || previous.orders.has(round.id)) continue;
       if (ownOrderIds.has(round.id)) {
         ownSession = true;
         continue;
@@ -77,12 +83,27 @@ export function diffBoard(
         orderId: round.id,
         tableId: table.id,
         tableLabel: table.label,
+        tokenNumber: null,
         roundNumber: round.roundNumber,
         waiting: round.isWaiting,
       });
     }
     if (!previous.sessions.has(session.id) && !ownSession) {
       sessions.push({ sessionId: session.id, tableId: table.id, tableLabel: table.label });
+    }
+  }
+  // Only its orders: nobody is seated.
+  for (const order of board.takeaway) {
+    for (const round of order.rounds) {
+      if (!isVisible(round) || previous.orders.has(round.id) || ownOrderIds.has(round.id)) continue;
+      orders.push({
+        orderId: round.id,
+        tableId: order.id,
+        tableLabel: order.label,
+        tokenNumber: order.tokenNumber,
+        roundNumber: round.roundNumber,
+        waiting: round.isWaiting,
+      });
     }
   }
   return { orders, sessions, requests };

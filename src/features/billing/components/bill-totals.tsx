@@ -18,8 +18,8 @@ type BillTotalsListProps = {
 
 /**
  * Bill totals in the order of spec §11.3: subtotal, discount, service charge
- * (optional), taxable value and CGST/SGST for GST-registered restaurants,
- * round off and the grand total.
+ * (optional), packing charge (takeaway), taxable value and CGST/SGST for
+ * GST-registered restaurants, round off and the grand total.
  */
 export function BillTotalsList({
   totals,
@@ -44,6 +44,9 @@ export function BillTotalsList({
       label: `Service charge (optional) ${percentLabel(serviceChargeBps)}`,
       paise: totals.serviceChargePaise,
     });
+  }
+  if (totals.packingChargePaise > 0) {
+    rows.push({ label: 'Packing charge', paise: totals.packingChargePaise });
   }
   if (gstMode === 'regular') {
     rows.push(

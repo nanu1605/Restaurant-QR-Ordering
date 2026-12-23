@@ -4,15 +4,21 @@ import { listNames, tableHeading } from '@/features/ordering/format';
 import { STRINGS, type Lang } from '@/features/ordering/strings';
 import { THEME_LABELS } from '@/features/theme/theme';
 
-import { FILTER_LABELS, TABLE_STATE_LABELS, formatElapsed } from './board-view';
+import {
+  FILTER_LABELS,
+  TABLE_STATE_LABELS,
+  TAKEAWAY_PAYMENT_LABELS,
+  TAKEAWAY_STATE_LABELS,
+  formatElapsed,
+} from './board-view';
 import type { REJECT_REASONS, REMOVE_REASONS } from './schemas';
 
 /**
  * The worker panel's words in English and Hindi (docs/DECISIONS.md P11-15 to
  * P11-18). Hindi has every English key (the compiler checks). Only /staff
  * switches language: /admin/live reuses these screens and stays English, so
- * words that only show there (Delete order, Revert, waiter assignment) stay in
- * their components. Names stay as the restaurant entered them, except dishes
+ * words that only show there (Delete order, Revert, waiter assignment, Make
+ * bill) stay in their components. Names stay as the restaurant entered them, except dishes
  * and categories with a Hindi name; money and times stay in the en-IN format.
  */
 
@@ -147,6 +153,35 @@ const en = {
     remove: 'Remove',
     askManager: 'Ask manager to remove',
   },
+  /** Counter orders with a token (docs/DECISIONS.md P11-22); `heading` names one everywhere. */
+  takeaway: {
+    section: 'Takeaway',
+    new: 'New takeaway',
+    heading: (token: number) => `Takeaway ${token}`,
+    token: 'Token',
+    orderedAgo: (time: string) => `Ordered ${time} ago`,
+    state: TAKEAWAY_STATE_LABELS,
+    payment: TAKEAWAY_PAYMENT_LABELS,
+    newTitle: 'New takeaway order',
+    newHint: 'Goes straight to the kitchen. You get a token number for the guest.',
+    placed: 'Order placed',
+    tellGuest: 'Tell the guest this number.',
+    another: 'New order',
+    done: 'Done',
+    handOver: 'Handed over',
+    confirmTitle: (heading: string) => `Hand over ${heading}?`,
+    notPaid: 'It isn’t paid yet.',
+    notReady: (count: number) =>
+      count === 1 ? '1 dish isn’t marked ready.' : `${count} dishes aren’t marked ready.`,
+    confirm: 'Hand over',
+    handedOver: (heading: string) => `${heading} handed over`,
+    waitingForBill: 'Waiting for the bill',
+    billFirst: 'Ask a manager to make the bill first.',
+    cancel: 'Cancel order',
+    cancelTitle: (heading: string) => `Cancel ${heading}`,
+    cancelHint: 'Dishes still on the way are cancelled, and no bill is made.',
+    cancelled: (heading: string) => `${heading} cancelled`,
+  },
   add: {
     tooMany: 'One round can have up to 30 different dishes. Place this one, then add the rest.',
     unavailable: (names: string[]) => {
@@ -179,6 +214,9 @@ const en = {
     items: (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`,
     placing: 'Placing…',
     place: 'Place order',
+    /** The reply was lost, so the same order goes again before anything in it can change. */
+    unanswered:
+      'No answer came back, so this order may already be in. Press Place order again to make sure: it won’t go twice.',
     addToRound: 'Add to round',
     outOfStock: 'Out of stock',
     choose: 'Choose',
@@ -296,7 +334,7 @@ export const HI_REFUSALS: Record<string, Message> = {
   INVALID_INPUT: 'कुछ जानकारी सही नहीं है। जाँचकर फिर से कोशिश करें।',
   RESTAURANT_READ_ONLY:
     'सब्सक्रिप्शन बंद रहने तक बदलाव रुके हुए हैं। सर्विस के काम अब भी चलते हैं।',
-  SESSION_NOT_OPEN: 'इस बीच इस टेबल का बिल बन गया या यह बंद हो गई। बोर्ड अब अपडेट है।',
+  SESSION_NOT_OPEN: 'इस बीच इस ऑर्डर का बिल बन गया या यह बंद हो गया। बोर्ड अब अपडेट है।',
   ORDER_NOT_PENDING: 'किसी ने यह ऑर्डर पहले ही मंज़ूर या मना कर दिया है।',
   ORDER_NOT_ACCEPTED:
     'यह ऑर्डर बदला नहीं जा सकता: यह मंज़ूरी का इंतज़ार कर रहा है, मना हो चुका है या हटाया जा चुका है।',
@@ -311,6 +349,7 @@ export const HI_REFUSALS: Record<string, Message> = {
   ITEM_UNAVAILABLE: 'कुछ डिश स्टॉक में नहीं हैं या मेन्यू से हट गई हैं। हमने उन्हें हटा दिया है।',
   TABLE_BUSY: (label) =>
     `${label ? hiTable(label) : 'उस टेबल'} पर अभी मेहमान हैं। कोई दूसरी टेबल चुनें।`,
+  TAKEAWAY_NOT_BILLED: 'पहले बिल बनेगा, फिर ऑर्डर दिया जाएगा।',
 };
 
 const HI_GENERIC = 'कुछ गड़बड़ हो गई। फिर से कोशिश करें।';
@@ -461,6 +500,34 @@ const hi: StaffStrings = {
     remove: 'हटाएँ',
     askManager: 'हटाने के लिए मैनेजर से कहें',
   },
+  takeaway: {
+    section: 'पार्सल',
+    new: 'नया पार्सल',
+    heading: (token) => `पार्सल ${token}`,
+    token: 'टोकन',
+    orderedAgo: (time) => `${time} पहले ऑर्डर हुआ`,
+    state: { in_progress: 'चल रहा है', ready: 'तैयार', idle: 'कोई डिश बाक़ी नहीं' },
+    payment: { none: 'बिल नहीं बना', unpaid: 'पैसे बाक़ी', paid: 'पैसे मिल गए' },
+    newTitle: 'नया पार्सल ऑर्डर',
+    newHint: 'सीधे किचन को जाएगा। ग्राहक के लिए टोकन नंबर मिलेगा।',
+    placed: 'ऑर्डर भेजा गया',
+    tellGuest: 'यह नंबर ग्राहक को बताएँ।',
+    another: 'नया ऑर्डर',
+    done: 'हो गया',
+    handOver: 'दे दिया',
+    confirmTitle: (heading) => `${heading} दे रहे हैं?`,
+    notPaid: 'पैसे अभी नहीं मिले हैं।',
+    notReady: (count) =>
+      count === 1 ? '1 डिश अभी तैयार नहीं है।' : `${count} डिश अभी तैयार नहीं हैं।`,
+    confirm: 'हाँ, दे दिया',
+    handedOver: (heading) => `${heading} दे दिया गया`,
+    waitingForBill: 'बिल बनना बाक़ी है',
+    billFirst: 'पहले मैनेजर से बिल बनवाएँ।',
+    cancel: 'ऑर्डर रद्द करें',
+    cancelTitle: (heading) => `${heading} रद्द करें`,
+    cancelHint: 'बाक़ी डिश रद्द हो जाएँगी और कोई बिल नहीं बनेगा।',
+    cancelled: (heading) => `${heading} रद्द किया गया`,
+  },
   add: {
     tooMany:
       'एक राउंड में ज़्यादा से ज़्यादा 30 अलग डिश हो सकती हैं। यह राउंड भेजें, फिर बाक़ी जोड़ें।',
@@ -493,6 +560,8 @@ const hi: StaffStrings = {
     items: (count) => `${count} आइटम`,
     placing: 'भेजा जा रहा है…',
     place: 'ऑर्डर भेजें',
+    unanswered:
+      'कोई जवाब नहीं मिला, इसलिए हो सकता है यह ऑर्डर पहुँच चुका हो। पक्का करने के लिए “ऑर्डर भेजें” फिर दबाएँ, यह दो बार नहीं जाएगा।',
     addToRound: 'राउंड में जोड़ें',
     outOfStock: 'स्टॉक में नहीं',
     choose: 'चुनें',

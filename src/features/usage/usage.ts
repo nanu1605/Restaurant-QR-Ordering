@@ -24,6 +24,7 @@ export const USAGE_FEATURES = [
   'service_requests',
   'discounts',
   'split_payments',
+  'takeaway',
   'menu_photo_import',
 ] as const;
 export type UsageFeature = (typeof USAGE_FEATURES)[number];
@@ -51,6 +52,7 @@ export const USAGE_FEATURE_RULES: Record<UsageFeature, { label: string; rule: st
   },
   discounts: { label: 'Discounts', rule: 'A bill with a discount' },
   split_payments: { label: 'Split payments', rule: 'A bill paid in more than one payment' },
+  takeaway: { label: 'Takeaway', rule: 'A bill for a takeaway order' },
   menu_photo_import: {
     label: 'Menu photo import',
     rule: 'A menu imported from photos by the restaurant, not the team',

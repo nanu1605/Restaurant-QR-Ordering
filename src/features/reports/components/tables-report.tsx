@@ -21,7 +21,7 @@ export function TablesReportView({ report }: { report: TablesReport }) {
       </dl>
       <p className="text-sm text-ink-muted">
         Table time runs from the first order until the bill, so a table reopened after a void counts
-        its whole stay.
+        its whole stay. Takeaway orders aren’t in this report.
       </p>
 
       <ScrollRegion label="Tables">

@@ -86,6 +86,10 @@ export function salesCsv(report: SalesReport): CsvTable {
       'Card',
       'Other',
       'Unpaid bills',
+      // Last, so a spreadsheet set up before takeaway still finds its columns.
+      'Packing charge',
+      'Takeaway bills',
+      'Takeaway total',
     ],
     rows: (report.days ?? []).map((d) => [
       d.date,
@@ -103,6 +107,9 @@ export function salesCsv(report: SalesReport): CsvTable {
       paiseToRupees(d.collected?.card ?? 0),
       paiseToRupees(d.collected?.other ?? 0),
       d.unpaidBills,
+      paiseToRupees(d.packingChargePaise),
+      d.takeawayBills,
+      paiseToRupees(d.takeawayPaise),
     ]),
   };
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { AlarmClock } from 'lucide-react';
+import { AlarmClock, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
 
 import { FoodTypeMark } from '@/components/shared/food-type-mark';
@@ -11,7 +11,8 @@ import { randomUuid } from '@/features/ordering/cart';
 import { dishName, listNames } from '@/features/ordering/format';
 import { useWakeLock } from '@/hooks/use-wake-lock';
 
-import { minutesSince, nextStatus } from '../board-view';
+import type { BoardItem } from '../board';
+import { minutesSince, nextStatus, notReadyCount } from '../board-view';
 import {
   isLate,
   KITCHEN_COLUMNS,
@@ -23,6 +24,7 @@ import type { ForwardStatus } from '../schemas';
 import { useStaffStrings } from '../staff-lang';
 import { useBoard, useStatusChange } from '../use-board';
 import { useServerNow } from '../use-server-now';
+import { HandOverButton } from './hand-over-button';
 
 const EDGE: Record<KitchenColumn, string> = {
   placed: 'border-l-status-placed',
@@ -33,7 +35,8 @@ const EDGE: Record<KitchenColumn, string> = {
 /**
  * Kitchen view (spec §13.2): New, Preparing and Ready columns of tickets, one
  * round for one table, oldest first. Tap a dish or the ticket button to move
- * it on; served dishes leave the view.
+ * it on; served dishes leave the view. A takeaway order leaves whole, once it
+ * is handed over (docs/DECISIONS.md P11-22).
  */
 export function KitchenBoard() {
   const { data: board } = useBoard();
@@ -167,10 +170,14 @@ function Ticket({
   onMove: (move: TicketMove) => void;
 }) {
   const late = isLate(ticket.acceptedAt, nowMs);
-  const next = nextStatus(ticket.status)!;
+  const { takeaway } = ticket;
+  // Ready takeaway dishes wait to be handed over together.
+  const next = takeaway && ticket.status === 'ready' ? null : nextStatus(ticket.status);
   const t = useStaffStrings();
-  const heading = t.table(ticket.tableLabel);
-  const context = t.kitchen.ticket(heading, ticket.roundNumber);
+  const heading = takeaway ? t.takeaway.heading(takeaway.tokenNumber) : t.table(ticket.tableLabel);
+  // Most takeaway orders have one round, so the first goes without its number.
+  const showRound = !takeaway || ticket.roundNumber > 1;
+  const context = showRound ? t.kitchen.ticket(heading, ticket.roundNumber) : heading;
 
   return (
     <article
@@ -182,10 +189,18 @@ function Ticket({
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h3 className="text-xl font-bold text-ink">
+          {takeaway && (
+            <ShoppingBag
+              aria-hidden
+              className="mr-1.5 inline size-5 align-[-0.15em] text-ink-muted"
+            />
+          )}
           {heading}{' '}
-          <span className="text-base font-medium whitespace-nowrap text-ink-muted">
-            {t.kitchen.round(ticket.roundNumber)}
-          </span>
+          {showRound && (
+            <span className="text-base font-medium whitespace-nowrap text-ink-muted">
+              {t.kitchen.round(ticket.roundNumber)}
+            </span>
+          )}
         </h3>
         <span
           className={cn(
@@ -200,17 +215,16 @@ function Ticket({
       </header>
       {ticket.note && <p className="text-sm text-ink">{t.drawer.note(ticket.note)}</p>}
       <ul className="flex flex-col gap-1.5">
-        {ticket.items.map((item) => {
-          const name = dishName(item);
-          return (
-            <li key={item.id}>
+        {ticket.items.map((item) => (
+          <li key={item.id}>
+            {next ? (
               <button
                 type="button"
                 data-item={item.id}
                 onClick={(event) =>
                   onMove({
                     ids: [item.id],
-                    names: [name],
+                    names: [dishName(item)],
                     from: ticket.status,
                     to: next,
                     control: event.currentTarget,
@@ -218,46 +232,70 @@ function Ticket({
                 }
                 className="flex min-h-11 w-full items-start gap-2 rounded-md border border-line px-2 py-2 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
               >
-                <FoodTypeMark
-                  type={item.foodType}
-                  size="sm"
-                  label={t.foodType[item.foodType]}
-                  className="mt-1"
-                />
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-base font-medium text-ink">
-                    <span className="tabular-nums">{item.quantity} ×</span>{' '}
-                    {dishName({ name: item.name, variant: item.variant })}
-                  </span>
-                  {item.addons.length > 0 && (
-                    <span className="text-base text-ink">+ {item.addons.join(', ')}</span>
-                  )}
-                  {item.note && (
-                    <span className="text-sm text-ink-muted">{t.drawer.note(item.note)}</span>
-                  )}
-                </span>
+                <TicketDish item={item} />
                 <span className="sr-only"> — {t.kitchen.itemAction[next]}</span>
               </button>
-            </li>
-          );
-        })}
+            ) : (
+              <div className="flex items-start gap-2 px-2 py-1">
+                <TicketDish item={item} />
+              </div>
+            )}
+          </li>
+        ))}
       </ul>
-      <Button
-        size="touch"
-        variant={ticket.status === 'ready' ? 'default' : 'outline'}
-        onClick={(event) =>
-          onMove({
-            ids: ticket.items.map((item) => item.id),
-            names: ticket.items.map((item) => dishName(item)),
-            from: ticket.status,
-            to: next,
-            control: event.currentTarget,
-          })
-        }
-      >
-        {t.kitchen.action[ticket.status]}
-        <span className="sr-only">{t.kitchen.forTicket(context)}</span>
-      </Button>
+      {next ? (
+        <Button
+          size="touch"
+          variant={ticket.status === 'ready' ? 'default' : 'outline'}
+          onClick={(event) =>
+            onMove({
+              ids: ticket.items.map((item) => item.id),
+              names: ticket.items.map((item) => dishName(item)),
+              from: ticket.status,
+              to: next,
+              control: event.currentTarget,
+            })
+          }
+        >
+          {t.kitchen.action[ticket.status]}
+          <span className="sr-only">{t.kitchen.forTicket(context)}</span>
+        </Button>
+      ) : takeaway?.bill ? (
+        <HandOverButton
+          sessionId={takeaway.id}
+          tokenNumber={takeaway.tokenNumber}
+          paid={takeaway.bill.paymentStatus === 'paid'}
+          notReady={notReadyCount(takeaway)}
+          suffix={t.kitchen.forTicket(context)}
+          focusAfter={() => document.getElementById(`kitchen-${ticket.status}`)}
+        />
+      ) : (
+        <p className="px-2 py-1 text-base text-ink-muted">{t.takeaway.waitingForBill}</p>
+      )}
     </article>
+  );
+}
+
+function TicketDish({ item }: { item: BoardItem }) {
+  const t = useStaffStrings();
+  return (
+    <>
+      <FoodTypeMark
+        type={item.foodType}
+        size="sm"
+        label={t.foodType[item.foodType]}
+        className="mt-1"
+      />
+      <span className="flex min-w-0 flex-col">
+        <span className="text-base font-medium text-ink">
+          <span className="tabular-nums">{item.quantity} ×</span>{' '}
+          {dishName({ name: item.name, variant: item.variant })}
+        </span>
+        {item.addons.length > 0 && (
+          <span className="text-base text-ink">+ {item.addons.join(', ')}</span>
+        )}
+        {item.note && <span className="text-sm text-ink-muted">{t.drawer.note(item.note)}</span>}
+      </span>
+    </>
   );
 }

@@ -12,6 +12,7 @@ import {
   BillStatusBadge,
 } from '@/features/billing/components/bill-activity';
 import { BillDocument } from '@/features/billing/components/bill-document';
+import { BillHandOver } from '@/features/billing/components/bill-hand-over';
 import { RecordPaymentDialog } from '@/features/billing/components/record-payment-dialog';
 import { VoidBillDialog } from '@/features/billing/components/void-bill-dialog';
 import { WhatsAppBillDialog } from '@/features/billing/components/whatsapp-bill-dialog';
@@ -29,7 +30,10 @@ export const metadata: Metadata = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Bill detail (spec §13.3): the bill, its status, payments, history, print, WhatsApp and void. */
+/**
+ * Bill detail (spec §13.3): the bill, its status, payments, history, print, WhatsApp, Handed over
+ * (takeaway) and void.
+ */
 export default async function BillDetailPage({ params }: PageProps<'/admin/bills/[billId]'>) {
   const { support } = await requireMember(ADMIN_PANEL_ROLES);
   const { billId } = await params;
@@ -37,7 +41,7 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
   const detail = await getBill(billId);
   if (!detail) notFound();
 
-  const { bill, print, reopen } = detail;
+  const { bill, print, reopen, session } = detail;
   const env = getPublicEnv();
   const upi = await billUpiQr(bill, print);
   const logoUrl = bill.restaurant.logoPath
@@ -79,11 +83,20 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
                 splitPayments={detail.splitPayments}
               />
             )}
+            {/* A support session never hands an order over (docs/DECISIONS.md SA-49). */}
+            {active && !support && bill.tokenNumber !== null && !session.handedOverAt && (
+              <BillHandOver
+                sessionId={session.id}
+                tokenNumber={bill.tokenNumber}
+                paid={bill.paymentStatus === 'paid'}
+              />
+            )}
             {active && (
               <VoidBillDialog
                 billId={billId}
                 invoiceNumber={bill.invoiceNumber}
                 tableLabel={bill.tableLabel}
+                orderType={bill.orderType}
                 reopenUntil={reopen.allowed ? reopen.until : null}
                 timezone={print.timezone}
               />

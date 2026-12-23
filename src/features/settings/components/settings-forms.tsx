@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { packingChargeText } from '@/features/billing/schemas';
 import { compressMenuImage } from '@/features/menu/compress-image';
 import { publicImageUrl } from '@/features/menu/images';
 import { isUnrecognizedAction } from '@/features/new-version/stale';
@@ -347,6 +348,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
       pricesIncludeTax: settings.prices_include_tax,
       serviceChargeEnabled: settings.service_charge_enabled,
       serviceChargePercent: bpsToPercent(settings.service_charge_bps),
+      packingCharge: packingChargeText(settings.packing_charge_paise),
       gstin: settings.gstin ?? '',
       fssaiLicense: settings.fssai_license ?? '',
     } satisfies TaxTab,
@@ -489,6 +491,22 @@ export function TaxForm({ settings, readOnly }: FormProps) {
             </Field>
           )}
         </div>
+
+        <Field data-invalid={errors.packingCharge ? true : undefined}>
+          <FieldLabel htmlFor={`${ids}-packing`}>Packing charge for takeaway (₹)</FieldLabel>
+          <Input
+            id={`${ids}-packing`}
+            inputMode="decimal"
+            className="h-9 w-28 text-right tabular-nums"
+            disabled={readOnly}
+            {...register('packingCharge')}
+          />
+          <FieldDescription>
+            Once for each takeaway order. Whoever makes the bill can change or clear it. Leave it
+            empty for none.
+          </FieldDescription>
+          <FieldError errors={[errors.packingCharge]} />
+        </Field>
 
         <Field data-invalid={errors.fssaiLicense ? true : undefined}>
           <FieldLabel htmlFor={`${ids}-fssai`}>FSSAI licence number (optional)</FieldLabel>

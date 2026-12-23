@@ -27,6 +27,8 @@ type ReasonDialogProps = {
   /** Common reasons to pick with one tap (spec §13.2); "Other…" types a new one. */
   presets?: readonly string[];
   confirmLabel: string;
+  /** The button that leaves things as they are; "Cancel" unless given. */
+  cancelLabel?: string;
   destructive?: boolean;
   /** Extra fields above the reason, e.g. how many to remove. */
   children?: ReactNode;
@@ -51,6 +53,7 @@ function ReasonForm({
   description,
   presets = [],
   confirmLabel,
+  cancelLabel,
   destructive = false,
   children,
   onConfirm,
@@ -135,7 +138,7 @@ function ReasonForm({
 
       <DialogFooter>
         <Button type="button" variant="outline" size="touch" onClick={onDone} disabled={pending}>
-          {t.reason.cancel}
+          {cancelLabel ?? t.reason.cancel}
         </Button>
         <Button
           type="submit"

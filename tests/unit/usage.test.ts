@@ -9,6 +9,8 @@ import {
   previousPeriodLabel,
   rankGroups,
   readUsageParams,
+  USAGE_FEATURE_RULES,
+  USAGE_FEATURES,
 } from '@/features/usage/usage';
 
 const day = (date: string, gmv: number, orders: number) => ({
@@ -66,6 +68,16 @@ describe('usage over time', () => {
     expect(defaultSeriesBy('2026-10-01', '2026-11-01')).toBe('week');
     expect(defaultSeriesBy('2026-01-01', '2026-07-02')).toBe('week');
     expect(defaultSeriesBy('2025-10-16', '2026-10-15')).toBe('month');
+  });
+});
+
+describe('features in use', () => {
+  it('counts takeaway from its bills', () => {
+    expect(USAGE_FEATURES).toContain('takeaway');
+    expect(USAGE_FEATURE_RULES.takeaway).toEqual({
+      label: 'Takeaway',
+      rule: 'A bill for a takeaway order',
+    });
   });
 });
 

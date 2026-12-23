@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { FILTER_LABELS, TABLE_STATE_LABELS } from '@/features/orders/board-view';
+import {
+  FILTER_LABELS,
+  TABLE_STATE_LABELS,
+  TAKEAWAY_PAYMENT_LABELS,
+  TAKEAWAY_STATE_LABELS,
+} from '@/features/orders/board-view';
 import { REJECT_REASONS, REMOVE_REASONS } from '@/features/orders/schemas';
 import { HI_REFUSALS, STAFF_STRINGS } from '@/features/orders/strings';
 import { fromDbError } from '@/lib/action-result';
@@ -42,6 +47,7 @@ const WORKER_CODES = [
   'ORDERING_UNAVAILABLE',
   'ITEM_UNAVAILABLE',
   'TABLE_BUSY',
+  'TAKEAWAY_NOT_BILLED',
 ];
 
 describe('worker panel words', () => {
@@ -87,6 +93,35 @@ describe('worker panel words', () => {
     // The remove dialog's stepper counts what is removed.
     expect(hi.remove.stepper.more('दाल')).toBe('एक और दाल हटाएँ');
     expect(hi.drawer.removedBy(null, 'ग़लत डिश')).toBe('हटाया गया: ग़लत डिश');
+  });
+
+  // docs/DECISIONS.md P11-22.
+  it('names a takeaway order by its token, in both languages', () => {
+    expect(en.takeaway.state).toBe(TAKEAWAY_STATE_LABELS);
+    expect(en.takeaway.payment).toBe(TAKEAWAY_PAYMENT_LABELS);
+    expect(en.takeaway.heading(23)).toBe('Takeaway 23');
+    expect(hi.takeaway.heading(23)).toBe('पार्सल 23');
+    // The label as stored is English, so Hindi can't use it as it does a table's.
+    expect(en.table('Takeaway 23')).toBe('Takeaway 23');
+    expect(hi.table('Takeaway 23')).not.toMatch(DEVANAGARI);
+
+    expect(en.takeaway.orderedAgo(en.elapsed(12))).toBe('Ordered 12 min ago');
+    expect(hi.takeaway.orderedAgo(hi.elapsed(12))).toBe('12 मिनट पहले ऑर्डर हुआ');
+    expect(en.takeaway.confirmTitle('Takeaway 23')).toBe('Hand over Takeaway 23?');
+    expect(hi.takeaway.confirmTitle('पार्सल 23')).toBe('पार्सल 23 दे रहे हैं?');
+    expect(en.takeaway.handedOver('Takeaway 23')).toBe('Takeaway 23 handed over');
+    expect(hi.takeaway.handedOver('पार्सल 23')).toBe('पार्सल 23 दे दिया गया');
+    expect(en.takeaway.cancelTitle('Takeaway 23')).toBe('Cancel Takeaway 23');
+    expect(hi.takeaway.cancelTitle('पार्सल 23')).toBe('पार्सल 23 रद्द करें');
+    expect(en.takeaway.cancelled('Takeaway 23')).toBe('Takeaway 23 cancelled');
+    expect(hi.takeaway.cancelled('पार्सल 23')).toBe('पार्सल 23 रद्द किया गया');
+  });
+
+  it('counts the dishes a hand-over still waits for', () => {
+    expect(en.takeaway.notReady(1)).toBe('1 dish isn’t marked ready.');
+    expect(en.takeaway.notReady(2)).toBe('2 dishes aren’t marked ready.');
+    expect(hi.takeaway.notReady(1)).toBe('1 डिश अभी तैयार नहीं है।');
+    expect(hi.takeaway.notReady(2)).toBe('2 डिश अभी तैयार नहीं हैं।');
   });
 
   it('preset reasons show in Hindi but are saved in English', () => {

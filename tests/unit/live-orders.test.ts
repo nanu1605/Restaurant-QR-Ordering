@@ -8,6 +8,7 @@ import {
   type BoardRound,
   type BoardTable,
   parseBoard,
+  type TakeawayOrder,
 } from '@/features/orders/board';
 import {
   availableFilters,
@@ -17,11 +18,16 @@ import {
   matchesFilter,
   minutesSince,
   nextStatus,
+  notReadyCount,
   statusCounts,
   tableState,
   tableTone,
+  takeawayPayment,
+  takeawayState,
+  takeawayTone,
   waiterAvailability,
   waiterName,
+  withHindiNames,
 } from '@/features/orders/board-view';
 import { isLate, kitchenTickets } from '@/features/orders/kitchen';
 import { withItemStatus, withRoundServed } from '@/features/orders/optimistic';
@@ -30,6 +36,7 @@ import {
   reasonSchema,
   removeItemSchema,
   staffOrderSchema,
+  takeawayOrderSchema,
 } from '@/features/orders/schemas';
 import { waiterStatus } from '@/features/waiters/status';
 import { dbErrorMessage } from '@/lib/db-errors';
@@ -95,6 +102,18 @@ function table(
   };
 }
 
+function takeaway(tokenNumber: number, overrides: Partial<TakeawayOrder> = {}): TakeawayOrder {
+  return {
+    id: id('session'),
+    tokenNumber,
+    label: `Takeaway ${tokenNumber}`,
+    openedAt: '2026-09-13T12:00:00.000Z',
+    bill: null,
+    rounds: [round({ placedVia: 'staff' })],
+    ...overrides,
+  };
+}
+
 function board(overrides: Partial<Board> = {}): Board {
   return {
     now: '2026-09-13T12:30:00.000Z',
@@ -109,6 +128,7 @@ function board(overrides: Partial<Board> = {}): Board {
       staffCanRemoveServedItems: false,
     },
     tables: [],
+    takeaway: [],
     waiters: [],
     ...overrides,
   };
@@ -204,6 +224,62 @@ describe('colours and counts', () => {
     expect(minutesSince('2026-09-13T14:00:00.000Z', now)).toBe(0);
     expect(formatElapsed(12)).toBe('12 min');
     expect(formatElapsed(65)).toBe('1 h 05 min');
+  });
+});
+
+// docs/DECISIONS.md P11-22.
+describe('takeaway orders', () => {
+  const dishes = (...statuses: BoardItem['status'][]) =>
+    takeaway(23, { rounds: [round({ items: statuses.map((status) => item({ status })) })] });
+
+  it('are ready once every dish is, as they are handed over together', () => {
+    expect(takeawayState(dishes('ready', 'preparing'))).toBe('in_progress');
+    expect(takeawayState(dishes('placed'))).toBe('in_progress');
+    expect(takeawayState(dishes('ready', 'served', 'removed'))).toBe('ready');
+    expect(takeawayState(dishes('removed'))).toBe('idle');
+    expect(takeawayState(takeaway(23, { rounds: [round({ status: 'removed' })] }))).toBe('idle');
+  });
+
+  it('take the least-advanced dish’s colour, like a table', () => {
+    expect(takeawayTone(dishes('ready', 'preparing'))).toBe('preparing');
+    expect(takeawayTone(dishes('ready'))).toBe('ready');
+    expect(takeawayTone(dishes('cancelled'))).toBe('free');
+  });
+
+  it('count dishes by quantity, and those not ready over every round', () => {
+    const order = takeaway(23, {
+      rounds: [
+        round({ items: [item({ quantity: 2 }), item({ status: 'ready', quantity: 3 })] }),
+        round({ items: [item({ status: 'preparing' })] }),
+        round({ status: 'removed', items: [item({ quantity: 9 })] }),
+      ],
+    });
+    expect(statusCounts(order)).toEqual({ placed: 2, preparing: 1, ready: 3, served: 0 });
+    expect(notReadyCount(order)).toBe(3);
+  });
+
+  it('say where the money stands', () => {
+    expect(takeawayPayment(takeaway(23))).toBe('none');
+    const bill = { id: 'b1', paymentStatus: 'unpaid' as const };
+    expect(takeawayPayment(takeaway(23, { bill }))).toBe('unpaid');
+    expect(takeawayPayment(takeaway(23, { bill: { ...bill, paymentStatus: 'paid' } }))).toBe(
+      'paid',
+    );
+  });
+
+  it('get their dishes’ Hindi names too', () => {
+    const paneer = () => item({ nameHi: 'पनीर टिक्का' });
+    const b = withHindiNames(
+      board({
+        tables: [table('5', { rounds: [round({ items: [paneer()] })] })],
+        takeaway: [takeaway(23, { rounds: [round({ items: [paneer(), item()] })] })],
+      }),
+    );
+    expect(b.tables[0]!.session!.rounds[0]!.items[0]!.name).toBe('पनीर टिक्का');
+    expect(b.takeaway[0]!.rounds[0]!.items.map((i) => i.name)).toEqual([
+      'पनीर टिक्का',
+      'Paneer Tikka',
+    ]);
   });
 });
 
@@ -345,6 +421,38 @@ describe('kitchenTickets', () => {
     expect([...columns.placed, ...columns.preparing, ...columns.ready]).toEqual([]);
   });
 
+  it('mixes takeaway tickets in by time, each with its whole order', () => {
+    const first = takeaway(23, {
+      bill: { id: 'b1', paymentStatus: 'paid' },
+      rounds: [
+        round({
+          acceptedAt: '2026-09-13T11:30:00.000Z',
+          items: [item(), item({ status: 'ready' })],
+        }),
+        round({ roundNumber: 2, acceptedAt: '2026-09-13T11:50:00.000Z' }),
+      ],
+    });
+    const columns = kitchenTickets(
+      board({
+        tables: [
+          table('5', { rounds: [round({ acceptedAt: '2026-09-13T11:40:00.000Z' })] }),
+          table('6'),
+        ],
+        takeaway: [first],
+      }),
+    );
+    expect(
+      columns.placed.map((t) => [t.tableLabel, t.roundNumber, t.takeaway?.tokenNumber]),
+    ).toEqual([
+      ['Takeaway 23', 1, 23],
+      ['5', 1, undefined],
+      ['Takeaway 23', 2, 23],
+    ]);
+    // Handing over looks at the whole order, not only this ticket's dishes.
+    expect(columns.ready.map((t) => t.takeaway)).toEqual([first]);
+    expect(notReadyCount(columns.ready[0]!.takeaway!)).toBe(2);
+  });
+
   it('marks tickets late after 15 minutes', () => {
     const accepted = '2026-09-13T12:00:00.000Z';
     expect(isLate(accepted, Date.parse('2026-09-13T12:14:59.000Z'))).toBe(false);
@@ -405,6 +513,47 @@ describe('diffBoard', () => {
     const after = board({ tables: [table('5', { rounds: [mineRound] })] });
     const alerts = diffBoard(snapshotOf(board({ tables: [] })), after, new Set([mineRound.id]));
     expect(alerts).toEqual({ orders: [], sessions: [], requests: [] });
+  });
+
+  it('reports a new takeaway order and its later rounds, and never as seated', () => {
+    const order = takeaway(23);
+    const known = takeaway(22);
+    const before = board({ takeaway: [known] });
+    const placed = diffBoard(snapshotOf(before), board({ takeaway: [known, order] }));
+    expect(placed).toEqual({
+      orders: [
+        {
+          orderId: order.rounds[0]!.id,
+          // The board highlights it by its session.
+          tableId: order.id,
+          tableLabel: 'Takeaway 23',
+          tokenNumber: 23,
+          roundNumber: 1,
+          waiting: false,
+        },
+      ],
+      sessions: [],
+      requests: [],
+    });
+
+    const second = round({ roundNumber: 2 });
+    const more = { ...order, rounds: [...order.rounds, second] };
+    const added = diffBoard(
+      snapshotOf(board({ takeaway: [order] })),
+      board({ takeaway: [more, takeaway(24, { rounds: [round({ status: 'removed' })] })] }),
+    );
+    expect(added.orders.map((o) => [o.orderId, o.roundNumber])).toEqual([[second.id, 2]]);
+  });
+
+  it('stays quiet about takeaway orders placed or billed here', () => {
+    const order = takeaway(23);
+    const own = new Set([order.rounds[0]!.id]);
+    const none = { orders: [], sessions: [], requests: [] };
+    expect(diffBoard(snapshotOf(board()), board({ takeaway: [order] }), own)).toEqual(none);
+    const billed = { ...order, bill: { id: 'b1', paymentStatus: 'unpaid' as const } };
+    expect(
+      diffBoard(snapshotOf(board({ takeaway: [order] })), board({ takeaway: [billed] })),
+    ).toEqual(none);
   });
 
   it('never alerts for rejected, removed or fully cancelled rounds', () => {
@@ -484,6 +633,14 @@ describe('optimistic updates', () => {
       'placed',
     ]);
     expect(before.tables[0]!.session!.rounds[0]!.items[0]!.status).toBe('placed');
+  });
+
+  it('moves a takeaway order’s dishes too', () => {
+    const a = item();
+    const before = board({ takeaway: [takeaway(23, { rounds: [round({ items: [a, item()] })] })] });
+    const after = withItemStatus(before, [a.id], 'ready');
+    expect(after.takeaway[0]!.rounds[0]!.items.map((i) => i.status)).toEqual(['ready', 'placed']);
+    expect(before.takeaway[0]!.rounds[0]!.items[0]!.status).toBe('placed');
   });
 
   it('serves a round without touching void dishes or other rounds', () => {
@@ -583,6 +740,31 @@ describe('parseBoard', () => {
     expect(b.waiters).toEqual([{ id: 'w1', name: 'Ravi', onDuty: true }]);
   });
 
+  it('reads takeaway orders, billed or not, and does without them', () => {
+    expect(parseBoard(payload).takeaway).toEqual([]);
+    const { rounds } = payload.tables[1]!.session!;
+    const order = {
+      id: 's23',
+      token_number: 23,
+      label: 'Takeaway 23',
+      opened_at: '2026-09-13T12:10:00+00:00',
+      bill: null,
+      rounds,
+    };
+    const paid = { ...order, id: 's24', bill: { id: 'b1', payment_status: 'paid' }, rounds: [] };
+    const b = parseBoard({ ...payload, takeaway: [order, paid] });
+    expect(b.takeaway[0]).toEqual({
+      id: 's23',
+      tokenNumber: 23,
+      label: 'Takeaway 23',
+      openedAt: '2026-09-13T12:10:00+00:00',
+      bill: null,
+      // The same shape as a table's.
+      rounds: b.tables[1]!.session!.rounds,
+    });
+    expect(b.takeaway[1]!.bill).toEqual({ id: 'b1', paymentStatus: 'paid' });
+  });
+
   it('fails loudly on a payload it does not understand', () => {
     expect(() => parseBoard({ ...payload, role: 'chef' })).toThrow();
   });
@@ -618,6 +800,18 @@ describe('schemas', () => {
     expect(staffOrderSchema.safeParse({ ...order, tableId: 'table-5' }).success).toBe(false);
     expect(staffOrderSchema.safeParse({ ...order, lines: [] }).success).toBe(false);
   });
+
+  it('checks takeaway orders: a new one, or more dishes for an open one', () => {
+    const order = {
+      sessionId: null,
+      idempotencyKey: 'abcdef12-key',
+      lines: [{ menuItemId: '6f1f4a0e-3a6b-4c1b-8d7e-2f1a0c9b8d7e', variantId: null, quantity: 2 }],
+    };
+    expect(takeawayOrderSchema.safeParse(order).success).toBe(true);
+    const sessionId = '6f1f4a0e-3a6b-4c1b-8d7e-2f1a0c9b8d7e';
+    expect(takeawayOrderSchema.safeParse({ ...order, sessionId }).success).toBe(true);
+    expect(takeawayOrderSchema.safeParse({ ...order, sessionId: '23' }).success).toBe(false);
+  });
 });
 
 describe('live board messages', () => {
@@ -636,9 +830,17 @@ describe('live board messages', () => {
       'REASON_REQUIRED',
       'ORDERING_UNAVAILABLE',
       'ITEM_UNAVAILABLE',
+      'TAKEAWAY_NOT_BILLED',
     ]) {
       expect(message(code), code).toBeTruthy();
     }
+  });
+
+  it('says what a table and a takeaway order can both meet without naming either', () => {
+    for (const code of ['SESSION_NOT_OPEN', 'NOTHING_TO_BILL', 'ALREADY_BILLED']) {
+      expect(message(code), code).toMatch(/^This order /);
+    }
+    expect(message('REOPEN_NOT_ALLOWED', 'window')).not.toContain('table');
   });
 
   it('names busy tables and unavailable waiters', () => {

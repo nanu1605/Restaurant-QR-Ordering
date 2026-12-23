@@ -24,7 +24,8 @@ type BillDocumentProps = {
 /**
  * The bill as printed and shown on screen (spec §11.3, §15): black text only,
  * so it prints cleanly on thermal paper. The customer copy says "Discount"; the
- * office copy adds the reason and who generated the bill.
+ * office copy adds the reason and who generated the bill. A takeaway bill has
+ * its token, large, where a table's names the table (docs/DECISIONS.md P11-22).
  */
 export function BillDocument({
   bill,
@@ -75,8 +76,12 @@ export function BillDocument({
         <dd className="text-right font-semibold">{bill.invoiceNumber}</dd>
         <dt>Date</dt>
         <dd className="text-right">{formatBillDate(bill.generatedAt, print.timezone)}</dd>
-        <dt>Table</dt>
-        <dd className="text-right">{bill.tableLabel}</dd>
+        {bill.orderType === 'dine_in' && (
+          <>
+            <dt>Table</dt>
+            <dd className="text-right">{bill.tableLabel}</dd>
+          </>
+        )}
         {print.printWaiterOnBill && bill.waiterName && (
           <>
             <dt>Served by</dt>
@@ -84,6 +89,14 @@ export function BillDocument({
           </>
         )}
       </dl>
+      {bill.orderType === 'takeaway' && (
+        <p className="text-center">
+          <strong className="block text-[2em] leading-tight font-bold">
+            Token {bill.tokenNumber}
+          </strong>
+          Takeaway
+        </p>
+      )}
 
       <Rule />
       <table className="w-full border-collapse">

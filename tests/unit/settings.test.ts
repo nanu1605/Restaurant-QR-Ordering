@@ -37,6 +37,7 @@ describe('tax tab', () => {
     pricesIncludeTax: false,
     serviceChargeEnabled: false,
     serviceChargePercent: '0',
+    packingCharge: '',
     gstin: '',
     fssaiLicense: '',
   } as const;
@@ -56,11 +57,22 @@ describe('tax tab', () => {
     expect(result.error?.issues[0].path).toEqual(['serviceChargePercent']);
   });
 
+  it('takes a packing charge in rupees up to 10,000, or none', () => {
+    const packing = (packingCharge: string) => taxTabSchema.safeParse({ ...tax, packingCharge });
+    for (const text of ['', '10', '12.50', '10000']) {
+      expect(packing(text).success, text).toBe(true);
+    }
+    for (const text of ['ten', '-1', '12.345', '10000.01']) {
+      expect(packing(text).error?.issues[0].path, text).toEqual(['packingCharge']);
+    }
+  });
+
   it('becomes a database patch', () => {
     const values = taxTabSchema.parse({
       ...tax,
       serviceChargeEnabled: true,
       serviceChargePercent: '7.5',
+      packingCharge: '12.5',
       gstin: '23aaacd1234e1z5',
     });
     expect(settingsPatch('tax', values)).toEqual({
@@ -69,9 +81,11 @@ describe('tax tab', () => {
       prices_include_tax: false,
       service_charge_enabled: true,
       service_charge_bps: 750,
+      packing_charge_paise: 1250,
       gstin: '23AAACD1234E1Z5',
       fssai_license: null,
     });
+    expect(settingsPatch('tax', taxTabSchema.parse(tax)).packing_charge_paise).toBe(0);
   });
 });
 

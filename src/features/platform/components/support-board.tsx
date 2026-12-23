@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo } from 'react';
 
-import { BoardTiles } from '@/features/dashboard/components/mini-board';
+import { BoardTiles, TakeawayTiles } from '@/features/dashboard/components/mini-board';
 import { parseBoard } from '@/features/orders/board';
 import { useServerNow } from '@/features/orders/use-server-now';
 
@@ -11,10 +11,10 @@ import { useServerNow } from '@/features/orders/use-server-now';
 const REFRESH_MS = 15_000;
 
 /**
- * The restaurant's tables as a manager sees them, reloaded every 15 seconds.
- * The board is parsed here, not on the server, so its fetch time is this
- * device's clock, which the elapsed times correct against (as on the staff
- * board).
+ * The restaurant's tables as a manager sees them, below its takeaway orders
+ * while there are any, reloaded every 15 seconds. The board is parsed here, not
+ * on the server, so its fetch time is this device's clock, which the elapsed
+ * times correct against (as on the staff board).
  */
 export function SupportBoard({ json }: { json: unknown }) {
   const router = useRouter();
@@ -26,8 +26,19 @@ export function SupportBoard({ json }: { json: unknown }) {
     return () => clearInterval(timer);
   }, [router]);
 
-  if (board.tables.length === 0) {
-    return <p className="text-sm text-ink-muted">No tables yet.</p>;
-  }
-  return <BoardTiles board={board} nowMs={nowMs} />;
+  const tables =
+    board.tables.length === 0 ? (
+      <p className="text-sm text-ink-muted">No tables yet.</p>
+    ) : (
+      <BoardTiles board={board} nowMs={nowMs} />
+    );
+  if (board.takeaway.length === 0) return tables;
+  return (
+    <>
+      <h3 className="text-sm font-semibold text-ink-muted">Takeaway</h3>
+      <TakeawayTiles board={board} nowMs={nowMs} />
+      <h3 className="text-sm font-semibold text-ink-muted">Tables</h3>
+      {tables}
+    </>
+  );
 }

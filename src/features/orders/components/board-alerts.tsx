@@ -70,7 +70,10 @@ export function BoardAlerts({ newSessions = false }: BoardAlertsProps) {
       }
 
       for (const order of alerts.orders) {
-        const table = t.table(order.tableLabel);
+        const table =
+          order.tokenNumber === null
+            ? t.table(order.tableLabel)
+            : t.takeaway.heading(order.tokenNumber);
         toast(order.waiting ? t.alerts.needsApproval(table) : t.alerts.newOrder(table), {
           description: order.roundNumber > 1 ? t.alerts.round(order.roundNumber) : undefined,
         });

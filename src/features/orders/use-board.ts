@@ -15,33 +15,11 @@ import { createClient } from '@/lib/supabase/browser';
 
 import { markOrderServed, setItemsStatus } from './actions';
 import { type Board, fetchBoard } from './board';
+import { withHindiNames } from './board-view';
 import { dropChange, saveChange, type StatusChange } from './offline-queue';
 import { withItemStatus, withRoundServed } from './optimistic';
 import { useStaffLang, useStaffStrings } from './staff-lang';
 import type { Refusal } from './strings';
-
-/** Dishes by their Hindi name where they have one (docs/DECISIONS.md P11-16). */
-function withHindiNames(board: Board): Board {
-  return {
-    ...board,
-    tables: board.tables.map((table) =>
-      table.session
-        ? {
-            ...table,
-            session: {
-              ...table.session,
-              rounds: table.session.rounds.map((round) => ({
-                ...round,
-                items: round.items.map((item) =>
-                  item.nameHi ? { ...item, name: item.nameHi } : item,
-                ),
-              })),
-            },
-          }
-        : table,
-    ),
-  };
-}
 
 /**
  * The live board, hydrated from the server and kept fresh by Realtime (spec

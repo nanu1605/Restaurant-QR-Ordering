@@ -182,6 +182,24 @@ describe('parsers', () => {
     expect(report.hours?.[0]).toEqual({ weekday: 4, hour: 13, bills: 2, totalPaise: 78750 });
   });
 
+  it('reads takeaway sales, and none from before takeaway', () => {
+    const before = parseSalesReport(salesJson);
+    const none = { packingChargePaise: 0, takeawayBills: 0, takeawayPaise: 0 };
+    expect(before.summary).toMatchObject(none);
+    expect(before.days?.[0]).toMatchObject(none);
+
+    const takeaway = { packing_charge_paise: 2000, takeaway_bills: 1, takeaway_paise: 31500 };
+    const report = parseSalesReport({
+      ...salesJson,
+      summary: { ...salesJson.summary, ...takeaway },
+    });
+    expect(report.summary).toMatchObject({
+      packingChargePaise: 2000,
+      takeawayBills: 1,
+      takeawayPaise: 31500,
+    });
+  });
+
   it('reads a Starter summary without payment modes', () => {
     const report = parseSalesReport({
       ...salesJson,
@@ -285,9 +303,27 @@ describe('csv', () => {
     expect(toCsv({ headers: ['Reason'], rows: [['-1+2']] })).toContain("'-1+2");
   });
 
-  it('writes the sales day rows', () => {
-    const table = salesCsv(parseSalesReport(salesJson));
+  it('writes the sales day rows, takeaway in columns of its own at the end', () => {
+    const table = salesCsv(
+      parseSalesReport({
+        ...salesJson,
+        days: [
+          {
+            ...salesJson.days[0],
+            packing_charge_paise: 2000,
+            takeaway_bills: 1,
+            takeaway_paise: 31500,
+          },
+        ],
+      }),
+    );
     expect(table.headers[0]).toBe('Date');
+    expect(table.headers.slice(-4)).toEqual([
+      'Unpaid bills',
+      'Packing charge',
+      'Takeaway bills',
+      'Takeaway total',
+    ]);
     expect(table.rows[0]).toEqual([
       '2026-09-17',
       2,
@@ -304,6 +340,9 @@ describe('csv', () => {
       '0.00',
       '0.00',
       1,
+      '20.00',
+      1,
+      '315.00',
     ]);
   });
 

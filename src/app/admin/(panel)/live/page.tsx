@@ -25,7 +25,7 @@ export default async function LiveOrdersPage() {
     <HydrationBoundary state={dehydrate(queryClient)}>
       <PageHeader
         title="Live orders"
-        description="Every table as it happens: approve orders, assign waiters and fix mistakes."
+        description="Every table and takeaway order as it happens: approve orders, assign waiters and fix mistakes."
       />
       <BoardAlerts newSessions />
       <UnassignedQueue />

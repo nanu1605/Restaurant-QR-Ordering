@@ -19,11 +19,15 @@ export type SalesTotals = {
   grossPaise: number;
   discountPaise: number;
   serviceChargePaise: number;
+  /** On takeaway bills (docs/DECISIONS.md P11-22). */
+  packingChargePaise: number;
   taxPaise: number;
   roundOffPaise: number;
   netPaise: number;
   totalPaise: number;
   averagePaise: number;
+  takeawayBills: number;
+  takeawayPaise: number;
   unpaidBills: number;
   unpaidPaise: number;
   /** Null for a Starter restaurant: payment modes need the plan feature. */
@@ -58,11 +62,14 @@ const totalsJson = z.object({
   gross_paise: paise,
   discount_paise: paise,
   service_charge_paise: paise,
+  packing_charge_paise: paise.default(0),
   tax_paise: paise,
   round_off_paise: paise,
   net_paise: paise,
   total_paise: paise,
   average_paise: paise,
+  takeaway_bills: z.number().int().default(0),
+  takeaway_paise: paise.default(0),
   unpaid_bills: z.number().int(),
   unpaid_paise: paise,
   collected: collectedJson.nullable(),
@@ -74,11 +81,14 @@ function toTotals(t: z.infer<typeof totalsJson>): SalesTotals {
     grossPaise: t.gross_paise,
     discountPaise: t.discount_paise,
     serviceChargePaise: t.service_charge_paise,
+    packingChargePaise: t.packing_charge_paise,
     taxPaise: t.tax_paise,
     roundOffPaise: t.round_off_paise,
     netPaise: t.net_paise,
     totalPaise: t.total_paise,
     averagePaise: t.average_paise,
+    takeawayBills: t.takeaway_bills,
+    takeawayPaise: t.takeaway_paise,
     unpaidBills: t.unpaid_bills,
     unpaidPaise: t.unpaid_paise,
     collected: t.collected,

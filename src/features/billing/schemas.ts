@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
+import { formatPriceInput } from '@/features/menu/schemas';
 import { MAX_REASON, reasonSchema } from '@/features/orders/schemas';
 import { firstParam, readDateRange, type SearchParams } from '@/lib/date-range';
 import { rupeesToPaise, type Paise } from '@/lib/money';
 import { Constants } from '@/types/database';
 
-import type { DiscountType, PaymentMode, PaymentStatus } from './bill';
+import type { DiscountType, OrderType, PaymentMode, PaymentStatus } from './bill';
 
 /** Validation for billing actions and forms (spec §10.5, §13.3; docs/DECISIONS.md P5-8, P5-17). */
 
@@ -29,6 +30,23 @@ export function discountValue(type: DiscountType, text: string): number | null {
   return bps <= 10_000 ? bps : null;
 }
 
+/** The most a packing charge can be: ₹10,000 (docs/DECISIONS.md P11-22). */
+export const MAX_PACKING_CHARGE_PAISE = 1_000_000;
+
+export const PACKING_CHARGE_ERROR = 'Enter an amount in rupees up to 10,000, like 10 or 12.50.';
+
+/** Paise for what is typed in a packing charge box; empty is none, and null isn't an amount. */
+export function packingCharge(text: string): Paise | null {
+  if (!text.trim()) return 0;
+  const paise = rupeesInput(text);
+  return paise !== null && paise <= MAX_PACKING_CHARGE_PAISE ? paise : null;
+}
+
+/** A packing charge as its box shows it: 1000 → "10", 1250 → "12.50", none → "". */
+export function packingChargeText(paise: Paise): string {
+  return paise === 0 ? '' : formatPriceInput(paise);
+}
+
 export const discountTypeSchema = z.enum(Constants.public.Enums.discount_type);
 
 export const generateBillSchema = z
@@ -41,6 +59,14 @@ export const generateBillSchema = z
       .trim()
       .max(MAX_REASON, `Keep the reason under ${MAX_REASON} characters.`),
     applyServiceCharge: z.boolean(),
+    /** Null for the restaurant's usual one. */
+    packingChargePaise: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_PACKING_CHARGE_PAISE)
+      .nullable()
+      .default(null),
     /** The grand total the manager confirmed (docs/DECISIONS.md P5-14). */
     expectedGrandTotalPaise: z.number().int().min(0),
   })
@@ -140,6 +166,7 @@ export type TotalOrdersFilters = {
   to?: string;
   table_id?: string;
   waiter_id?: string;
+  order_type?: OrderType;
   payment_status?: PaymentStatus;
   payment_mode?: PaymentMode;
   invoice?: string;
@@ -147,6 +174,9 @@ export type TotalOrdersFilters = {
   view?: TotalOrdersView;
   page?: number;
 };
+
+/** The Type filter in the URL. */
+const TYPE_PARAMS: Record<OrderType, string> = { dine_in: 'dine-in', takeaway: 'takeaway' };
 
 /**
  * Filters from the page URL for admin_total_orders, plus a note when the
@@ -163,6 +193,9 @@ export function readTotalOrdersParams(params: SearchParams): {
   if (table && UUID.test(table)) filters.table_id = table;
   const waiter = firstParam(params, 'waiter');
   if (waiter && UUID.test(waiter)) filters.waiter_id = waiter;
+  const type = firstParam(params, 'type');
+  if (type === TYPE_PARAMS.dine_in) filters.order_type = 'dine_in';
+  if (type === TYPE_PARAMS.takeaway) filters.order_type = 'takeaway';
   const status = firstParam(params, 'payment');
   if (status === 'paid' || status === 'unpaid') filters.payment_status = status;
   const mode = firstParam(params, 'mode');
@@ -189,6 +222,7 @@ export function filterParams(filters: TotalOrdersFilters): Record<string, string
     to: filters.to,
     table: filters.table_id,
     waiter: filters.waiter_id,
+    type: filters.order_type && TYPE_PARAMS[filters.order_type],
     payment: filters.payment_status,
     mode: filters.payment_mode,
     invoice: filters.invoice,

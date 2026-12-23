@@ -35,17 +35,25 @@ export function TotalOrdersSummary({ data }: { data: TotalOrders }) {
     { label: 'Unpaid bills', value: s.unpaidBills },
   ];
   return (
-    <dl
-      aria-label="Summary"
-      className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-surface p-3 sm:grid-cols-4"
-    >
-      {stats.map((stat) => (
-        <div key={stat.label} className="flex flex-col">
-          <dt className="text-sm text-ink-muted">{stat.label}</dt>
-          <dd className="text-lg font-semibold text-ink tabular-nums">{stat.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl
+        aria-label="Summary"
+        className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-surface p-3 sm:grid-cols-4"
+      >
+        {stats.map((stat) => (
+          <div key={stat.label} className="flex flex-col">
+            <dt className="text-sm text-ink-muted">{stat.label}</dt>
+            <dd className="text-lg font-semibold text-ink tabular-nums">{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {s.takeawayBills > 0 && (
+        <p className="text-base text-ink">
+          Takeaway: {s.takeawayBills} {s.takeawayBills === 1 ? 'bill' : 'bills'},{' '}
+          <Money paise={s.takeawayPaise} className="font-semibold" />
+        </p>
+      )}
+    </>
   );
 }
 
@@ -76,7 +84,7 @@ export function TotalOrdersResults({
         title={
           data.view === 'bills'
             ? `No bills for ${range}`
-            : `No tables closed without a bill for ${range}`
+            : `Nothing closed without a bill for ${range}`
         }
         description="Try another date range or clear the filters."
       />
@@ -86,7 +94,7 @@ export function TotalOrdersResults({
   return (
     <div className="flex flex-col gap-3">
       <ScrollRegion
-        label={data.view === 'bills' ? 'Bills' : 'Tables closed without a bill'}
+        label={data.view === 'bills' ? 'Bills' : 'Closed without a bill'}
         className="rounded-lg border border-line bg-surface"
       >
         {data.view === 'bills' ? (
@@ -120,7 +128,7 @@ function BillsTable({
             'Invoice',
             'Table',
             'Waiter',
-            'Seated → billed',
+            'Opened → billed',
             'Items',
             'Total',
             'Payment',
@@ -196,10 +204,10 @@ function ClosedTable({
 }) {
   return (
     <table className="w-full min-w-[44rem] text-left text-sm text-ink">
-      <caption className="sr-only">Tables closed without a bill for {range}</caption>
+      <caption className="sr-only">Closed without a bill for {range}</caption>
       <thead className="border-b border-line text-ink-muted">
         <tr>
-          {['Table', 'Waiter', 'Seated', 'Closed', 'Closed by', 'Reason'].map((heading) => (
+          {['Table', 'Waiter', 'Opened', 'Closed', 'Closed by', 'Reason'].map((heading) => (
             <th key={heading} scope="col" className="px-3 py-2 font-medium">
               {heading}
             </th>

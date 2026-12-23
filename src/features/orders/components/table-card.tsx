@@ -5,6 +5,7 @@ import { Clock3 } from 'lucide-react';
 
 import type { Board, BoardTable } from '../board';
 import {
+  type ActiveStatus,
   type TableTone,
   minutesSince,
   statusCounts,
@@ -27,12 +28,38 @@ const EDGE: Record<TableTone, string> = {
   free: 'border-l-line',
 };
 
-const DOT: Record<'placed' | 'preparing' | 'ready' | 'served', string> = {
+const DOT: Record<ActiveStatus, string> = {
   placed: 'bg-status-placed',
   preparing: 'bg-status-preparing',
   ready: 'bg-status-ready',
   served: 'bg-status-served',
 };
+
+/** The look of a card on the board, a table's or a takeaway order's. */
+export function boardCardClass(tone: TableTone, highlighted: boolean): string {
+  return cn(
+    'flex h-full min-h-36 w-full flex-col gap-2 rounded-lg border border-l-8 border-line bg-surface p-3 text-left transition-shadow hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+    EDGE[tone],
+    highlighted && 'ring-4 ring-attention/40',
+  );
+}
+
+/** "3 New · 1 Ready" at the foot of a card, each with its dot. */
+export function DishCounts({ counts }: { counts: Record<ActiveStatus, number> }) {
+  const t = useStaffStrings();
+  return (
+    <span className="mt-auto flex flex-wrap gap-x-3 gap-y-1 text-base text-ink">
+      {(['placed', 'preparing', 'ready', 'served'] as const)
+        .filter((status) => counts[status] > 0)
+        .map((status) => (
+          <span key={status} className="inline-flex items-center gap-1.5 tabular-nums">
+            <span aria-hidden className={cn('size-2.5 rounded-full', DOT[status])} />
+            {counts[status]} {t.counts[status]}
+          </span>
+        ))}
+    </span>
+  );
+}
 
 type TableCardProps = {
   table: BoardTable;
@@ -46,7 +73,6 @@ export function TableCard({ table, board, nowMs, onOpen }: TableCardProps) {
   const state = tableState(table);
   const highlighted = useHighlighted(table.id);
   const session = table.session;
-  const counts = statusCounts(table);
   const waiter = session ? waiterName(board, session.assignedWaiterId) : null;
   const t = useStaffStrings();
 
@@ -57,12 +83,7 @@ export function TableCard({ table, board, nowMs, onOpen }: TableCardProps) {
       aria-haspopup="dialog"
       data-table={table.label}
       data-state={state}
-      className={cn(
-        'flex h-full min-h-36 w-full flex-col gap-2 rounded-lg border border-l-8 border-line bg-surface p-3 text-left transition-shadow hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-        EDGE[tableTone(table)],
-        state === 'free' && 'bg-paper',
-        highlighted && 'ring-4 ring-attention/40',
-      )}
+      className={cn(boardCardClass(tableTone(table), highlighted), state === 'free' && 'bg-paper')}
     >
       <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
         <span className="text-2xl leading-tight font-bold text-ink">
@@ -91,16 +112,7 @@ export function TableCard({ table, board, nowMs, onOpen }: TableCardProps) {
               {t.elapsed(minutesSince(session.openedAt, nowMs))}
             </span>
           </span>
-          <span className="mt-auto flex flex-wrap gap-x-3 gap-y-1 text-base text-ink">
-            {(['placed', 'preparing', 'ready', 'served'] as const)
-              .filter((status) => counts[status] > 0)
-              .map((status) => (
-                <span key={status} className="inline-flex items-center gap-1.5 tabular-nums">
-                  <span aria-hidden className={cn('size-2.5 rounded-full', DOT[status])} />
-                  {counts[status]} {t.counts[status]}
-                </span>
-              ))}
-          </span>
+          <DishCounts counts={statusCounts(table)} />
         </>
       )}
     </button>

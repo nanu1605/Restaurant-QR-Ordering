@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 };
 
 /**
- * Total orders (spec §13.3): billed tables for a business-day range with a
- * summary strip and filters, and tables closed without a bill.
+ * Total orders (spec §13.3): bills for a business-day range with a summary
+ * strip and filters, and what was closed without a bill.
  */
 export default async function TotalOrdersPage({ searchParams }: PageProps<'/admin/total-orders'>) {
   const membership = await requireMember(ADMIN_PANEL_ROLES);
@@ -28,7 +28,7 @@ export default async function TotalOrdersPage({ searchParams }: PageProps<'/admi
     <>
       <PageHeader
         title="Total orders"
-        description="Every billed table with its invoice, waiter and payment. Days start at the business day start hour."
+        description="Every billed table and takeaway order with its invoice, waiter and payment. Days start at the business day start hour."
       />
       <TotalOrdersFiltersForm data={data} filters={filters} />
       {notice && (

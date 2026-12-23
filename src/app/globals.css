@@ -386,6 +386,29 @@ html:has(.site) {
   }
 }
 
+/* A new takeaway order (docs/DECISIONS.md P11-22): its token pops in once, and its card slides in
+   on the boards already open. */
+@media (prefers-reduced-motion: no-preference) {
+  .token-pop {
+    animation: token-pop 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .card-slide-in {
+    animation: card-slide-in 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@keyframes token-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes card-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 /* A page that keeps an older build's answer back (docs/DECISIONS.md VPS-8): notice.ts sets
    <html data-new-version="kept"> at the first one. Nothing a tap does reaches the server from then
    on, and a control that shows its change at once (dish availability, a waiter's on-duty switch,
