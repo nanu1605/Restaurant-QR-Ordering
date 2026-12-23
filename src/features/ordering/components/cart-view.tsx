@@ -60,6 +60,9 @@ export function CartView({ qrToken, table }: CartViewProps) {
   // With the words it was written in: switching language hides it.
   const [error, setError] = useState<{ text: string; in: Strings } | null>(null);
   const fail = (text: string) => setError({ text, in: t });
+  // The last try got no answer, so the order may be in. Its key would bring back that order, not a
+  // changed one, so the same cart goes again before anything in it changes (docs/DECISIONS.md P11-22).
+  const [unanswered, setUnanswered] = useState(false);
   const [placed, setPlaced] = useState(false);
   const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
@@ -82,6 +85,7 @@ export function CartView({ qrToken, table }: CartViewProps) {
         // Answered, so the key has done its work: the order is placed (a resend of one that
         // was gets it back), or the server refused it and nothing was.
         forgetOrderKey(qrToken);
+        setUnanswered(false);
         if (result.ok) {
           // Show "Order placed" (not an empty cart) while the orders page loads.
           setPlaced(true);
@@ -113,16 +117,20 @@ export function CartView({ qrToken, table }: CartViewProps) {
         // Nothing may have reached the restaurant, or the order did but the
         // reply was lost: retrying with the same key is safe either way. A page
         // from an older build gets the refresh notice instead (docs/DECISIONS.md VPS-8).
-        if (!isUnrecognizedAction(error)) fail(t.networkError);
+        if (!isUnrecognizedAction(error)) setUnanswered(true);
       } finally {
         submitting.current = false;
       }
     });
   }
 
-  const errorAlert = error?.in === t && (
+  // Why the cart can't change stays in the page's language; it goes while a retry is on its way, so
+  // a second failure is read out again.
+  const lockedText = pending ? null : t.cart.unanswered;
+  const errorText = unanswered ? lockedText : error?.in === t ? error.text : null;
+  const errorAlert = errorText && (
     <p role="alert" className="text-sm font-medium text-status-void">
-      {error.text}
+      {errorText}
     </p>
   );
 
@@ -165,46 +173,54 @@ export function CartView({ qrToken, table }: CartViewProps) {
         </>
       ) : (
         <>
-          <ul className="divide-y divide-line border-y border-line">
-            {cart.lines.map((line) => (
-              <CartLineRow
-                key={lineKey(line)}
-                line={line}
-                onQuantity={(quantity) =>
-                  update((current) => setLineQuantity(current, lineKey(line), quantity))
-                }
-                onNote={(note) => update((current) => setLineNote(current, lineKey(line), note))}
-              />
-            ))}
-          </ul>
-
-          <Link
-            href={menuHref}
-            className={buttonVariants({
-              variant: 'outline',
-              size: 'touch',
-              className: 'self-start',
-            })}
+          <fieldset
+            disabled={unanswered}
+            role="presentation"
+            className="flex min-w-0 flex-col gap-4"
           >
-            <Plus aria-hidden />
-            {t.cart.addMore}
-          </Link>
+            <ul className="divide-y divide-line border-y border-line">
+              {cart.lines.map((line) => (
+                <CartLineRow
+                  key={lineKey(line)}
+                  line={line}
+                  onQuantity={(quantity) =>
+                    update((current) => setLineQuantity(current, lineKey(line), quantity))
+                  }
+                  onNote={(note) => update((current) => setLineNote(current, lineKey(line), note))}
+                />
+              ))}
+            </ul>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={`${ids}-note`} className="text-sm font-semibold text-ink">
-              {t.cart.orderNote}{' '}
-              <span className="font-normal text-ink-muted">{t.cart.optional}</span>
-            </label>
-            <Textarea
-              id={`${ids}-note`}
-              value={cart.note}
-              onChange={(event) => update((current) => setOrderNote(current, event.target.value))}
-              maxLength={MAX_ORDER_NOTE}
-              rows={2}
-              placeholder={t.cart.orderNoteExample}
-              className="text-base"
-            />
-          </div>
+            {!unanswered && (
+              <Link
+                href={menuHref}
+                className={buttonVariants({
+                  variant: 'outline',
+                  size: 'touch',
+                  className: 'self-start',
+                })}
+              >
+                <Plus aria-hidden />
+                {t.cart.addMore}
+              </Link>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${ids}-note`} className="text-sm font-semibold text-ink">
+                {t.cart.orderNote}{' '}
+                <span className="font-normal text-ink-muted">{t.cart.optional}</span>
+              </label>
+              <Textarea
+                id={`${ids}-note`}
+                value={cart.note}
+                onChange={(event) => update((current) => setOrderNote(current, event.target.value))}
+                maxLength={MAX_ORDER_NOTE}
+                rows={2}
+                placeholder={t.cart.orderNoteExample}
+                className="text-base"
+              />
+            </div>
+          </fieldset>
 
           <div className="flex flex-col gap-1 rounded-lg bg-paper px-4 py-3">
             <p className="flex items-baseline justify-between gap-3 text-base font-semibold text-ink">

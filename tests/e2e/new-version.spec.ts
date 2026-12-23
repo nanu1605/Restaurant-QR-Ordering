@@ -235,7 +235,7 @@ test('an order whose answer was lost is placed once, though the page refreshes b
   // The order reaches the restaurant, but its answer never gets back to the phone.
   const answered = await loseNextAnswer(page);
   await page.getByRole('button', { name: 'Place order' }).click();
-  await expect(page.getByText('We couldn’t reach the restaurant')).toBeVisible();
+  await expect(page.getByText('No answer came back')).toBeVisible();
   await answered();
   expect((await tableState(table.restaurantId)).orders).toHaveLength(1);
 

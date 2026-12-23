@@ -119,6 +119,36 @@ test('double-tapping Place order creates one order', async ({ page }) => {
   expect(state.orders[0]!.status).toBe('accepted');
 });
 
+// The key would bring back the first order, without what was added since.
+test('after a lost answer the cart stays as it was sent until the retry', async ({ page }) => {
+  const table = await createOrderingTable({ approval: false });
+  await page.goto(table.url);
+  await addDish(page, 'Paneer Tikka');
+  await page.getByRole('link', { name: /View cart/ }).click();
+  const place = page.getByRole('button', { name: 'Place order' });
+  const more = page.getByRole('button', { name: 'One more Paneer Tikka' });
+  await expect(more).toBeEnabled();
+
+  // The order gets there; its answer doesn't get back.
+  await page.route('**/*', async (route) => {
+    if (!route.request().headers()['next-action']) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await place.click();
+  await expect(page.getByText('your order may already be in')).toBeVisible();
+  await page.unrouteAll({ behavior: 'wait' });
+  await expect(more).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: /^Note for the whole order/ })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Add more dishes' })).toHaveCount(0);
+
+  await place.click();
+  await expect(page).toHaveURL(/\/orders$/);
+  const state = await tableState(table.restaurantId);
+  expect(state.orders).toHaveLength(1);
+  expect(state.items).toMatchObject([{ item_name_snapshot: 'Paneer Tikka', quantity: 1 }]);
+});
+
 test('a phone cancels its own dish within the window, and not after it', async ({ page }) => {
   const table = await createOrderingTable({ approval: false });
   await page.goto(table.url);
