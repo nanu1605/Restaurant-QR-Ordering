@@ -1320,7 +1320,7 @@ Gate features in **both** UI (hide/disable with a short "Available on Growth" hi
 | `refund.processed` | Insert `subscription_refunds` (unique `razorpay_refund_id`), matched to its payment by `razorpay_payment_id` (or kept until the payment is recorded), and its credit note is issued (docs/DECISIONS.md SA-110) |
 | `refund.failed` | Audited only: no money went back |
 
-Map the Razorpay subscription back to the restaurant via `razorpay_subscription_id` (fallback `notes.restaurant_id`); a refund through its payment. The Live webhook is registered with exactly these events (docs/DECISIONS.md VPS-164). A payment or refund whose event never came is recorded with Record from Razorpay, which builds the event from Razorpay's API and records it the same way (SA-111).
+Map the Razorpay subscription back to the restaurant via `razorpay_subscription_id` (fallback `notes.restaurant_id`); a refund through its payment. A subscription with neither a known id nor that note isn't MenuMesh's: its events are ignored (docs/DECISIONS.md SA-120). The Live webhook is registered with exactly these events (docs/DECISIONS.md VPS-164). A payment or refund whose event never came is recorded with Record from Razorpay, which builds the event from Razorpay's API and records it the same way (SA-111).
 
 ### 14.5 Manual payments
 

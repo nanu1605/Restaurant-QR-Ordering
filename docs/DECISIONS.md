@@ -3711,9 +3711,10 @@ sliding in like paper.
   - **Found on the way:** `staff_place_order` compared the table of a repeated key with `<>`, which a
     null table passes, so a takeaway order's key would have come back as a table's own retry. It uses
     `is distinct from` now.
-  - **After a lost reply** the dish picker, a table's too, keeps the order as it was sent until a retry
-    is answered. The key brings back the first order (P4-15), so a dish added in between was dropped
-    without a word.
+  - **After a lost reply** the dish picker, a table's too, and the guest's cart keep the order as it was
+    sent until a retry is answered. The key brings back the first order (P3-4, P4-15), so a dish added
+    in between was dropped without a word. Leaving the page forgets this: a cart changed since then
+    goes with a key of its own, as before.
   - **Screens opened before the release** show tables only until someone taps a dish there: the board
     reads the database by itself, with the older code. RUNBOOK (Deploying) has the reload to ask for.
   - **Another exception to §16.1's "no decorative motion"** (P11-4, P11-20), at the owner's request:
@@ -5031,10 +5032,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   an event stored as failed before the release is run again with **Reprocess** on
   `/super` → **Webhooks**, which now says `Reprocessed: ignored`, marks it processed, and takes it
   off Home's list. Record from Razorpay already refused such a payment (`RAZORPAY_PAYMENT_NOT_OURS`,
-  SA-111). Not changed: the other product's `subscription.*` events, should it start using
-  Subscriptions, still fail with `RESTAURANT_NOT_FOUND` (docs/RUNBOOK.md had them ignored, and now
-  says they fail). Ignoring those too is a decision of its own, as an autopay charge that comes
-  before its checkout is saved fails the same way and must stay reprocessable (P8-11). Tests:
+  SA-111). Not changed here: the other product's `subscription.*` events, should it start using
+  Subscriptions, still failed with `RESTAURANT_NOT_FOUND`, until SA-120. Tests:
   pgTAP 707 (32, each case above, Home's count before and after a reprocess), and
   `tests/e2e/razorpay-admin.spec.ts`, where the route answers `ignored` for a link with no notes.
 - **SA-115 · Yearly Pro is sold by payment link, not autopay (2026-12-16):** Razorpay answered
@@ -5092,6 +5091,21 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   watermark and their bytes, which `tests/unit/invoice-pdf.test.ts` pins as it does layout 1's.
   **Going back:** a build before this one can't draw layout 3, as SA-118 has it for layout 2
   (docs/RUNBOOK.md, Rolling back). **In production** since v1.5.0, live 2026-12-23 04:31:31Z.
+- **SA-120 · Subscriptions that aren't MenuMesh's are ignored (2026-12-23):** the other product on
+  the Razorpay account sells subscriptions now, and each of its `subscription.*` events was stored
+  as failed (`RESTAURANT_NOT_FOUND`) on `/super` → **Webhooks** and on Home, where a real failure
+  could go unseen among them. `private.apply_razorpay_event`
+  (`20261223160000_ignore_foreign_subscriptions.sql`, six lines added, checked by a diff) returns
+  `ignored` when MenuMesh doesn't know the subscription's id and its notes have no `restaurant_id`
+  key, as SA-114 has it for payment links. SA-114 left this open for an autopay charge that comes
+  before its checkout is saved (P8-11). That is safe: MenuMesh makes subscriptions in one place
+  (`src/features/subscriptions/actions.ts`), always with the note, so such a charge is found by it
+  and recorded. One that names a restaurant that isn't there still fails.
+  - `platform_record_razorpay_payment` took that failure to mean another product's charge. It now
+    refuses an ignored event the same way (`RAZORPAY_PAYMENT_NOT_OURS`).
+  - An event stored as failed before the release is cleared with **Reprocess**, as in SA-114.
+  - Tests: pgTAP 709, with 360 and 390, whose unknown subscriptions now name a restaurant that isn't
+    there, and `tests/e2e/razorpay-admin.spec.ts`.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
