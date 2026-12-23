@@ -15746,6 +15746,8 @@ entries below.
     text, whatever query a crawler sends.
   - It takes effect when the owner applies the site file on the server (`app-apply menumesh site`, as
     in the RUNBOOK's First install, step 22), not with a release.
+  - **In production** since 2026-12-23, about 04:38Z, when the owner applied the file. From outside
+    the address answered with the two lines, with and without a query, and the rest as before.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-172.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
