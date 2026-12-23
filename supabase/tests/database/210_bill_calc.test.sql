@@ -14,13 +14,14 @@ create function pg_temp.totals(
   p_apply_sc boolean,
   p_sc_bps int,
   p_gst_mode public.gst_mode,
-  p_inclusive boolean
+  p_inclusive boolean,
+  p_packing bigint default 0
 )
 returns jsonb
 language sql
 as $$
   select private.calc_bill_totals(
-    70000, p_discount_type, p_discount_value, p_apply_sc, p_sc_bps, p_gst_mode, 500, p_inclusive
+    70000, p_discount_type, p_discount_value, p_apply_sc, p_sc_bps, p_gst_mode, 500, p_inclusive, p_packing
   );
 $$;
 
@@ -28,7 +29,7 @@ select is(
   pg_temp.totals('percent', 1000, false, 0, 'regular', false),
   jsonb_build_object(
     'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 0,
-    'taxable_paise', 63000, 'cgst_paise', 1575, 'sgst_paise', 1575, 'total_tax_paise', 3150,
+    'packing_charge_paise', 0, 'taxable_paise', 63000, 'cgst_paise', 1575, 'sgst_paise', 1575, 'total_tax_paise', 3150,
     'pre_round_paise', 66150, 'round_off_paise', 50, 'grand_total_paise', 66200
   ),
   'case A: regular 5% exclusive with 10% discount'
@@ -38,7 +39,7 @@ select is(
   pg_temp.totals('percent', 1000, false, 0, 'regular', true),
   jsonb_build_object(
     'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 0,
-    'taxable_paise', 60000, 'cgst_paise', 1500, 'sgst_paise', 1500, 'total_tax_paise', 3000,
+    'packing_charge_paise', 0, 'taxable_paise', 60000, 'cgst_paise', 1500, 'sgst_paise', 1500, 'total_tax_paise', 3000,
     'pre_round_paise', 63000, 'round_off_paise', 0, 'grand_total_paise', 63000
   ),
   'case B: regular 5% inclusive with 10% discount'
@@ -48,7 +49,7 @@ select is(
   pg_temp.totals('percent', 1000, false, 0, 'composition', false),
   jsonb_build_object(
     'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 0,
-    'taxable_paise', 63000, 'cgst_paise', 0, 'sgst_paise', 0, 'total_tax_paise', 0,
+    'packing_charge_paise', 0, 'taxable_paise', 63000, 'cgst_paise', 0, 'sgst_paise', 0, 'total_tax_paise', 0,
     'pre_round_paise', 63000, 'round_off_paise', 0, 'grand_total_paise', 63000
   ),
   'case C: composition charges no tax'
@@ -58,7 +59,7 @@ select is(
   pg_temp.totals('percent', 1000, true, 500, 'regular', false),
   jsonb_build_object(
     'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 3150,
-    'taxable_paise', 66150, 'cgst_paise', 1654, 'sgst_paise', 1654, 'total_tax_paise', 3308,
+    'packing_charge_paise', 0, 'taxable_paise', 66150, 'cgst_paise', 1654, 'sgst_paise', 1654, 'total_tax_paise', 3308,
     'pre_round_paise', 69458, 'round_off_paise', 42, 'grand_total_paise', 69500
   ),
   'case D: service charge is part of the taxable value'
@@ -68,7 +69,7 @@ select is(
   pg_temp.totals('none', 0, false, 0, 'none', false),
   jsonb_build_object(
     'subtotal_paise', 70000, 'discount_paise', 0, 'service_charge_paise', 0,
-    'taxable_paise', 70000, 'cgst_paise', 0, 'sgst_paise', 0, 'total_tax_paise', 0,
+    'packing_charge_paise', 0, 'taxable_paise', 70000, 'cgst_paise', 0, 'sgst_paise', 0, 'total_tax_paise', 0,
     'pre_round_paise', 70000, 'round_off_paise', 0, 'grand_total_paise', 70000
   ),
   'case E: no tax, no discount'
@@ -78,10 +79,68 @@ select is(
   pg_temp.totals('flat', 100000, false, 0, 'regular', false),
   jsonb_build_object(
     'subtotal_paise', 70000, 'discount_paise', 70000, 'service_charge_paise', 0,
-    'taxable_paise', 0, 'cgst_paise', 0, 'sgst_paise', 0, 'total_tax_paise', 0,
+    'packing_charge_paise', 0, 'taxable_paise', 0, 'cgst_paise', 0, 'sgst_paise', 0, 'total_tax_paise', 0,
     'pre_round_paise', 0, 'round_off_paise', 0, 'grand_total_paise', 0
   ),
   'case F: a flat discount above the subtotal is capped'
+);
+
+-- ─── A takeaway order's packing charge (docs/DECISIONS.md P11-22) ───────────
+-- ₹25.50 on case A to C and E's bill: the discount leaves it alone, GST takes it with the food.
+select is(
+  pg_temp.totals('percent', 1000, false, 0, 'regular', false, 2550),
+  jsonb_build_object(
+    'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 0,
+    'packing_charge_paise', 2550, 'taxable_paise', 65550, 'cgst_paise', 1639, 'sgst_paise', 1639,
+    'total_tax_paise', 3278, 'pre_round_paise', 68828, 'round_off_paise', -28, 'grand_total_paise', 68800
+  ),
+  'regular 5% exclusive: tax is added on the packing charge too'
+);
+select is(
+  pg_temp.totals('percent', 1000, false, 0, 'regular', true, 2550),
+  jsonb_build_object(
+    'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 0,
+    'packing_charge_paise', 2550, 'taxable_paise', 62429, 'cgst_paise', 1560, 'sgst_paise', 1561,
+    'total_tax_paise', 3121, 'pre_round_paise', 65550, 'round_off_paise', 50, 'grand_total_paise', 65600
+  ),
+  'regular 5% inclusive: the packing charge has its tax in it'
+);
+select is(
+  array[
+    pg_temp.totals('percent', 1000, false, 0, 'composition', false, 2550),
+    pg_temp.totals('percent', 1000, false, 0, 'none', false, 2550)
+  ],
+  array_fill(jsonb_build_object(
+    'subtotal_paise', 70000, 'discount_paise', 7000, 'service_charge_paise', 0,
+    'packing_charge_paise', 2550, 'taxable_paise', 65550, 'cgst_paise', 0, 'sgst_paise', 0,
+    'total_tax_paise', 0, 'pre_round_paise', 65550, 'round_off_paise', 50, 'grand_total_paise', 65600
+  ), array[2]),
+  'composition and no GST: only the charge itself'
+);
+select is(
+  (select jsonb_build_array(t -> 'service_charge_paise', t -> 'packing_charge_paise', t -> 'taxable_paise')
+   from pg_temp.totals('percent', 1000, true, 500, 'regular', false, 2550) as t),
+  '[3150, 2550, 68700]'::jsonb,
+  'a service charge is worked out on the food alone'
+);
+select is(
+  (select jsonb_build_array(t -> 'discount_paise', t -> 'taxable_paise', t -> 'grand_total_paise')
+   from pg_temp.totals('percent', 10000, false, 0, 'none', false, 2550) as t),
+  '[70000, 2550, 2600]'::jsonb,
+  'a 100% discount still leaves the packing charge'
+);
+select is(
+  private.calc_bill_totals(70000, 'none', 0, false, 0, 'regular', 500, false),
+  pg_temp.totals('none', 0, false, 0, 'regular', false, 0),
+  'without one asked for, there is none'
+);
+select throws_ok(
+  $$ select private.calc_bill_totals(70000, 'none', 0, false, 0, 'none', 0, false, -1) $$,
+  'P0001', 'INVALID_INPUT', 'a negative packing charge is refused'
+);
+select throws_ok(
+  $$ select private.calc_bill_totals(70000, 'none', 0, false, 0, 'none', 0, false, null) $$,
+  'P0001', 'INVALID_INPUT', 'and so is an unknown one'
 );
 
 -- ─── Edges ──────────────────────────────────────────────────────────────────

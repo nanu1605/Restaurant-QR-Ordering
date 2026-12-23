@@ -167,7 +167,7 @@ select is(
   jsonb_build_object(
     'bills', 2, 'orders', 4, 'items', 7, 'gross_paise', 80000, 'discount_paise', 5000,
     'tax_paise', 3750, 'total_paise', 78750, 'collected_paise', 47250, 'unpaid_bills', 1,
-    'void_bills', 1, 'closed_unbilled', 1
+    'takeaway_bills', 0, 'takeaway_paise', 0, 'void_bills', 1, 'closed_unbilled', 1
   ),
   'the summary counts active bills of the business day (3:59 am the next morning included), never void ones'
 );

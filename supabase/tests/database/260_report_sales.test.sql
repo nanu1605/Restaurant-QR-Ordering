@@ -164,6 +164,7 @@ select is(
   :'day10'::jsonb -> 'summary',
   jsonb_build_object(
     'bills', 2, 'gross_paise', 80000, 'discount_paise', 5000, 'service_charge_paise', 1500,
+    'packing_charge_paise', 0, 'takeaway_bills', 0, 'takeaway_paise', 0,
     'tax_paise', 3750, 'round_off_paise', 0, 'net_paise', 75000, 'total_paise', 78750,
     'average_paise', 39375, 'unpaid_bills', 1, 'unpaid_paise', 31500,
     'collected', jsonb_build_object('cash', 20000, 'upi', 27250, 'card', 0, 'other', 0)

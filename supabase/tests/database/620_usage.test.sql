@@ -313,14 +313,14 @@ select is(
   :'feb'::jsonb #> '{features,used}',
   '{"kitchen_view": 1, "waiter_assignment": 1, "upi_qr_on_bill": 1, "hindi_staff": 1,
     "hindi_menu": 1, "addons": 1, "service_requests": 1, "discounts": 1, "split_payments": 1,
-    "menu_photo_import": 1}'::jsonb,
+    "takeaway": 0, "menu_photo_import": 1}'::jsonb,
   'A uses each; B''s kitchen login left, Starter has no UPI QR, and the team ran its import'
 );
 select is(
   private.restaurant_features(:'rest_a', '2020-02-16', '2020-02-29', '{}'),
   '{"kitchen_view": true, "waiter_assignment": false, "upi_qr_on_bill": true,
     "hindi_staff": true, "hindi_menu": false, "addons": false, "service_requests": false,
-    "discounts": false, "split_payments": false, "menu_photo_import": false}'::jsonb,
+    "discounts": false, "split_payments": false, "takeaway": false, "menu_photo_import": false}'::jsonb,
   'after the import: only what is set up now'
 );
 update public.restaurant_subscriptions set status = 'past_due', source = 'razorpay'
