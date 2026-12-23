@@ -1,7 +1,7 @@
 # Build plan: WhatsApp bill, takeaway, kitchen tickets, fair split
 
-Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is not
-released yet. Nothing else gets built until the owner says so.
+Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is in
+production since v1.5.0, that morning. Nothing else gets built until the owner says so.
 
 ## Order of work
 
@@ -51,10 +51,31 @@ building them. Their answers may change the order.
 - Screens: the bill page, the guest's Orders page, the new public page.
 - Lines on bill links in the privacy page.
 
-**Later: automatic sending through WhatsApp's paid API.** About ₹0.14 a bill with GST. It needs the
-guest's consent, stored numbers and privacy changes, and probably a separate WhatsApp number and
-account for each restaurant (to be confirmed with Meta). Worth building once a restaurant asks for it
-and will pay.
+**Automatic sending: asked for on 23 December 2026, waiting on the owner's word.** The guest may give a
+number when ordering, and the bill goes to it on WhatsApp by itself once it is made. It uses
+WhatsApp's paid API. The owner chose the place and the plans, then asked to wait over the number the
+messages come from. Nothing is built.
+
+- **Chosen:** an optional box on the cart page, above **Place order**; Growth and Pro only, as
+  MenuMesh pays about ₹0.14 a message with GST (30 a day is about ₹120 a month). Starter keeps the
+  WhatsApp button.
+- **Open: whose number sends.** Meta says every business must have its own account and number, and
+  that sharing a messaging account across several businesses is against its policy. Whether that
+  covers MenuMesh sending as itself, with the restaurant's name in the message, it doesn't say. With
+  one shared number Meta could block it, or restrict the Meta account the ads run from. A number for
+  each restaurant is clearly allowed, but each restaurant then needs its own number, Meta account and
+  payment set-up, and MenuMesh has to become one of Meta's Tech Providers. Meta support should answer
+  in writing before a real restaurant uses a shared number.
+- **The guest's consent:** the line by the box must name who will send. The number is kept until the
+  bill is sent, then deleted, and staff see only its last digits. The privacy page changes (2.2, 2.3,
+  3.1, 3.8, the providers, 7.1), in words the owner approves.
+- **What it needs from Meta:** a number not in use on WhatsApp, an account in rupees with a way to
+  pay, and the message approved as a utility template. Our own account needs no app review. A new
+  account reaches 250 different people a day, and 2,000 once Meta has cleared it.
+- **What to build around:** the send call has no protection against sending twice; an accepted
+  message may still not arrive, so its status comes by webhook; the template should expire within 12
+  hours, so a bill never turns up days late; and the button's address can change only at its end, so
+  it would be `/t/<code>`, sent on to the bill.
 
 ## 2. Takeaway
 
@@ -188,9 +209,18 @@ Read on 23 December 2026. "Vendor" means a company selling the service said it.
 
 - **WhatsApp price:** ₹0.115 a utility message plus 18% GST
   ([Interakt](https://www.interakt.shop/whatsapp-business-api/whatsapp-business-api-pricing/), vendor).
-  Indian rates stay the same in January 2027
-  ([Meta](https://developers.facebook.com/docs/whatsapp/pricing)). One number for many restaurants: a
-  vendor says no since 2024, but Meta changed its account model in October 2026, so ask Meta first.
+  Indian rates stay the same in January 2027, and from then on Meta delivers nothing for an eligible
+  Indian business whose account isn't in rupees
+  ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)).
+- **One WhatsApp number for many restaurants:** each business its own
+  ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/authentication-best-practices),
+  on its page about login codes);
+  [Tech Providers](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/overview)
+  serve other businesses, each paying Meta itself.
+- **WhatsApp's other rules** (Meta): [consent](https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in),
+  [daily limits](https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits),
+  [expiry](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/time-to-live),
+  [the button's address](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components).
 - **Bluetooth printing from Chrome on Android:**
   [Chromium notice, April 2025](https://groups.google.com/a/chromium.org/g/blink-dev/c/BqUGCcurReE).
 - **Printer prices:** 58 mm Bluetooth about ₹1,600 to ₹2,800, 80 mm USB and LAN about ₹4,500 to

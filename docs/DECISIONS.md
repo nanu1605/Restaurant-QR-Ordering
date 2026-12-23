@@ -3665,6 +3665,8 @@ sliding in like paper.
   - **A rule this breaks.** §16.1's "no decorative motion" gets a second exception after the launch
     screen (P11-4), at the owner's request: 320 ms, once, not under reduced motion, and only on this
     page. It ends on `inset(0)` because a browser can't blend `clip-path` from an inset to `none`.
+  - **In production** since v1.5.0, live 2026-12-23 04:31:31Z. That morning the owner had opened a
+    bill's page from staging on a phone: its items, total and paid mark were right.
 
 ### Service charge (2026-12-23)
 
@@ -3675,6 +3677,7 @@ sliding in like paper.
     "Tick it only if the guest agrees." under it, and Settings says the same.
   - Nothing else changes: the percentage stays in Settings, and the bill still says "Service charge
     (optional)" (P5-17).
+  - **In production** since v1.5.0, as P11-20.
 
 ## Super-admin redesign (Phases 12 to 14)
 
@@ -5047,7 +5050,7 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   `20261223100000_invoice_watermark_capitals.sql` on. Documents issued with layout 2 keep its
   watermark and their bytes, which `tests/unit/invoice-pdf.test.ts` pins as it does layout 1's.
   **Going back:** a build before this one can't draw layout 3, as SA-118 has it for layout 2
-  (docs/RUNBOOK.md, Rolling back).
+  (docs/RUNBOOK.md, Rolling back). **In production** since v1.5.0, live 2026-12-23 04:31:31Z.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
