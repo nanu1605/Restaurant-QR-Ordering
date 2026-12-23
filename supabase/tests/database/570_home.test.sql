@@ -272,8 +272,8 @@ select is((:'h_month'::jsonb) -> 'collected',
   'and this month');
 select is(((:'h_today'::jsonb) ->> 'open_tables')::int,
   (select count(*)::int from public.table_sessions s join public.restaurants r on r.id = s.restaurant_id
-   where s.status = 'open' and r.status = 'active'),
-  'open tables right now');
+   where s.status = 'open' and s.order_type = 'dine_in' and r.status = 'active'),
+  'open tables right now, without takeaway');
 select ok(((:'h_today'::jsonb) ->> 'orders')::int >= 1 and ((:'h_today'::jsonb) ->> 'gmv_paise')::bigint >= 32000,
   'today''s orders and GMV include a bill made now');
 -- Before 04:00 India time yesterday is still open for most restaurants.
