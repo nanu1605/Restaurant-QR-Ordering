@@ -929,7 +929,7 @@ Colour is never the only signal: every status also has a text label and an icon 
 - If some items are not yet `served`, show a confirmation listing them ("3 items not marked served — bill anyway?"). They are still billed unless removed.
 - Billable items = items with status in (`placed`, `preparing`, `ready`, `served`).
 - Discounts require a reason and plan feature `discounts`. Percent discount max 100%; flat discount max subtotal.
-- Service charge is applied only if enabled in settings, and the manager can untick it per bill (current consumer-protection guidelines in India treat service charge as voluntary). When applied, the bill labels it "Service charge (optional)".
+- Service charge is applied only if enabled in settings and ticked on the bill. The box starts unticked, with "Tick it only if the guest agrees." under it: consumer-protection guidelines in India treat service charge as voluntary and don't allow adding it by default (docs/DECISIONS.md P11-21). When applied, the bill labels it "Service charge (optional)".
 - A voided bill keeps its invoice number (marked VOID in Total Orders); a regenerated bill gets a new number.
 
 ### 10.6 Restaurant access state
@@ -1138,7 +1138,7 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 
 **Billing**
 - List of open sessions (table, opened at, items, running subtotal, unserved count, pending approvals).
-- Select a session → bill builder: assigned waiter (with Assign button if Unassigned — required before generating), line items (read-only here; removals happen via Remove dish / Delete order), discount control (none / flat ₹ / percent) with reason, service charge checkbox (if enabled in settings), live preview from `admin_preview_bill`.
+- Select a session → bill builder: assigned waiter (with Assign button if Unassigned — required before generating), line items (read-only here; removals happen via Remove dish / Delete order), discount control (none / flat ₹ / percent) with reason, service charge checkbox (if enabled in settings; it starts unticked, §10.5), live preview from `admin_preview_bill`.
 - "Generate bill" → confirmation → bill created → navigates to bill detail with **Print** and **Record payment**.
 - Record payment dialog: payment mode buttons (Cash, UPI, Card, Other), amount prefilled with grand total, optional reference; "Split payment" adds rows (plan feature). Cash mode shows a change calculator (amount received → change to return; not stored).
 

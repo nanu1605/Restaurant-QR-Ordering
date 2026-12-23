@@ -3611,6 +3611,16 @@ the website, its demo and emails (W-20), the guest bill (11a), the signup fields
 worker panel and its errors (11e), and the setup fee's "लॉन्च ऑफ़र" wording (P11-19). The
 Release no longer waits on a Hindi review; later corrections are ordinary copy changes.
 
+### Service charge (2026-12-23)
+
+- **P11-21 · The service charge starts unticked:**
+  - The consumer authority's (CCPA) 2022 guidelines, which the Delhi High Court upheld on 28 March
+    2025, say a restaurant may not add a service charge by default. The bill builder started with
+    the box ticked for a restaurant that had switched the charge on. It now starts unticked, with
+    "Tick it only if the guest agrees." under it, and Settings says the same.
+  - Nothing else changes: the percentage stays in Settings, and the bill still says "Service charge
+    (optional)" (P5-17).
+
 ## Super-admin redesign (Phases 12 to 14)
 
 The owner asked (2026-10-14) for a super-admin panel that answers the team's daily questions:

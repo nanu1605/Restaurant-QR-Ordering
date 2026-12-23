@@ -125,6 +125,33 @@ test('a bill waits for approval and needs a waiter', async ({ browser, baseURL }
   await context.close();
 });
 
+test('the service charge starts unticked, and counts once ticked', async ({ browser, baseURL }) => {
+  const r = await createLiveRestaurant({ approval: false });
+  await adminClient()
+    .from('restaurants')
+    .update({ service_charge_enabled: true, service_charge_bps: 500 })
+    .eq('id', r.restaurantId)
+    .throwOnError();
+  await placeCustomerOrder(r.tables['5']!.token, [{ menu_item_id: r.item.paneer, quantity: 1 }]);
+  const { context, page } = await openLiveScreen(browser, r, 'owner', '/admin/billing', baseURL!);
+
+  await openBuilder(page, '5');
+  await assignWaiter(page, 'Ravi Kumar');
+  const totals = page.getByRole('region', { name: 'Bill for Table 5' });
+  const charge = totals.getByRole('checkbox', { name: /^Add service charge \(optional\)/ });
+  await expect(charge).not.toBeChecked();
+  await expect(totals.getByText('Tick it only if the guest agrees.')).toBeVisible();
+  await expect(totals).toContainText('Grand total₹280.00');
+  await expect(totals).not.toContainText('Service charge (optional) 5%');
+
+  await charge.click();
+  await expect(totals).toContainText('Service charge (optional) 5%₹14.00');
+  await expect(totals).toContainText('Grand total₹294.00');
+  await generate(page);
+  await expect(page.getByRole('article')).toContainText('Service charge (optional) 5%₹14.00');
+  await context.close();
+});
+
 test('split payments with the change calculator, and what Starter leaves out', async ({
   browser,
   baseURL,

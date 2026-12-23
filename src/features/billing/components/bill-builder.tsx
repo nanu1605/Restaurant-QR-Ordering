@@ -61,7 +61,8 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
   const [discountType, setDiscountType] = useState<DiscountType>('none');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
-  const [applyServiceCharge, setApplyServiceCharge] = useState(true);
+  // Never added by default: the guest has to agree to it (docs/DECISIONS.md P11-21).
+  const [applyServiceCharge, setApplyServiceCharge] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [generating, setGenerating] = useState(false);
   // Billing needs the server, and dish moves still waiting go first (spec §19 Phase 9).
@@ -314,12 +315,16 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
         </fieldset>
 
         {draft.settings.serviceChargeEnabled && (
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-ink">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 text-base text-ink">
             <Checkbox
               checked={applyServiceCharge}
               onCheckedChange={(checked) => setApplyServiceCharge(checked === true)}
+              className="mt-0.5"
             />
-            Add service charge (optional)
+            <span className="flex flex-col gap-0.5">
+              Add service charge (optional)
+              <span className="text-sm text-ink-muted">Tick it only if the guest agrees.</span>
+            </span>
           </label>
         )}
 
