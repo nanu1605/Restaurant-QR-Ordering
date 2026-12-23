@@ -201,7 +201,7 @@ const en = {
       },
       {
         title: 'GST and charges',
-        body: 'Set your GST, service charge and bill details once. Every bill adds them up the same way.',
+        body: 'Set your GST, service charge and bill details once. GST is added to every bill the same way, service charge only when you tick it.',
       },
       {
         plan: 'growth',
@@ -337,9 +337,10 @@ const en = {
         title: 'Bills in one tap',
         lead: 'The counter makes the bill from everything the table ordered, with your taxes and any other charges that apply.',
         points: [
-          { text: 'GST and service charge added the same way on every bill' },
+          { text: 'GST added the same way on every bill, service charge only when you tick it' },
           { text: 'Prints on 80 mm and 58 mm receipt printers' },
           { text: 'Record cash, UPI or card on each bill' },
+          { text: 'Send the bill to the guest on WhatsApp, as a private link' },
           { text: 'Discounts and split payments', plan: 'growth' },
           { text: 'Your UPI QR code printed on the bill', plan: 'growth' },
         ],
@@ -403,6 +404,7 @@ const en = {
       'Live staff board for waiters',
       'Bills with GST and service charge, for 80 and 58 mm printers',
       'Cash, UPI and card payments recorded on each bill',
+      'Bills sent to the guest on WhatsApp, as a private link',
       'Menu import from a photo, PDF or CSV',
       'Today’s sales and a daily report',
     ],

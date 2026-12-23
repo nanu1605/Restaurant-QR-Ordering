@@ -7,6 +7,7 @@ import {
   customerThemeCss,
   DEFAULT_ACCENT,
 } from '@/features/ordering/accent';
+import { BILL_LINK_STRINGS } from '@/features/ordering/bill-link-strings';
 import {
   addToCart,
   cartCount,
@@ -810,6 +811,17 @@ describe('Hindi customer screens (docs/DECISIONS.md P9-7)', () => {
     expect(hi.unavailable(['A', 'B', 'C'])).toBe(
       'A, B और C अब उपलब्ध नहीं हैं, इसलिए हमने इन्हें आपके कार्ट से हटा दिया है।',
     );
+  });
+
+  it('has the words around a bill’s own link (docs/DECISIONS.md P11-20)', () => {
+    const { en: english, hi: hindi } = BILL_LINK_STRINGS;
+    expect(english.worksUntil('22 Jan 2027')).toBe('This link works until 22 Jan 2027.');
+    expect(hindi.worksUntil('22 Jan 2027')).toBe('यह लिंक 22 Jan 2027 तक चलेगा।');
+    for (const words of [hindi.save, hindi.cancelled, hindi.notFound.title, hindi.notFound.body]) {
+      expect(words).toMatch(/[\u0900-\u097F]/);
+      // A nukta is its own mark after the letter, as in STRINGS.hi.
+      expect(words).not.toMatch(/[\u0958-\u095F]/);
+    }
   });
 
   it('has a Hindi message for every refusal the customer can see', () => {

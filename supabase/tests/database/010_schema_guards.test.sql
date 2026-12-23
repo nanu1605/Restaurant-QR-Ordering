@@ -384,7 +384,7 @@ select set_eq(
   $$,
   $$
     values ('customer_get_table'), ('customer_place_order'), ('customer_get_session'),
-           ('customer_cancel_item'), ('customer_create_service_request')
+           ('customer_cancel_item'), ('customer_create_service_request'), ('customer_get_bill')
   $$,
   'the customer functions are executable by the server (service role)'
 );

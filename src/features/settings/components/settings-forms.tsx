@@ -468,7 +468,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
               <SwitchField
                 id={`${ids}-service`}
                 label="Service charge"
-                description="Optional; the bill lets staff leave it off for a table."
+                description="Optional; staff tick it on a bill when the guest agrees."
                 checked={field.value}
                 onChange={field.onChange}
                 disabled={readOnly}

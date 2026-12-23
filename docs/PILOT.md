@@ -139,7 +139,8 @@ Before charging anyone (Phase 8):
 5. Print a test bill from Settings → Bill on the restaurant's own printer, with the paper size set
    in the printer driver and headers and footers turned off.
 6. Walk one table through the whole flow before service: scan, order, approve, serve, bill, print,
-   record payment.
+   record payment. Send that bill to your own phone too, with **WhatsApp** on the bill page, and
+   open its link.
 
 ## A pilot day
 

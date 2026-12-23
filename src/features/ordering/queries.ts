@@ -125,6 +125,19 @@ const sessionJson = z.object({
     .nullable(),
 });
 
+const billLinkJson = z.object({
+  restaurant: z.object({
+    name: z.string(),
+    logo_path: z.string().nullable(),
+    accent_color: z.string(),
+  }),
+  timezone: z.string(),
+  valid_until: z.string(),
+  cancelled: z.boolean(),
+  bill: z.unknown(),
+  print: z.unknown(),
+});
+
 export function toCustomerTable(json: unknown, lang: Lang = 'en'): CustomerTable {
   const data = tableJson.parse(json);
   const supabaseUrl = getPublicEnv().NEXT_PUBLIC_SUPABASE_URL;
@@ -235,6 +248,33 @@ export function toCustomerSession(json: unknown, lang: Lang = 'en'): CustomerSes
   return { view, bill };
 }
 
+/** A bill opened by its own link (docs/DECISIONS.md P11-20). */
+export type BillLink = {
+  /** Named as on the bill, in today's accent colour. */
+  restaurant: { name: string; logoUrl: string | null; accentColor: string };
+  timezone: string;
+  /** The link stops working then, at the bill's own time of day. */
+  validUntil: string;
+  /** The customer copy, or null once the restaurant has voided the bill. */
+  bill: PrintableBill | null;
+};
+
+export function toBillLink(json: unknown): BillLink {
+  const { restaurant, ...data } = billLinkJson.parse(json);
+  return {
+    restaurant: {
+      name: restaurant.name,
+      logoUrl: restaurant.logo_path
+        ? publicImageUrl(getPublicEnv().NEXT_PUBLIC_SUPABASE_URL, 'logos', restaurant.logo_path)
+        : null,
+      accentColor: restaurant.accent_color,
+    },
+    timezone: data.timezone,
+    validUntil: data.valid_until,
+    bill: data.cancelled ? null : parsePrintableBill(data),
+  };
+}
+
 /** The table and its menu, or null when the QR code doesn't work (unknown, off or regenerated). */
 export const getCustomerTable = cache(async (qrToken: string): Promise<CustomerTable | null> => {
   if (!QR_TOKEN_PATTERN.test(qrToken)) return null;
@@ -264,3 +304,11 @@ export async function getCustomerSession(
   }
   return toCustomerSession(data, await getLang());
 }
+
+/** The bill behind a link, or null when it doesn't work (unknown, over 30 days old, closed). */
+export const getBillLink = cache(async (code: string): Promise<BillLink | null> => {
+  if (!QR_TOKEN_PATTERN.test(code)) return null;
+  const { data, error } = await createAdminClient().rpc('customer_get_bill', { p_code: code });
+  if (error) throw new Error(`customer_get_bill failed: ${error.code} ${error.message}`);
+  return data === null ? null : toBillLink(data);
+});

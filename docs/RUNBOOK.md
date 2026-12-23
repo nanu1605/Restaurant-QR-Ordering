@@ -328,9 +328,10 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
-  One exception, going back to a build before the bill's present look (docs/DECISIONS.md SA-119;
-  `v1.4.2` and older): it can't draw the tax invoices and credit notes issued since, whose layout is
-  newer. They are issued and numbered as usual, but their PDFs, downloads and emails wait until a
+  Two exceptions, both when going back to `v1.4.2` or older. It has no page for bill links
+  (docs/DECISIONS.md P11-20): those already sent say "Page not found" until a newer build is back.
+  And it can't draw MenuMesh's own tax invoices and credit notes issued since, whose layout is newer
+  (SA-119). They are issued and numbered as usual, but their PDFs, downloads and emails wait until a
   newer build is back. To send new ones meanwhile, in the older build's layout, run these as
   production's SQL (Incidents), with 2 for `v1.4.0` to `v1.4.2`, or 1 for `v1.3.1` and older, and
   again with 3 once the newer build is live:

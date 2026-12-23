@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { adminClient, createTestRestaurant, logInAsOwner } from './helpers';
+import { createLiveRestaurant } from './live-fixtures';
 import { createPlatformAdmin, logInAsPlatformAdmin, restaurantAction } from './platform-fixtures';
+import { billTable, ownerClient } from './report-fixtures';
 
 /**
  * Support sessions (docs/SUPER_ADMIN_PLAN.md 13c; docs/DECISIONS.md SA-46 to
@@ -122,6 +124,30 @@ test('without consent the team stays out, and a session ends on time', async ({ 
     .throwOnError();
   await page.goto('/admin/menu');
   await expect(page).toHaveURL(/\/super$/);
+});
+
+test('a support session sees a bill, but sends no copy of it', async ({ page }) => {
+  const r = await createLiveRestaurant({ approval: false });
+  const bill = await billTable(await ownerClient(r.restaurant), r, { table: '5' });
+  await adminClient()
+    .from('support_sessions')
+    .insert({
+      restaurant_id: r.restaurantId,
+      consent: 'owner',
+      granted_by: r.restaurant.ownerUserId,
+      ends_at: new Date(Date.now() + 3600_000).toISOString(),
+    })
+    .throwOnError();
+  await logInAsPlatformAdmin(page, await createPlatformAdmin('billcopy'));
+  await page.goto(`/super/restaurants/${r.restaurantId}`);
+  await restaurantAction(page, 'Start support session');
+  await page.getByRole('dialog').getByLabel('Your name').fill('Priya');
+  await page.getByRole('dialog').getByRole('button', { name: 'Start session' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+
+  await page.goto(`/admin/bills/${bill.billId}`);
+  await expect(page.getByRole('heading', { name: `Bill ${bill.invoiceNumber}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'WhatsApp' })).toHaveCount(0);
 });
 
 test('in person, onboarding starts a 24-hour setup session', async ({ page }) => {

@@ -266,6 +266,8 @@ export type BillDocument = BillTotals & {
   voidReason: string | null;
   voidedAt: string | null;
   voidedByName: string | null;
+  /** The code in the bill's own link (bill-link.ts); null on the sample bill. */
+  shareCode: string | null;
 };
 
 const documentJson = z
@@ -294,6 +296,7 @@ const documentJson = z
     void_reason: z.string().nullable(),
     voided_at: z.string().nullable(),
     voided_by_name: z.string().nullable(),
+    share_code: z.string().nullish(),
     ...totalsShape,
   })
   .transform((b): BillDocument => ({
@@ -322,6 +325,7 @@ const documentJson = z
     voidReason: b.void_reason,
     voidedAt: b.voided_at,
     voidedByName: b.voided_by_name,
+    shareCode: b.share_code ?? null,
   }));
 
 export type PrintSettings = {
