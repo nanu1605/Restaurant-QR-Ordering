@@ -3679,6 +3679,47 @@ sliding in like paper.
     (optional)" (P5-17).
   - **In production** since v1.5.0, as P11-20.
 
+### Takeaway (2026-12-23)
+
+- **P11-22 · A takeaway order is a table session without a table:**
+  - **Not a hidden table.** The plan (docs/NEXT_FEATURES_PLAN.md) was one special table per
+    restaurant. It would have had to be kept out of Tables & QR, the plan's table limit, the QR sheet,
+    the board and the table report, and several places count on a table having one open session. With
+    `table_sessions.dining_table_id` null, whatever lists or counts tables stays right by itself.
+    `order_type` on the session and on the bill tells the two apart. The label every screen already
+    prints is stored as "Takeaway 23".
+  - **Tokens** start again at 1 each business day. The next one is the day's highest plus one, taken
+    while the restaurant's row is locked, so two counters never give the same number; a unique index
+    backs it up. A cancelled order keeps its number.
+  - **Handed over.** Guests may pay first or at pickup, so the bill can come before the food. The
+    kitchen's steps go on after it, and no takeaway dish is served one by one: `staff_hand_over`
+    serves what is left and takes the order off the board. It needs a bill, but not a payment: the
+    screen says what is missing and asks. Any staff login can press it.
+  - **An order nobody marks** leaves the board with its business day, though never within three hours
+    of its bill, so a late order isn't lost at the day's start. Its bill page still has the button.
+  - **Packing charge.** One amount an order, filled in from Settings; whoever makes the bill can
+    change or clear it, up to ₹10,000. It comes after the discount and before GST, taxed at the food's
+    rate as part of the same supply (the CA is still to confirm). A bill for a table can't have one.
+  - **No waiter and no service charge** on a takeaway bill; the database checks both.
+  - **Who makes the bill:** the owner and managers, as for tables. A cashier login waits until a
+    restaurant asks for one. Every plan has takeaway, and no guest's name or number is stored.
+  - **Numbers.** Total orders filters by type and shows takeaway's bills and total; the sales report
+    and its CSV have them too. The table report, the average time at a table and `/super`'s "Open
+    tables now" leave takeaway out. `/super`'s usage pages count it as a feature.
+  - **One helper for both kinds.** `private.board_rounds` builds the dishes of every order on the
+    board in one call. One call an order made a busy board about 40% slower.
+  - **Found on the way:** `staff_place_order` compared the table of a repeated key with `<>`, which a
+    null table passes, so a takeaway order's key would have come back as a table's own retry. It uses
+    `is distinct from` now.
+  - **After a lost reply** the dish picker, a table's too, keeps the order as it was sent until a retry
+    is answered. The key brings back the first order (P4-15), so a dish added in between was dropped
+    without a word.
+  - **Screens opened before the release** show tables only until someone taps a dish there: the board
+    reads the database by itself, with the older code. RUNBOOK (Deploying) has the reload to ask for.
+  - **Another exception to §16.1's "no decorative motion"** (P11-4, P11-20), at the owner's request:
+    the token grows in once after ordering, and a new card slides in once. CSS only, and neither under
+    reduced motion.
+
 ## Super-admin redesign (Phases 12 to 14)
 
 The owner asked (2026-10-14) for a super-admin panel that answers the team's daily questions:

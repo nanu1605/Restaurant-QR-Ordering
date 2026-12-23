@@ -1,7 +1,8 @@
 # Build plan: WhatsApp bill, takeaway, kitchen tickets, fair split
 
 Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is in
-production since v1.5.0, that morning. Nothing else gets built until the owner says so.
+production since v1.5.0, that morning. Build 2 was built that day too (P11-22) and waits for its
+release. Nothing else gets built until the owner says so.
 
 ## Order of work
 
@@ -79,28 +80,31 @@ messages come from. Nothing is built.
 
 ## 2. Takeaway
 
+Built on 23 December 2026 (docs/DECISIONS.md P11-22).
+
 **First version**
 
-- **New takeaway order** on Live orders and the worker board: pick dishes, get a token. Tokens
-  restart at 1 each business day. The kitchen sees "Takeaway, Token 23".
+- **New takeaway** on Live orders and the worker board: pick dishes, get a token. Tokens restart at 1
+  each business day. The kitchen sees "Takeaway 23".
 - Pay first or pay at pickup, whichever suits. The kitchen keeps working on a paid order until staff
   press **Handed over**.
-- The bill says "Takeaway, Token 23" instead of a table. It asks for no waiter, adds no service
+- The bill says "Token 23, Takeaway" instead of a table. It asks for no waiter, adds no service
   charge, and can add a packing charge.
 - Total orders, reports and the CSV can show dine-in and takeaway apart.
 - Only the token is kept, no name or phone.
 
-**What changes inside**
+**What changed inside**
 
-- Takeaway is kept as one special "table" per restaurant that can hold many open orders. It is hidden
-  from Tables & QR and doesn't count towards the plan's table limit. About 57 database functions and
-  44 code files expect every order to belong to a table: this way most keep working, and no report
-  quietly drops takeaway sales.
-- New: order type and token on the session and the bill, a daily token counter, a packing charge on
-  the bill (before GST, at the same rate), a "handed over" time.
+- A takeaway order is a table session without a table. The first idea, one hidden "table" per
+  restaurant, would have had to be kept out of every place that lists or counts tables.
+- New: order type and token on the session and the bill, a packing charge on the bill (before GST, at
+  the same rate) and the usual one in Settings, a "handed over" time.
 - Changed: the waiter rule at billing; the rule that stops kitchen steps once a bill exists; the
   board and kitchen lists; void and reopen; Total orders; reports; the data export; usage numbers.
 - One review, for the billing part.
+
+**Chosen by the owner on 23 December 2026:** takeaway cards in a section of their own above the
+tables, one packing charge an order, and today's look with a little motion.
 
 **Later:** guests order takeaway themselves from a QR at the counter; a "now ready" token screen for
 a TV; a cashier login.
@@ -184,9 +188,9 @@ publishes 1.95%); separate GST bills for one table.
 ## Questions for the owner
 
 1. Is the order of 2 to 4 right?
-2. Who makes the bill at a takeaway counter? Today only owner and manager logins can. Suggested: keep
-   that, and add a cashier login when a restaurant asks.
-3. Packing charge: one amount per order, or per dish? Suggested: per order, and staff can change it.
+2. Who makes the bill at a takeaway counter? Built as suggested: owner and manager logins only, with a
+   cashier login when a restaurant asks.
+3. Packing charge: answered on 23 December 2026, one amount per order that staff can change.
 4. PILOT.md says an 80 mm and a 58 mm printer were used for a test bill. Are both still at hand, and do
    they connect by USB, Bluetooth or network? And what do the restaurants you talk to have at the
    counter: a Windows PC, or Android?
