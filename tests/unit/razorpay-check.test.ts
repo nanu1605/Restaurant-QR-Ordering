@@ -8,8 +8,9 @@ import type { RazorpayConfig } from '@/lib/razorpay/razorpay';
 import type { Database } from '@/types/database';
 
 // The nightly Razorpay check (docs/DECISIONS.md SA-111), against a Razorpay stand-in and the
-// database's four functions faked: what it flags, how it pages, where it stops, and how a part
-// that fails leaves the others' findings flagged. pgTAP 689 runs the database's side.
+// database's four functions faked: what it flags, how it pages, where it stops, how long it waits
+// out a 429, and how a part that fails leaves the others' findings flagged. pgTAP 689 runs the
+// database's side.
 
 const R1 = '8f9c7a52-41a9-4a63-9f38-2b2f4e0d6d11';
 const R2 = '5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
@@ -17,9 +18,14 @@ const NOW = new Date('2026-12-20T21:30:00.000Z');
 const TO = Math.floor(NOW.getTime() / 1000);
 const FROM = TO - RAZORPAY_CHECK_LIMITS.refundDays * 24 * 60 * 60;
 
-type Routes = Record<string, [number, unknown]>;
+type Answer = [number, unknown];
+/** One answer for a path, or several in turn, the last of them for good. */
+type Routes = Record<string, Answer | Answer[]>;
 
-const page = (items: unknown[]) => [200, { entity: 'collection', count: items.length, items }];
+const page = (items: unknown[]): Answer => [
+  200,
+  { entity: 'collection', count: items.length, items },
+];
 const refundsPage = (skip: number, items: unknown[], count = 100) =>
   ({ [`/refunds?from=${FROM}&to=${TO}&count=${count}&skip=${skip}`]: page(items) }) as Routes;
 const REFUNDS = `/refunds?from=${FROM}&to=${TO}&count=100&skip=0`;
@@ -31,7 +37,9 @@ function razorpayAt(routes: Routes) {
   const fetchImpl = vi.fn(async (url: string | URL | Request) => {
     const path = String(url).replace('https://api.razorpay.test/v1', '');
     asked.push(path);
-    const [status, body] = all[path] ?? [
+    const turns = (Array.isArray(all[path]?.[0]) ? all[path] : [all[path]]) as Answer[];
+    const turn = asked.filter((earlier) => earlier === path).length - 1;
+    const [status, body] = turns[Math.min(turn, turns.length - 1)] ?? [
       400,
       { error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' } },
     ];
@@ -150,6 +158,7 @@ const NOTHING = {
   refundsOpen: 0,
   requests: 0,
   errors: 0,
+  throttled: 0,
   stopped: null,
 };
 
@@ -496,6 +505,133 @@ describe('failures', () => {
     );
     expect(asked).toEqual([REFUNDS, '/subscriptions?count=100&skip=0']);
     expect(callsTo('razorpay_flag_unrecorded_refunds')).toHaveLength(1);
+  });
+});
+
+describe('too many requests at once (429)', () => {
+  const BUSY: Answer = [429, { error: { description: 'Too many requests' } }];
+  const SUBSCRIPTIONS = '/subscriptions?count=100&skip=0';
+  const INVOICES = '/invoices?subscription_id=sub_A&count=100&skip=0';
+  /** Waits that only note how long they were asked to be. */
+  const noting = () => {
+    const waits: number[] = [];
+    return { waits, wait: async (ms: number) => void waits.push(ms) };
+  };
+
+  it('waits and sends the request again, longer each time and by a random part', async () => {
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValue(0.5);
+    db.links = [{ id: 'plink_Paid', restaurant_id: R2 }];
+    db.toCheck = [{ id: 'sub_A', restaurant_id: R1, paid_count: 1, recorded: 0 }];
+    const { config, asked } = razorpayAt({
+      '/payment_links/plink_Paid': [BUSY, [200, paidLink('plink_Paid', 'pay_L1')]],
+      [REFUNDS]: [BUSY, BUSY, page([refund('rfnd_R1', 'pay_P1', 30000)])],
+      [SUBSCRIPTIONS]: [BUSY, page([{ id: 'sub_A', status: 'active', paid_count: 1, notes: {} }])],
+      [INVOICES]: [BUSY, page([invoice('A1', 'pay_A1', 106082)])],
+    });
+    const { waits, wait } = noting();
+    const result = await checkRazorpay(fakeAdmin(), config, { now: NOW, run: runFor(), wait });
+
+    expect(waits).toEqual([2_000, 2_500, 10_000, 2_500, 2_500]);
+    expect(asked).toEqual([
+      ...Array<string>(2).fill('/payment_links/plink_Paid'),
+      ...Array<string>(3).fill(REFUNDS),
+      ...Array<string>(2).fill(SUBSCRIPTIONS),
+      ...Array<string>(2).fill(INVOICES),
+    ]);
+    // Nothing is lost or flagged twice.
+    expect(sent('razorpay_flag_unrecorded')).toEqual([
+      [linkFlag('plink_Paid', 'pay_L1')],
+      [autopayFlag('A1')],
+    ]);
+    expect(sent('razorpay_flag_unrecorded_refunds').map((found) => found.length)).toEqual([1]);
+    expect(result).toMatchObject({ errors: 0, throttled: 5, requests: 9, stopped: null });
+  });
+
+  it('gives up once a run’s waits are spent, and the step fails', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    db.links = ['a', 'b'].map((id) => ({ id: `plink_${id}`, restaurant_id: R1 }));
+    const { config, asked } = razorpayAt({
+      '/payment_links/plink_a': BUSY,
+      '/payment_links/plink_b': BUSY,
+      [REFUNDS]: BUSY,
+      [SUBSCRIPTIONS]: BUSY,
+    });
+    const { waits, wait } = noting();
+    const failure = await checkRazorpay(fakeAdmin(), config, {
+      now: NOW,
+      run: runFor(),
+      wait,
+    }).catch((error: unknown) => error as Error);
+
+    // Three waits for the first link, two for the second and the refunds; none are left then.
+    expect(waits).toEqual([2_000, 8_000, 30_000, 2_000, 8_000, 2_000, 8_000]);
+    expect(asked).toHaveLength(4 + 3 + 3 + 1);
+    expect((failure as Error).message).toMatch(
+      /^Razorpay check incomplete \(refunds: Razorpay answered 429: Too many requests; subscriptions: Razorpay answered 429: Too many requests\): /,
+    );
+    expect((failure as Error).message).toContain('"errors":2,"throttled":11,"stopped":null');
+  });
+
+  it('never waits longer than a run may, whatever the random parts', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1 - Number.EPSILON);
+    const { config } = razorpayAt({ [REFUNDS]: BUSY, [SUBSCRIPTIONS]: BUSY });
+    const { waits, wait } = noting();
+    await expect(
+      checkRazorpay(fakeAdmin(), config, { now: NOW, run: runFor(), wait }),
+    ).rejects.toThrow('Razorpay check incomplete (refunds: Razorpay answered 429');
+    expect(waits).toEqual([3_000, 12_000, 45_000]);
+    const { throttleBudgetMs, budgetMs } = RAZORPAY_CHECK_LIMITS;
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(throttleBudgetMs);
+    // Two minutes to read in are left.
+    expect(budgetMs - throttleBudgetMs).toBe(120_000);
+  });
+
+  it('sends nothing more once the requests or the time are used up', async () => {
+    const busy = () => razorpayAt({ [REFUNDS]: BUSY });
+    const capped = busy();
+    await expect(
+      checkRazorpay(fakeAdmin(), capped.config, {
+        now: NOW,
+        run: runFor(),
+        limits: { requests: 1 },
+        wait: noting().wait,
+      }),
+    ).rejects.toThrow('"stopped":"requests"');
+    expect(capped.asked).toEqual([REFUNDS]);
+
+    const late = busy();
+    await expect(
+      checkRazorpay(fakeAdmin(), late.config, { now: NOW, run: runFor(1), wait: noting().wait }),
+    ).rejects.toThrow('"stopped":"time"');
+    expect(late.asked).toEqual([REFUNDS]);
+  });
+
+  it('waits for no other error', async () => {
+    const { config, asked } = razorpayAt({
+      [REFUNDS]: [[503, { error: { description: 'Service unavailable' } }], page([])],
+      ...subscriptionsPage(0, []),
+    });
+    const { waits, wait } = noting();
+    await expect(
+      checkRazorpay(fakeAdmin(), config, { now: NOW, run: runFor(), wait }),
+    ).rejects.toThrow('refunds: Razorpay answered 503: Service unavailable');
+    expect(waits).toEqual([]);
+    expect(asked).toEqual([REFUNDS, SUBSCRIPTIONS]);
+  });
+
+  it('ends its wait when the server stops', async () => {
+    const server = new AbortController();
+    const { config, asked } = razorpayAt({ [REFUNDS]: BUSY });
+    setTimeout(() => server.abort(), 20);
+    await expect(
+      checkRazorpay(fakeAdmin(), config, {
+        now: NOW,
+        run: { signal: server.signal, stopping: () => server.signal.aborted },
+        // Longer than the test may take: only the server's stop can end it.
+        limits: { throttleWaitsMs: [60_000], throttleBudgetMs: 90_000 },
+      }),
+    ).rejects.toThrow('refunds: Razorpay answered 429');
+    expect(asked).toEqual([REFUNDS]);
   });
 });
 
