@@ -821,7 +821,9 @@ Home's "Razorpay money not recorded", in four tabs:
 **Record by ID**, above the tabs, takes a `pay_…` or `rfnd_…` id. **Dismiss…** (a reason; it can't
 be undone) closes a finding whose money was recorded some other way. The step fails, on Home's
 scheduled jobs, when Razorpay or the database won't answer, and the 03:30 IST retry runs it again;
-`[razorpay-check]` in the logs gives its counts.
+`[razorpay-check]` in the logs gives its counts. When Razorpay answers "Too many requests" (429),
+the step first waits and asks again by itself, for a minute at most; `throttled` in that line counts
+those answers.
 
 **Each month**, for the month before: the Razorpay Dashboard's captured payments and processed
 refunds (Live Mode) against Money → **Payments** and the GST register's invoices and credit notes.

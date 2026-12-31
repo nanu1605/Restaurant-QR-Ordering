@@ -4923,7 +4923,11 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   Razorpay) looks at the payment links sent in the last 45 days with no payment recorded (at most
   100), Razorpay's refunds of the last 45 days (at most 10 pages of 100), and the subscriptions (at
   most 20 pages of 100) whose `paid_count` is above the charges recorded, then their invoices (at
-  most 5 pages each), one request at a time, within 300 requests, 120 s and 10 s a request. It
+  most 5 pages each), one request at a time, within 300 requests, 180 s and 10 s a request. A
+  request Razorpay answers 429 (too many at once) goes again after about 2, 8 and 30 s, each wait
+  longer by up to half at random, as Razorpay's docs ask. A run waits 60 s at most, which leaves
+  the 120 s it had to read in; after that a 429 is an error like any other. (Since 2026-12-31:
+  staging's check had failed on a 429 seven times in eight days, production's never.) The check
   flags into `razorpay_unrecorded_payments` and `razorpay_unrecorded_refunds`, never waits for a
   payment being recorded, and a part that fails leaves the others to run, then fails the step (the
   route's 500, so the retry runs). Home's paid_count check (`private.razorpay_paid_count_gaps`)

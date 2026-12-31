@@ -341,6 +341,11 @@ export function isNotFound(error: unknown): boolean {
   );
 }
 
+/** Razorpay turned the request away for too many at once (429); it asks for a wait, then a retry. */
+export function isThrottled(error: unknown): boolean {
+  return error instanceof RazorpayError && error.status === 429;
+}
+
 const byId = (path: string, id: string) => `${path}/${encodeURIComponent(id)}`;
 
 export async function fetchPayment(config: RazorpayConfig, id: string): Promise<PaymentEntity> {

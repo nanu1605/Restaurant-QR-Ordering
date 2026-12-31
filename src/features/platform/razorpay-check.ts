@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { setTimeout as delay } from 'node:timers/promises';
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
@@ -7,6 +9,7 @@ import { jobRun, type JobRun } from '@/lib/jobs';
 import {
   fetchPaymentLink,
   isNotFound,
+  isThrottled,
   listRefunds,
   listSubscriptionInvoices,
   listSubscriptions,
@@ -30,10 +33,11 @@ import { AUTH_CHARGE_MAX_PAISE, TAKEN_STATUSES } from './razorpay-recovery';
  *   with no more charges than payments recorded is skipped; the others have their invoices read,
  *   and each paid invoice whose payment isn't recorded is flagged.
  * Razorpay's small charge to set up autopay, refunded at once, is never flagged. Page limits, a cap
- * on requests and a time budget bound it, and requests go one at a time. A request for one link or
- * one subscription's invoices that fails is counted and skipped; a part that fails (a list, or the
- * database) doesn't stop the others, and what each found is flagged before the step fails. It logs
- * one line: the counts, or the error the step fails with.
+ * on requests and a time budget bound it, and requests go one at a time. One that Razorpay answers
+ * 429 (too many requests at once) waits and goes again, while the waits last. A request for one
+ * link or one subscription's invoices that fails is counted and skipped; a part that fails (a list,
+ * or the database) doesn't stop the others, and what each found is flagged before the step fails.
+ * It logs one line: the counts, or the error the step fails with.
  */
 
 export const RAZORPAY_CHECK_LIMITS = {
@@ -46,8 +50,13 @@ export const RAZORPAY_CHECK_LIMITS = {
   refundDays: 45,
   refundPages: 10,
   requests: 300,
-  budgetMs: 120_000,
+  /** 120 s to read in, and the 60 s that waiting may take (throttleBudgetMs). */
+  budgetMs: 180_000,
   requestTimeoutMs: 10_000,
+  /** The waits before a request answered 429 goes again, each longer by up to half, at random. */
+  throttleWaitsMs: [2_000, 8_000, 30_000],
+  /** What a run may spend waiting; after that a 429 is an error like any other. */
+  throttleBudgetMs: 60_000,
   /** Flags sent to the database per call. */
   flagChunk: 1000,
 };
@@ -75,6 +84,8 @@ export type RazorpayCheckResult = {
   requests: number;
   /** Requests for one link or one subscription's invoices that failed and were skipped. */
   errors: number;
+  /** Times Razorpay answered 429, too many requests at once, whether or not the retry worked. */
+  throttled: number;
   /** Why it stopped before the end: the cap on requests, the time, or a page limit. */
   stopped: 'requests' | 'time' | 'pages' | null;
 };
@@ -187,10 +198,20 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export async function checkRazorpay(
   admin: Admin,
   config: RazorpayConfig,
-  options: { limits?: Partial<RazorpayCheckLimits>; run?: JobRun; now?: Date } = {},
+  options: {
+    limits?: Partial<RazorpayCheckLimits>;
+    run?: JobRun;
+    now?: Date;
+    wait?: (ms: number) => Promise<unknown>;
+  } = {},
 ): Promise<RazorpayCheckResult> {
   const limits = { ...RAZORPAY_CHECK_LIMITS, ...options.limits };
-  const budget = new Budget(limits.requests, options.run ?? jobRun(limits.budgetMs));
+  const run = options.run ?? jobRun(limits.budgetMs);
+  const budget = new Budget(limits.requests, run);
+  // A server that stops ends the wait; the budget then lets nothing more go.
+  const wait =
+    options.wait ??
+    ((ms: number) => delay(ms, undefined, { signal: run.signal }).catch(() => undefined));
   const razorpay = { ...config, timeoutMs: limits.requestTimeoutMs };
   const now = options.now ?? new Date();
   const result: RazorpayCheckResult = {
@@ -207,7 +228,31 @@ export async function checkRazorpay(
     refundsOpen: 0,
     requests: 0,
     errors: 0,
+    throttled: 0,
     stopped: null,
+  };
+  let waited = 0;
+  /**
+   * A request that waits and goes again when Razorpay answers 429, as its docs ask: longer each
+   * time, and by a random part, so that two runs that began together drift apart. Once the waits,
+   * the requests or the time run out, the 429 is thrown like any other error.
+   */
+  const ask = async <T>(send: () => Promise<T>): Promise<T> => {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        return await send();
+      } catch (error) {
+        if (!isThrottled(error)) throw error;
+        result.throttled += 1;
+        const least = limits.throttleWaitsMs[tries];
+        if (least === undefined) throw error;
+        const ms = Math.round(least * (1 + Math.random() / 2));
+        if (waited + ms > limits.throttleBudgetMs) throw error;
+        waited += ms;
+        await wait(ms);
+        if (!budget.take()) throw error;
+      }
+    }
   };
   const failed: string[] = [];
   /** One part: a failure is kept for the end, and the next part runs. */
@@ -258,7 +303,7 @@ export async function checkRazorpay(
         if (!budget.take()) break;
         let detail;
         try {
-          detail = await fetchPaymentLink(razorpay, link.id);
+          detail = await ask(() => fetchPaymentLink(razorpay, link.id));
         } catch (error) {
           if (isNotFound(error)) result.missing += 1;
           else result.errors += 1;
@@ -294,12 +339,14 @@ export async function checkRazorpay(
     for (let page = 0; page < limits.refundPages && budget.take(); page++) {
       let items;
       try {
-        items = await listRefunds(razorpay, {
-          from,
-          to,
-          count: limits.pageSize,
-          skip: page * limits.pageSize,
-        });
+        items = await ask(() =>
+          listRefunds(razorpay, {
+            from,
+            to,
+            count: limits.pageSize,
+            skip: page * limits.pageSize,
+          }),
+        );
       } catch (error) {
         listing = error;
         break;
@@ -331,10 +378,12 @@ export async function checkRazorpay(
       for (let page = 0; page < limits.subscriptionPages && budget.take(); page++) {
         let items;
         try {
-          items = await listSubscriptions(razorpay, {
-            count: limits.pageSize,
-            skip: page * limits.pageSize,
-          });
+          items = await ask(() =>
+            listSubscriptions(razorpay, {
+              count: limits.pageSize,
+              skip: page * limits.pageSize,
+            }),
+          );
         } catch (error) {
           listing = error;
           break;
@@ -364,10 +413,12 @@ export async function checkRazorpay(
         for (let page = 0; page < limits.invoicePages && budget.take(); page++) {
           let invoices;
           try {
-            invoices = await listSubscriptionInvoices(razorpay, subscription.id, {
-              count: limits.pageSize,
-              skip: page * limits.pageSize,
-            });
+            invoices = await ask(() =>
+              listSubscriptionInvoices(razorpay, subscription.id, {
+                count: limits.pageSize,
+                skip: page * limits.pageSize,
+              }),
+            );
           } catch {
             result.errors += 1;
             break;
