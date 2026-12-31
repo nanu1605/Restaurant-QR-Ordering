@@ -26,6 +26,7 @@ export type RestaurantSettings = Pick<
   | 'prices_include_tax'
   | 'service_charge_enabled'
   | 'service_charge_bps'
+  | 'packing_charge_paise'
   | 'invoice_prefix'
   | 'bill_footer_text'
   | 'paper_width'
@@ -44,7 +45,7 @@ export type RestaurantSettings = Pick<
 >;
 
 const COLUMNS =
-  'id, name, slug, legal_name, address_line, city, state, pincode, phone, email, logo_path, accent_color, gstin, fssai_license, gst_mode, gst_rate_bps, prices_include_tax, service_charge_enabled, service_charge_bps, invoice_prefix, bill_footer_text, paper_width, show_upi_qr_on_bill, upi_vpa, upi_payee_name, require_first_order_approval, customer_cancel_window_seconds, max_tables_per_waiter, staff_can_remove_served_items, print_waiter_on_bill, reopen_window_minutes, business_day_start_hour, timezone, updated_at';
+  'id, name, slug, legal_name, address_line, city, state, pincode, phone, email, logo_path, accent_color, gstin, fssai_license, gst_mode, gst_rate_bps, prices_include_tax, service_charge_enabled, service_charge_bps, packing_charge_paise, invoice_prefix, bill_footer_text, paper_width, show_upi_qr_on_bill, upi_vpa, upi_payee_name, require_first_order_approval, customer_cancel_window_seconds, max_tables_per_waiter, staff_can_remove_served_items, print_waiter_on_bill, reopen_window_minutes, business_day_start_hour, timezone, updated_at';
 
 /** The signed-in member's restaurant settings (RLS-scoped), once per request. */
 export const getRestaurantSettings = cache(

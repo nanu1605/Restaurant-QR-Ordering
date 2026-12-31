@@ -1,7 +1,8 @@
 # Build plan: WhatsApp bill, takeaway, kitchen tickets, fair split
 
-Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is not
-released yet. Nothing else gets built until the owner says so.
+Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is in
+production since v1.5.0, that morning. Build 2 was built that day too (P11-22) and waits for its
+release. Nothing else gets built until the owner says so.
 
 ## Order of work
 
@@ -51,35 +52,59 @@ building them. Their answers may change the order.
 - Screens: the bill page, the guest's Orders page, the new public page.
 - Lines on bill links in the privacy page.
 
-**Later: automatic sending through WhatsApp's paid API.** About ₹0.14 a bill with GST. It needs the
-guest's consent, stored numbers and privacy changes, and probably a separate WhatsApp number and
-account for each restaurant (to be confirmed with Meta). Worth building once a restaurant asks for it
-and will pay.
+**Automatic sending: asked for on 23 December 2026, waiting on the owner's word.** The guest may give a
+number when ordering, and the bill goes to it on WhatsApp by itself once it is made. It uses
+WhatsApp's paid API. The owner chose the place and the plans, then asked to wait over the number the
+messages come from. Nothing is built.
+
+- **Chosen:** an optional box on the cart page, above **Place order**; Growth and Pro only, as
+  MenuMesh pays about ₹0.14 a message with GST (30 a day is about ₹120 a month). Starter keeps the
+  WhatsApp button.
+- **Open: whose number sends.** Meta says every business must have its own account and number, and
+  that sharing a messaging account across several businesses is against its policy. Whether that
+  covers MenuMesh sending as itself, with the restaurant's name in the message, it doesn't say. With
+  one shared number Meta could block it, or restrict the Meta account the ads run from. A number for
+  each restaurant is clearly allowed, but each restaurant then needs its own number, Meta account and
+  payment set-up, and MenuMesh has to become one of Meta's Tech Providers. Meta support should answer
+  in writing before a real restaurant uses a shared number.
+- **The guest's consent:** the line by the box must name who will send. The number is kept until the
+  bill is sent, then deleted, and staff see only its last digits. The privacy page changes (2.2, 2.3,
+  3.1, 3.8, the providers, 7.1), in words the owner approves.
+- **What it needs from Meta:** a number not in use on WhatsApp, an account in rupees with a way to
+  pay, and the message approved as a utility template. Our own account needs no app review. A new
+  account reaches 250 different people a day, and 2,000 once Meta has cleared it.
+- **What to build around:** the send call has no protection against sending twice; an accepted
+  message may still not arrive, so its status comes by webhook; the template should expire within 12
+  hours, so a bill never turns up days late; and the button's address can change only at its end, so
+  it would be `/t/<code>`, sent on to the bill.
 
 ## 2. Takeaway
 
+Built on 23 December 2026 (docs/DECISIONS.md P11-22).
+
 **First version**
 
-- **New takeaway order** on Live orders and the worker board: pick dishes, get a token. Tokens
-  restart at 1 each business day. The kitchen sees "Takeaway, Token 23".
+- **New takeaway** on Live orders and the worker board: pick dishes, get a token. Tokens restart at 1
+  each business day. The kitchen sees "Takeaway 23".
 - Pay first or pay at pickup, whichever suits. The kitchen keeps working on a paid order until staff
   press **Handed over**.
-- The bill says "Takeaway, Token 23" instead of a table. It asks for no waiter, adds no service
+- The bill says "Token 23, Takeaway" instead of a table. It asks for no waiter, adds no service
   charge, and can add a packing charge.
 - Total orders, reports and the CSV can show dine-in and takeaway apart.
 - Only the token is kept, no name or phone.
 
-**What changes inside**
+**What changed inside**
 
-- Takeaway is kept as one special "table" per restaurant that can hold many open orders. It is hidden
-  from Tables & QR and doesn't count towards the plan's table limit. About 57 database functions and
-  44 code files expect every order to belong to a table: this way most keep working, and no report
-  quietly drops takeaway sales.
-- New: order type and token on the session and the bill, a daily token counter, a packing charge on
-  the bill (before GST, at the same rate), a "handed over" time.
+- A takeaway order is a table session without a table. The first idea, one hidden "table" per
+  restaurant, would have had to be kept out of every place that lists or counts tables.
+- New: order type and token on the session and the bill, a packing charge on the bill (before GST, at
+  the same rate) and the usual one in Settings, a "handed over" time.
 - Changed: the waiter rule at billing; the rule that stops kitchen steps once a bill exists; the
   board and kitchen lists; void and reopen; Total orders; reports; the data export; usage numbers.
 - One review, for the billing part.
+
+**Chosen by the owner on 23 December 2026:** takeaway cards in a section of their own above the
+tables, one packing charge an order, and today's look with a little motion.
 
 **Later:** guests order takeaway themselves from a QR at the counter; a "now ready" token screen for
 a TV; a cashier login.
@@ -163,9 +188,9 @@ publishes 1.95%); separate GST bills for one table.
 ## Questions for the owner
 
 1. Is the order of 2 to 4 right?
-2. Who makes the bill at a takeaway counter? Today only owner and manager logins can. Suggested: keep
-   that, and add a cashier login when a restaurant asks.
-3. Packing charge: one amount per order, or per dish? Suggested: per order, and staff can change it.
+2. Who makes the bill at a takeaway counter? Built as suggested: owner and manager logins only, with a
+   cashier login when a restaurant asks.
+3. Packing charge: answered on 23 December 2026, one amount per order that staff can change.
 4. PILOT.md says an 80 mm and a 58 mm printer were used for a test bill. Are both still at hand, and do
    they connect by USB, Bluetooth or network? And what do the restaurants you talk to have at the
    counter: a Windows PC, or Android?
@@ -188,9 +213,18 @@ Read on 23 December 2026. "Vendor" means a company selling the service said it.
 
 - **WhatsApp price:** ₹0.115 a utility message plus 18% GST
   ([Interakt](https://www.interakt.shop/whatsapp-business-api/whatsapp-business-api-pricing/), vendor).
-  Indian rates stay the same in January 2027
-  ([Meta](https://developers.facebook.com/docs/whatsapp/pricing)). One number for many restaurants: a
-  vendor says no since 2024, but Meta changed its account model in October 2026, so ask Meta first.
+  Indian rates stay the same in January 2027, and from then on Meta delivers nothing for an eligible
+  Indian business whose account isn't in rupees
+  ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)).
+- **One WhatsApp number for many restaurants:** each business its own
+  ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/authentication-best-practices),
+  on its page about login codes);
+  [Tech Providers](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/overview)
+  serve other businesses, each paying Meta itself.
+- **WhatsApp's other rules** (Meta): [consent](https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in),
+  [daily limits](https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits),
+  [expiry](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/time-to-live),
+  [the button's address](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components).
 - **Bluetooth printing from Chrome on Android:**
   [Chromium notice, April 2025](https://groups.google.com/a/chromium.org/g/blink-dev/c/BqUGCcurReE).
 - **Printer prices:** 58 mm Bluetooth about ₹1,600 to ₹2,800, 80 mm USB and LAN about ₹4,500 to

@@ -125,7 +125,8 @@ select is(
       'subscription', jsonb_build_object('entity', jsonb_build_object(
         'id', 'sub_Tools1', 'status', 'active',
         'current_start', extract(epoch from now())::bigint,
-        'current_end', extract(epoch from now() + interval '1 month')::bigint
+        'current_end', extract(epoch from now() + interval '1 month')::bigint,
+        'notes', jsonb_build_object('restaurant_id', gen_random_uuid())
       )),
       'payment', jsonb_build_object('entity', jsonb_build_object(
         'id', 'pay_Tools1', 'amount', 89900, 'status', 'captured'
@@ -133,7 +134,7 @@ select is(
     )
   )),
   'failed',
-  'an event for an unknown subscription fails'
+  'an event for an unknown subscription and restaurant fails'
 );
 select id as failed_event from public.webhook_events where event_id = 'evt_Tools1' \gset
 select public.razorpay_record_webhook('evt_Tools2', '{"event": "order.paid", "payload": {}}');

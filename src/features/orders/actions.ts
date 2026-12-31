@@ -3,11 +3,11 @@
 import { z } from 'zod';
 
 import { refusedLines } from '@/features/ordering/addons';
-import { toOrderItemsPayload } from '@/features/ordering/schemas';
+import { type PlaceOrderInput, toOrderItemsPayload } from '@/features/ordering/schemas';
 import { actionOk, fromDbError, fromZodError, type ActionResult } from '@/lib/action-result';
 import { requireMember } from '@/lib/auth/guards';
 import { ADMIN_PANEL_ROLES, STAFF_PANEL_ROLES } from '@/lib/auth/roles';
-import { dbErrorCode, dbErrorMessage } from '@/lib/db-errors';
+import { dbErrorCode, type DbErrorLike, dbErrorMessage } from '@/lib/db-errors';
 import { createClient } from '@/lib/supabase/server';
 
 import {
@@ -17,9 +17,11 @@ import {
   reasonSchema,
   removeItemSchema,
   staffOrderSchema,
+  takeawayOrderSchema,
   type ForwardStatus,
   type RemoveItemInput,
   type StaffOrderInput,
+  type TakeawayOrderInput,
 } from './schemas';
 import { fetchStaffMenu } from './staff-menu';
 
@@ -178,6 +180,35 @@ export async function removeOrder(orderId: string, reason: string): Promise<Acti
   return actionOk();
 }
 
+type RefusedOrder = {
+  ok: false;
+  error: string;
+  code?: string;
+  detail?: string;
+  /** Indexes of the sent lines to take out of the round. */
+  unavailableLines?: number[];
+};
+
+/** What the dish picker gets back for a round, at a table or for takeaway. */
+export type PlaceResult<T extends { orderId: string }> = { ok: true; data: T } | RefusedOrder;
+
+/** A refused round; when dishes ran out, which of the sent lines to take out. */
+async function refusedOrder(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  error: DbErrorLike,
+  lines: PlaceOrderInput['lines'],
+  context: string,
+): Promise<RefusedOrder> {
+  if (dbErrorCode(error) !== 'ITEM_UNAVAILABLE') return fromDbError(error, context);
+  const menu = await fetchStaffMenu(supabase).catch(() => []);
+  return {
+    ok: false,
+    error: dbErrorMessage(error)!,
+    code: 'ITEM_UNAVAILABLE',
+    unavailableLines: refusedLines(menu, lines, (error.details ?? '').split(',').filter(Boolean)),
+  };
+}
+
 const placedJson = z.object({
   order_id: z.string(),
   session_id: z.string(),
@@ -185,13 +216,14 @@ const placedJson = z.object({
   assigned_waiter_id: z.string().nullable(),
 });
 
-export type StaffOrderResult =
-  | { ok: true; data: { orderId: string; roundNumber: number; assignedWaiterId: string | null } }
-  /** unavailableLines: indexes of the sent lines to take out of the round. */
-  | { ok: false; error: string; code?: string; detail?: string; unavailableLines?: number[] };
+export type StaffOrder = {
+  orderId: string;
+  roundNumber: number;
+  assignedWaiterId: string | null;
+};
 
 /** "Add dishes" / "Add order" (spec §10.8): a new round, or a full order for a free table. */
-export async function placeStaffOrder(input: StaffOrderInput): Promise<StaffOrderResult> {
+export async function placeStaffOrder(input: StaffOrderInput): Promise<PlaceResult<StaffOrder>> {
   await requireMember(STAFF_PANEL_ROLES);
   const parsed = staffOrderSchema.safeParse(input);
   if (!parsed.success) return invalid();
@@ -203,22 +235,7 @@ export async function placeStaffOrder(input: StaffOrderInput): Promise<StaffOrde
     p_idempotency_key: parsed.data.idempotencyKey,
     p_note: parsed.data.note ?? undefined,
   });
-  if (error) {
-    if (dbErrorCode(error) === 'ITEM_UNAVAILABLE') {
-      const menu = await fetchStaffMenu(supabase).catch(() => []);
-      return {
-        ok: false,
-        error: dbErrorMessage(error)!,
-        code: 'ITEM_UNAVAILABLE',
-        unavailableLines: refusedLines(
-          menu,
-          parsed.data.lines,
-          (error.details ?? '').split(',').filter(Boolean),
-        ),
-      };
-    }
-    return fromDbError(error, 'staff_place_order');
-  }
+  if (error) return refusedOrder(supabase, error, parsed.data.lines, 'staff_place_order');
 
   const placed = placedJson.parse(data);
   return actionOk({
@@ -226,4 +243,54 @@ export async function placeStaffOrder(input: StaffOrderInput): Promise<StaffOrde
     roundNumber: placed.round_number,
     assignedWaiterId: placed.assigned_waiter_id,
   });
+}
+
+const takeawayJson = z.object({
+  order_id: z.string(),
+  session_id: z.string(),
+  round_number: z.number().int(),
+  token_number: z.number().int(),
+});
+
+export type PlacedTakeaway = {
+  orderId: string;
+  sessionId: string;
+  roundNumber: number;
+  tokenNumber: number;
+};
+
+/** "New takeaway" (docs/DECISIONS.md P11-22), or more dishes for an open takeaway order. */
+export async function placeTakeawayOrder(
+  input: TakeawayOrderInput,
+): Promise<PlaceResult<PlacedTakeaway>> {
+  await requireMember(STAFF_PANEL_ROLES);
+  const parsed = takeawayOrderSchema.safeParse(input);
+  if (!parsed.success) return invalid();
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('staff_place_takeaway', {
+    p_items: toOrderItemsPayload(parsed.data.lines),
+    p_idempotency_key: parsed.data.idempotencyKey,
+    p_note: parsed.data.note ?? undefined,
+    p_session_id: parsed.data.sessionId ?? undefined,
+  });
+  if (error) return refusedOrder(supabase, error, parsed.data.lines, 'staff_place_takeaway');
+
+  const placed = takeawayJson.parse(data);
+  return actionOk({
+    orderId: placed.order_id,
+    sessionId: placed.session_id,
+    roundNumber: placed.round_number,
+    tokenNumber: placed.token_number,
+  });
+}
+
+/** Gives a billed takeaway order to the guest: its dishes are served, and it leaves the board. */
+export async function handOverTakeaway(sessionId: string): Promise<ActionResult> {
+  await requireMember(STAFF_PANEL_ROLES);
+  if (!idSchema.safeParse(sessionId).success) return invalid();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('staff_hand_over', { p_session_id: sessionId });
+  if (error) return fromDbError(error, 'staff_hand_over');
+  return actionOk();
 }

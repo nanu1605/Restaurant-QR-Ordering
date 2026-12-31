@@ -33,6 +33,7 @@ const SETTINGS: RestaurantSettings = {
   prices_include_tax: false,
   service_charge_enabled: false,
   service_charge_bps: 0,
+  packing_charge_paise: 0,
   invoice_prefix: 'INV',
   bill_footer_text: null,
   paper_width: '80mm',

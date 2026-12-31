@@ -295,7 +295,7 @@ const MESSAGES: Record<string, Message> = {
   UPI_VPA_REQUIRED: 'Enter your UPI ID to show a UPI QR on bills.',
 
   // Live orders (worker panel and admin Live orders)
-  SESSION_NOT_OPEN: 'This table was billed or closed in the meantime. The board is up to date now.',
+  SESSION_NOT_OPEN: 'This order was billed or closed in the meantime. The board is up to date now.',
   ORDER_NOT_PENDING: 'Someone already approved or rejected this order.',
   ORDER_NOT_ACCEPTED:
     "This order can't be changed: it's waiting for approval, was rejected or was removed.",
@@ -311,12 +311,13 @@ const MESSAGES: Record<string, Message> = {
   ORDERING_UNAVAILABLE:
     'New orders are paused while the subscription is inactive. Open tables can still be served.',
   ITEM_UNAVAILABLE: 'Some dishes are out of stock or no longer on the menu. We took them out.',
+  TAKEAWAY_NOT_BILLED: 'Make the bill first, then hand the order over.',
 
   // Billing
   ORDERS_WAITING: 'Approve or reject the waiting order first.',
-  NOTHING_TO_BILL: 'This table has nothing to bill. Close it without a bill instead.',
+  NOTHING_TO_BILL: 'This order has nothing to bill. Close it without a bill instead.',
   WAITER_REQUIRED: 'Assign a waiter before generating the bill.',
-  ALREADY_BILLED: 'This table was already billed.',
+  ALREADY_BILLED: 'This order was already billed.',
   BILL_CHANGED: 'The bill changed while you were checking it. Check the new total and try again.',
   BILL_VOID: 'This bill was voided.',
   BILL_ALREADY_PAID: 'A payment was already recorded for this bill.',
@@ -329,7 +330,7 @@ const MESSAGES: Record<string, Message> = {
       ? "New guests have opened this table, so it can't be reopened. Void the bill without reopening."
       : why === 'table_inactive'
         ? "This table is switched off, so it can't be reopened. Void the bill without reopening."
-        : 'The time to reopen this table has passed. Void the bill without reopening.',
+        : 'The time to reopen it has passed. Void the bill without reopening.',
 };
 
 export const GENERIC_ERROR = 'Something went wrong. Try again.';

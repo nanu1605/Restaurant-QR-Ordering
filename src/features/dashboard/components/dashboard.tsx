@@ -24,8 +24,8 @@ export function Dashboard() {
   const { data: sales } = useTodaySales();
 
   const openTables = board?.tables.filter((table) => table.session) ?? [];
-  const dishes = openTables.reduce((total, table) => {
-    const counts = statusCounts(table);
+  const dishes = [...openTables, ...(board?.takeaway ?? [])].reduce((total, place) => {
+    const counts = statusCounts(place);
     return total + counts.placed + counts.preparing + counts.ready;
   }, 0);
   const waiting = openTables.reduce(

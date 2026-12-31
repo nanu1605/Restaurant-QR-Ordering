@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, XIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 
 import { FoodTypeMark } from '@/components/shared/food-type-mark';
@@ -43,34 +43,63 @@ import { OptionsSheet } from '@/features/ordering/components/options-sheet';
 import { QuantityStepper } from '@/features/ordering/components/quantity-stepper';
 import { MAX_LINE_NOTE, MAX_ORDER_NOTE } from '@/features/ordering/limits';
 import { filterMenu } from '@/features/ordering/menu-filter';
+import type { PlaceOrderInput } from '@/features/ordering/schemas';
 import type { CustomerMenuItem } from '@/features/ordering/types';
 import { formatINR } from '@/lib/money';
 import { createClient } from '@/lib/supabase/browser';
 
-import { placeStaffOrder, type StaffOrderResult } from '../actions';
+import {
+  placeStaffOrder,
+  placeTakeawayOrder,
+  type PlacedTakeaway,
+  type PlaceResult,
+  type StaffOrder,
+} from '../actions';
 import { rememberOwnOrder } from '../alert-store';
-import type { Board, BoardTable } from '../board';
-import type { StaffOrderInput } from '../schemas';
+import type { Board, BoardTable, TakeawayOrder } from '../board';
 import { useStaffLang, useStaffStrings } from '../staff-lang';
 import { fetchStaffMenu } from '../staff-menu';
+import type { BoardMode } from './live-board';
+import { TakeawayPlaced } from './takeaway-placed';
+
+/** What the dishes are for: a table, an open takeaway order, or a new one (null). */
+export type OrderTarget =
+  { kind: 'table'; table: BoardTable } | { kind: 'takeaway'; order: TakeawayOrder | null };
 
 type AddDishesSheetProps = {
   board: Board;
-  /** Open while set; a free table gets "Add order", which opens a session. */
-  table: BoardTable | null;
+  mode: BoardMode;
+  /** Open while set. */
+  target: OrderTarget | null;
   onClose: () => void;
+  /** What takes the focus as it closes, if not what had it before. */
+  finalFocus?: RefObject<HTMLElement | null>;
 };
 
 /**
- * "Add dishes" / "Add order" (spec §13.2, §10.8): a compact menu picker that
- * places a new round with staff_place_order — never edits earlier rounds.
+ * "Add dishes", "Add order" and "New takeaway" (spec §13.2, §10.8;
+ * docs/DECISIONS.md P11-22): a compact menu picker that places a new round —
+ * it never edits earlier ones.
  */
-export function AddDishesSheet({ board, table, onClose }: AddDishesSheetProps) {
+export function AddDishesSheet({ board, mode, target, onClose, finalFocus }: AddDishesSheetProps) {
   const t = useStaffStrings();
   return (
-    <Sheet open={table !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" showCloseButton={false} className="w-full gap-0 sm:max-w-xl">
-        {table && <Picker key={table.id} board={board} table={table} onDone={onClose} />}
+    <Sheet open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        finalFocus={finalFocus}
+        className="w-full gap-0 sm:max-w-xl"
+      >
+        {target?.kind === 'table' && (
+          <TableOrder key={target.table.id} board={board} table={target.table} onDone={onClose} />
+        )}
+        {target?.kind === 'takeaway' &&
+          (target.order ? (
+            <TakeawayRound board={board} order={target.order} onDone={onClose} />
+          ) : (
+            <NewTakeaway board={board} mode={mode} onDone={onClose} />
+          ))}
         <SheetClose
           render={<Button variant="ghost" size="icon-touch" className="absolute top-2 right-2" />}
         >
@@ -82,9 +111,135 @@ export function AddDishesSheet({ board, table, onClose }: AddDishesSheetProps) {
   );
 }
 
+/** Another round for a table; a free one gets "Add order", which opens a session. */
+function TableOrder({
+  board,
+  table,
+  onDone,
+}: {
+  board: Board;
+  table: BoardTable;
+  onDone: () => void;
+}) {
+  const t = useStaffStrings();
+  const [sessionAtOpen] = useState(table.session?.id ?? null);
+  const heading = t.table(table.label);
+  const hasSession = table.session !== null;
+  const sessionChanged = (table.session?.id ?? null) !== sessionAtOpen;
+
+  function onPlaced({ roundNumber, assignedWaiterId }: StaffOrder) {
+    const nowMine =
+      assignedWaiterId !== null &&
+      assignedWaiterId === board.myWaiterId &&
+      !table.session?.assignedWaiterId;
+    toast.success(
+      roundNumber === 1 ? t.add.placedFirst(heading) : t.add.placedRound(roundNumber, heading),
+      { description: nowMine ? t.add.nowYours : undefined },
+    );
+    onDone();
+  }
+
+  return (
+    <Picker<StaffOrder>
+      title={`${hasSession ? t.drawer.addDishes : t.drawer.addOrder} · ${heading}`}
+      hint={hasSession ? t.add.toSession : t.add.toNewSession}
+      notice={sessionChanged ? t.add.changed(heading, sessionAtOpen !== null) : undefined}
+      canOrder={board.canOrder}
+      place={(input) => placeStaffOrder({ ...input, tableId: table.id })}
+      onPlaced={onPlaced}
+    />
+  );
+}
+
+/** Another round for a takeaway order that isn't billed yet. */
+function TakeawayRound({
+  board,
+  order,
+  onDone,
+}: {
+  board: Board;
+  order: TakeawayOrder;
+  onDone: () => void;
+}) {
+  const t = useStaffStrings();
+  const heading = t.takeaway.heading(order.tokenNumber);
+  return (
+    <Picker<PlacedTakeaway>
+      title={`${t.drawer.addDishes} · ${heading}`}
+      hint={t.add.toSession}
+      canOrder={board.canOrder}
+      place={(input) => placeTakeawayOrder({ ...input, sessionId: order.id })}
+      onPlaced={({ roundNumber }) => {
+        toast.success(t.add.placedRound(roundNumber, heading));
+        onDone();
+      }}
+    />
+  );
+}
+
+/** A new takeaway order: the picker, then its token, then perhaps the next order. */
+function NewTakeaway({
+  board,
+  mode,
+  onDone,
+}: {
+  board: Board;
+  mode: BoardMode;
+  onDone: () => void;
+}) {
+  const t = useStaffStrings();
+  const [placed, setPlaced] = useState<PlacedTakeaway | null>(null);
+  // From the second order on, the picker takes the focus from the New order button.
+  const [again, setAgain] = useState(false);
+
+  if (placed) {
+    return (
+      <TakeawayPlaced
+        placed={placed}
+        mode={mode}
+        onAnother={() => {
+          setPlaced(null);
+          setAgain(true);
+        }}
+        onDone={onDone}
+      />
+    );
+  }
+  return (
+    <Picker<PlacedTakeaway>
+      title={t.takeaway.newTitle}
+      hint={t.takeaway.newHint}
+      canOrder={board.canOrder}
+      place={(input) => placeTakeawayOrder({ ...input, sessionId: null })}
+      onPlaced={setPlaced}
+      focusTitle={again}
+    />
+  );
+}
+
 const price = (paise: number) => formatINR(paise, { fraction: 'auto' });
 
-function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onDone: () => void }) {
+type PickerProps<T extends { orderId: string }> = {
+  title: string;
+  hint: string;
+  /** What changed since the picker opened, e.g. the table was billed. */
+  notice?: string;
+  canOrder: boolean;
+  place: (input: PlaceOrderInput) => Promise<PlaceResult<T>>;
+  onPlaced: (placed: T) => void;
+  /** Takes the focus as it appears, when it replaces something else in the sheet. */
+  focusTitle?: boolean;
+};
+
+function Picker<T extends { orderId: string }>({
+  title,
+  hint,
+  notice,
+  canOrder,
+  place: placeOrder,
+  onPlaced,
+  focusTitle = false,
+}: PickerProps<T>) {
   const ids = useId();
   const queryClient = useQueryClient();
   const { restaurantId } = useLive();
@@ -94,9 +249,15 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
   const [search, setSearch] = useState('');
   // Made when the picker opens, kept across retries, so a retry never doubles the round.
   const [idempotencyKey, setIdempotencyKey] = useState(randomUuid);
-  const [sessionAtOpen] = useState(table.session?.id ?? null);
   const [error, setError] = useState<string | null>(null);
+  // The last try got no answer, so the order may be in. The key would bring back that order, not a
+  // changed one, so the same dishes go again before any more are picked.
+  const [unanswered, setUnanswered] = useState(false);
   const [sheetItem, setSheetItem] = useState<CustomerMenuItem | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (focusTitle) titleRef.current?.focus();
+  }, [focusTitle]);
 
   const menu = useQuery({
     // By language too: the names differ, and /admin/live shares the cache.
@@ -107,7 +268,7 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
 
   const place = useMutation({
     mutationKey: BOARD_MUTATION_KEY,
-    mutationFn: (input: StaffOrderInput): Promise<StaffOrderResult> => placeStaffOrder(input),
+    mutationFn: (input: PlaceOrderInput) => placeOrder(input),
     // A refetch already on its way could bring the new round back before this
     // device knows it placed it, and chime for its own order.
     onMutate: () => queryClient.cancelQueries({ queryKey: ['board'] }),
@@ -122,10 +283,7 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
     },
   });
 
-  const heading = t.table(table.label);
-  const hasSession = table.session !== null;
   const count = cartCount(cart);
-  const sessionChanged = (table.session?.id ?? null) !== sessionAtOpen;
   const shown = filterMenu(menu.data ?? [], search, false);
 
   function add(line: NewCartLine, quantity = 1, note = '') {
@@ -141,19 +299,21 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
 
   async function submit() {
     setError(null);
-    let result: StaffOrderResult;
+    let result: PlaceResult<T>;
     try {
       result = await place.mutateAsync({
-        tableId: table.id,
         idempotencyKey,
         lines: toOrderLines(cart),
         note: cart.note.trim() || null,
       });
     } catch (error) {
       // An older build: the refresh notice explains (docs/DECISIONS.md VPS-8).
-      if (!isUnrecognizedAction(error)) setError(t.network);
+      if (isUnrecognizedAction(error)) return;
+      setUnanswered(true);
+      setError(t.add.unanswered);
       return;
     }
+    setUnanswered(false);
     if (!result.ok) {
       if (result.unavailableLines?.length) {
         const { cart: next, removed } = removeLines(
@@ -169,35 +329,28 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
       return;
     }
 
-    const { roundNumber, assignedWaiterId } = result.data;
-    const nowMine =
-      assignedWaiterId !== null &&
-      assignedWaiterId === board.myWaiterId &&
-      !table.session?.assignedWaiterId;
-    toast.success(
-      roundNumber === 1 ? t.add.placedFirst(heading) : t.add.placedRound(roundNumber, heading),
-      { description: nowMine ? t.add.nowYours : undefined },
-    );
     setCart(EMPTY_CART);
     setIdempotencyKey(randomUuid());
-    onDone();
+    onPlaced(result.data);
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <SheetHeader className="gap-2 border-b border-line pr-14">
-        <SheetTitle className="text-xl font-bold text-ink">
-          {hasSession ? t.drawer.addDishes : t.drawer.addOrder} · {heading}
+        <SheetTitle
+          ref={titleRef}
+          tabIndex={-1}
+          className="text-xl font-bold text-ink focus-visible:outline-none"
+        >
+          {title}
         </SheetTitle>
-        <SheetDescription className="text-sm text-ink-muted">
-          {hasSession ? t.add.toSession : t.add.toNewSession}
-        </SheetDescription>
-        {sessionChanged && (
+        <SheetDescription className="text-sm text-ink-muted">{hint}</SheetDescription>
+        {notice && (
           <p
             role="status"
             className="rounded-md border border-attention px-3 py-2 text-sm text-ink"
           >
-            {t.add.changed(heading, sessionAtOpen !== null)}
+            {notice}
           </p>
         )}
         <div className="relative">
@@ -236,77 +389,83 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
             {search ? t.add.noMatch(search.trim()) : t.add.emptyMenu}
           </p>
         ) : (
-          shown.map((category) => (
-            <section key={category.id} aria-labelledby={`${ids}-${category.id}`} className="mb-4">
-              <h3
-                id={`${ids}-${category.id}`}
-                className="mb-1 text-sm font-semibold tracking-wide text-ink-muted"
-              >
-                {category.name}
-              </h3>
-              <ul className="flex flex-col">
-                {category.items.map((item) => (
-                  <MenuRow
-                    key={item.id}
-                    item={item}
-                    cart={cart}
-                    onAdd={add}
-                    onChoose={() => setSheetItem(item)}
-                    onSetCart={setCart}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))
+          <fieldset disabled={unanswered} role="presentation" className="min-w-0">
+            {shown.map((category) => (
+              <section key={category.id} aria-labelledby={`${ids}-${category.id}`} className="mb-4">
+                <h3
+                  id={`${ids}-${category.id}`}
+                  className="mb-1 text-sm font-semibold tracking-wide text-ink-muted"
+                >
+                  {category.name}
+                </h3>
+                <ul className="flex flex-col">
+                  {category.items.map((item) => (
+                    <MenuRow
+                      key={item.id}
+                      item={item}
+                      cart={cart}
+                      onAdd={add}
+                      onChoose={() => setSheetItem(item)}
+                      onSetCart={setCart}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </fieldset>
         )}
       </div>
 
       <div className="flex max-h-[45dvh] flex-col gap-3 overflow-y-auto border-t border-line bg-surface p-4">
         {cart.lines.length > 0 && (
-          <ul aria-label={t.add.thisRound} className="flex flex-col gap-2">
-            {cart.lines.map((line) => {
-              const key = lineKey(line);
-              const name = lineLabel(line);
-              return (
-                <li key={key} className="flex flex-col gap-1.5 rounded-lg border border-line p-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-2 text-base text-ink">
-                      <FoodTypeMark
-                        type={line.foodType}
-                        size="sm"
-                        label={t.foodType[line.foodType]}
+          <fieldset
+            disabled={unanswered}
+            role="presentation"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <ul aria-label={t.add.thisRound} className="flex flex-col gap-2">
+              {cart.lines.map((line) => {
+                const key = lineKey(line);
+                const name = lineLabel(line);
+                return (
+                  <li key={key} className="flex flex-col gap-1.5 rounded-lg border border-line p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2 text-base text-ink">
+                        <FoodTypeMark
+                          type={line.foodType}
+                          size="sm"
+                          label={t.foodType[line.foodType]}
+                        />
+                        <span className="min-w-0 break-words">{name}</span>
+                      </span>
+                      <QuantityStepper
+                        value={line.quantity}
+                        onChange={(quantity) => setCart(setLineQuantity(cart, key, quantity))}
+                        itemName={name}
                       />
-                      <span className="min-w-0 break-words">{name}</span>
-                    </span>
-                    <QuantityStepper
-                      value={line.quantity}
-                      onChange={(quantity) => setCart(setLineQuantity(cart, key, quantity))}
-                      itemName={name}
+                    </div>
+                    <Input
+                      aria-label={t.add.noteFor(name)}
+                      placeholder={t.add.notePlaceholder}
+                      value={line.note}
+                      maxLength={MAX_LINE_NOTE}
+                      onChange={(event) => setCart(setLineNote(cart, key, event.target.value))}
+                      className="h-11 text-sm"
                     />
-                  </div>
-                  <Input
-                    aria-label={t.add.noteFor(name)}
-                    placeholder={t.add.notePlaceholder}
-                    value={line.note}
-                    maxLength={MAX_LINE_NOTE}
-                    onChange={(event) => setCart(setLineNote(cart, key, event.target.value))}
-                    className="h-11 text-sm"
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {cart.lines.length > 0 && (
-          <Textarea
-            aria-label={t.add.roundNote}
-            placeholder={t.add.roundNotePlaceholder}
-            value={cart.note}
-            maxLength={MAX_ORDER_NOTE}
-            onChange={(event) => setCart(setOrderNote(cart, event.target.value))}
-            rows={1}
-            className="text-sm"
-          />
+                  </li>
+                );
+              })}
+            </ul>
+            <Textarea
+              aria-label={t.add.roundNote}
+              placeholder={t.add.roundNotePlaceholder}
+              value={cart.note}
+              maxLength={MAX_ORDER_NOTE}
+              onChange={(event) => setCart(setOrderNote(cart, event.target.value))}
+              rows={1}
+              className="text-sm"
+            />
+          </fieldset>
         )}
 
         {error && (
@@ -314,7 +473,7 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
             {error}
           </p>
         )}
-        {!board.canOrder && <p className="text-sm text-ink-muted">{t.drawer.paused}</p>}
+        {!canOrder && <p className="text-sm text-ink-muted">{t.drawer.paused}</p>}
 
         <div className="flex items-center justify-between gap-3">
           <span aria-live="polite" className="text-base font-semibold text-ink tabular-nums">
@@ -325,7 +484,7 @@ function Picker({ board, table, onDone }: { board: Board; table: BoardTable; onD
           <Button
             size="touch"
             onClick={() => void submit()}
-            disabled={count === 0 || place.isPending || !board.canOrder}
+            disabled={count === 0 || place.isPending || !canOrder}
           >
             {place.isPending ? t.add.placing : t.add.place}
           </Button>

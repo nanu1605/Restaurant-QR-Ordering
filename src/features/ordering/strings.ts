@@ -148,6 +148,9 @@ const en = {
     },
     placing: 'Placing order…',
     place: 'Place order',
+    /** The reply was lost, so the same order goes again before anything in it can change. */
+    unanswered:
+      'No answer came back, so your order may already be in. Press Place order again to make sure: it won’t go twice.',
     each: (price: string) => `${price} each`,
     dishNoteExample: 'e.g. less spicy',
     noteFor: (dish: string) => `Note for ${dish}`,
@@ -316,6 +319,8 @@ const hi: Strings = {
     },
     placing: 'ऑर्डर भेजा जा रहा है…',
     place: 'ऑर्डर करें',
+    unanswered:
+      'कोई जवाब नहीं मिला, इसलिए हो सकता है आपका ऑर्डर पहुँच चुका हो। पक्का करने के लिए “ऑर्डर करें” फिर दबाएँ, यह दो बार नहीं जाएगा।',
     each: (price) => `${price} प्रति आइटम`,
     dishNoteExample: 'जैसे, कम तीखा',
     noteFor: (dish) => `${dish} के लिए नोट`,

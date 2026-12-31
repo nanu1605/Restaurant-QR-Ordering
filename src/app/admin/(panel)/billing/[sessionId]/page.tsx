@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Bill builder for one open table (spec §13.3 Billing). A billed table opens its bill. */
+/** Bill builder for an open table or takeaway order (spec §13.3). A billed one opens its bill. */
 export default async function BillBuilderPage({ params }: PageProps<'/admin/billing/[sessionId]'>) {
   await requireMember(ADMIN_PANEL_ROLES);
   const { sessionId } = await params;
@@ -34,7 +34,7 @@ export default async function BillBuilderPage({ params }: PageProps<'/admin/bill
         actions={
           <Link
             href="/admin/billing"
-            className={buttonVariants({ variant: 'outline', size: 'lg' })}
+            className={buttonVariants({ variant: 'outline', size: 'touch' })}
           >
             <ArrowLeft aria-hidden /> Billing
           </Link>

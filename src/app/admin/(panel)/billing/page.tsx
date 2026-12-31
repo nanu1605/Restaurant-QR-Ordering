@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   title: 'Billing',
 };
 
-/** Billing (spec §13.3): open tables, each with its running total, ready to bill. */
+/** Billing (spec §13.3): open tables and takeaway orders, each with its running total, to bill. */
 export default async function BillingPage() {
   const membership = await requireMember(ADMIN_PANEL_ROLES);
   const queryClient = getQueryClient();
@@ -25,7 +25,7 @@ export default async function BillingPage() {
     <HydrationBoundary state={dehydrate(queryClient)}>
       <PageHeader
         title="Billing"
-        description="Open tables with their running totals. Choose one to generate its bill."
+        description="Open tables and takeaway orders with their running totals. Choose one to generate its bill."
       />
       <BillingSessionsList />
     </HydrationBoundary>

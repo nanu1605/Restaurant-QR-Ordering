@@ -37,8 +37,8 @@ import { ORDER_ITEM_STATUS_LABELS } from '@/lib/order-status';
 import { MAX_REASON } from '@/features/orders/schemas';
 
 import { generateBill } from '../actions';
-import { type BillDraft, type DiscountChoice, type DiscountType, lineName } from '../bill';
-import { discountValue } from '../schemas';
+import { type BillChoice, type BillDraft, type DiscountType, lineName } from '../bill';
+import { discountValue, PACKING_CHARGE_ERROR, packingCharge, packingChargeText } from '../schemas';
 import { useBillDraft, useDebounced } from '../use-billing';
 import { BillTotalsList } from './bill-totals';
 
@@ -53,7 +53,9 @@ const DISCOUNT_OPTIONS: { value: DiscountType; label: string }[] = [
 /**
  * The bill builder (spec §13.3 Billing, §10.5): the table's waiter, blockers,
  * read-only lines, discount and service charge with a live preview from the
- * database, then Generate bill with a confirmation.
+ * database, then Generate bill with a confirmation. A takeaway order has a
+ * packing charge instead of the waiter and the service charge
+ * (docs/DECISIONS.md P11-22).
  */
 export function BillBuilder({ sessionId }: { sessionId: string }) {
   const router = useRouter();
@@ -63,6 +65,8 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
   const [reason, setReason] = useState('');
   // Never added by default: the guest has to agree to it (docs/DECISIONS.md P11-21).
   const [applyServiceCharge, setApplyServiceCharge] = useState(false);
+  // As typed; null until then, for the restaurant's usual packing charge.
+  const [packing, setPacking] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [generating, setGenerating] = useState(false);
   // Billing needs the server, and dish moves still waiting go first (spec §19 Phase 9).
@@ -70,14 +74,22 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
   const movesWaiting = useIsMutating({ mutationKey: QUEUED_MUTATION_KEY }) > 0;
 
   const typedValue = discountValue(discountType, amount);
+  const typedPacking = packing === null ? null : packingCharge(packing);
+  const packingInvalid = packing !== null && typedPacking === null;
   // A plain string, so the debounce only restarts when the choice changes.
-  const choiceKey = `${discountType}:${typedValue ?? 0}:${applyServiceCharge}`;
+  const choiceKey = [
+    discountType,
+    typedValue ?? 0,
+    applyServiceCharge,
+    packing === null ? 'usual' : (typedPacking ?? 0),
+  ].join(':');
   const settledKey = useDebounced(choiceKey, PREVIEW_DELAY_MS);
-  const [settledType, settledValue, settledCharge] = settledKey.split(':');
-  const choice: DiscountChoice = {
+  const [settledType, settledValue, settledCharge, settledPacking] = settledKey.split(':');
+  const choice: BillChoice = {
     type: settledType as DiscountType,
     value: Number(settledValue),
     applyServiceCharge: settledCharge === 'true',
+    packingChargePaise: settledPacking === 'usual' ? null : Number(settledPacking),
   };
   const draftQuery = useBillDraft(sessionId, choice);
   const draft = draftQuery.data;
@@ -99,7 +111,7 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
     return (
       <EmptyState
         icon={AlertTriangle}
-        title={failureCode === 'ALREADY_BILLED' ? 'This table was billed' : 'This table is closed'}
+        title={failureCode === 'ALREADY_BILLED' ? 'This order was billed' : 'This order is closed'}
         description="There is nothing left to bill here."
         action={
           <Link
@@ -133,6 +145,7 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
   }
 
   const heading = tableHeading(draft.session.tableLabel);
+  const takeaway = draft.session.orderType === 'takeaway';
   const amountInvalid = discountType !== 'none' && typedValue === null;
   const needsReason = discountType !== 'none' && (typedValue ?? 0) > 0 && !reason.trim();
   // Stale only while the preview doesn't match the choice yet; background
@@ -142,6 +155,7 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
   const canGenerate =
     !blocked &&
     !amountInvalid &&
+    !packingInvalid &&
     !needsReason &&
     !previewStale &&
     !generating &&
@@ -160,6 +174,7 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
         discountValue: choice.value,
         discountReason: reason,
         applyServiceCharge: choice.applyServiceCharge,
+        packingChargePaise: choice.packingChargePaise,
         expectedGrandTotalPaise: shownTotal,
       });
     } catch (error) {
@@ -184,7 +199,7 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex flex-col gap-4">
-        <WaiterRow draft={draft} />
+        {!takeaway && <WaiterRow draft={draft} />}
         <Blockers draft={draft} />
         <section
           aria-labelledby={`${ids}-lines`}
@@ -314,7 +329,31 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
           )}
         </fieldset>
 
-        {draft.settings.serviceChargeEnabled && (
+        {takeaway && (
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+              Packing charge (₹)
+              <Input
+                inputMode="decimal"
+                value={packing ?? packingChargeText(draft.settings.packingChargePaise)}
+                onChange={(event) => setPacking(event.target.value)}
+                aria-invalid={packingInvalid ? true : undefined}
+                aria-describedby={`${ids}-packing`}
+                className="h-11 text-base"
+              />
+            </label>
+            {packingInvalid && (
+              <p role="alert" className="text-sm font-medium text-status-void">
+                {PACKING_CHARGE_ERROR}
+              </p>
+            )}
+            <p id={`${ids}-packing`} className="text-sm text-ink-muted">
+              Usual amount from Settings. Change or clear it if needed.
+            </p>
+          </div>
+        )}
+
+        {!takeaway && draft.settings.serviceChargeEnabled && (
           <label className="flex min-h-11 cursor-pointer items-start gap-3 text-base text-ink">
             <Checkbox
               checked={applyServiceCharge}
@@ -358,7 +397,7 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
               onClick={() => void generate()}
               disabled={generating || previewStale}
             >
-              {draft.unserved.length > 0 ? 'Bill anyway' : 'Generate bill'}
+              {!takeaway && draft.unserved.length > 0 ? 'Bill anyway' : 'Generate bill'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -368,14 +407,17 @@ export function BillBuilder({ sessionId }: { sessionId: string }) {
 }
 
 function GenerateConfirmation({ draft, heading }: { draft: BillDraft; heading: string }) {
+  const takeaway = draft.session.orderType === 'takeaway';
   const unservedCount = draft.unserved.reduce((sum, dish) => sum + dish.quantity, 0);
-  if (unservedCount === 0) {
+  if (takeaway || unservedCount === 0) {
     return (
       <AlertDialogHeader>
         <AlertDialogTitle>Generate the bill for {heading}?</AlertDialogTitle>
         <AlertDialogDescription>
-          The total is <Money paise={draft.totals.grandTotalPaise} />. The table becomes free for
-          the next guests.
+          The total is <Money paise={draft.totals.grandTotalPaise} />.{' '}
+          {takeaway
+            ? 'The kitchen keeps working on the order until it is handed over.'
+            : 'The table becomes free for the next guests.'}
         </AlertDialogDescription>
       </AlertDialogHeader>
     );
@@ -447,7 +489,11 @@ function Blockers({ draft }: { draft: BillDraft }) {
   }
   if (draft.waiterRequired) notes.push('Assign a waiter before generating the bill.');
   if (draft.lines.length === 0 && draft.waitingCount === 0) {
-    notes.push('This table has nothing to bill. Close it without a bill on Live orders instead.');
+    notes.push(
+      draft.session.orderType === 'takeaway'
+        ? 'This order has nothing to bill. Cancel it on Live orders instead.'
+        : 'This table has nothing to bill. Close it without a bill on Live orders instead.',
+    );
   }
   if (notes.length === 0) return null;
   return (

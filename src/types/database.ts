@@ -306,6 +306,8 @@ export type Database = {
           invoice_number: string
           invoice_seq: number
           line_items: Json
+          order_type: Database["public"]["Enums"]["order_type"]
+          packing_charge_paise: number
           paid_at: string | null
           payment_status: Database["public"]["Enums"]["payment_status"]
           prices_include_tax: boolean
@@ -322,6 +324,7 @@ export type Database = {
           subtotal_paise: number
           table_label_snapshot: string
           taxable_paise: number
+          token_number: number | null
           total_tax_paise: number
           updated_at: string
           void_reason: string | null
@@ -348,6 +351,8 @@ export type Database = {
           invoice_number: string
           invoice_seq: number
           line_items: Json
+          order_type?: Database["public"]["Enums"]["order_type"]
+          packing_charge_paise?: number
           paid_at?: string | null
           payment_status?: Database["public"]["Enums"]["payment_status"]
           prices_include_tax: boolean
@@ -364,6 +369,7 @@ export type Database = {
           subtotal_paise: number
           table_label_snapshot: string
           taxable_paise: number
+          token_number?: number | null
           total_tax_paise?: number
           updated_at?: string
           void_reason?: string | null
@@ -390,6 +396,8 @@ export type Database = {
           invoice_number?: string
           invoice_seq?: number
           line_items?: Json
+          order_type?: Database["public"]["Enums"]["order_type"]
+          packing_charge_paise?: number
           paid_at?: string | null
           payment_status?: Database["public"]["Enums"]["payment_status"]
           prices_include_tax?: boolean
@@ -406,6 +414,7 @@ export type Database = {
           subtotal_paise?: number
           table_label_snapshot?: string
           taxable_paise?: number
+          token_number?: number | null
           total_tax_paise?: number
           updated_at?: string
           void_reason?: string | null
@@ -1216,6 +1225,7 @@ export type Database = {
           sessions_billed: number
           split_bills: number
           staff_orders: number
+          takeaway_bills: number
           tax_paise: number
           waiter_bills: number
         }
@@ -1240,6 +1250,7 @@ export type Database = {
           sessions_billed?: number
           split_bills?: number
           staff_orders?: number
+          takeaway_bills?: number
           tax_paise?: number
           waiter_bills?: number
         }
@@ -1264,6 +1275,7 @@ export type Database = {
           sessions_billed?: number
           split_bills?: number
           staff_orders?: number
+          takeaway_bills?: number
           tax_paise?: number
           waiter_bills?: number
         }
@@ -2537,6 +2549,7 @@ export type Database = {
           logo_path: string | null
           max_tables_per_waiter: number
           name: string
+          packing_charge_paise: number
           paper_width: Database["public"]["Enums"]["paper_width"]
           phone: string | null
           pincode: string | null
@@ -2579,6 +2592,7 @@ export type Database = {
           logo_path?: string | null
           max_tables_per_waiter?: number
           name: string
+          packing_charge_paise?: number
           paper_width?: Database["public"]["Enums"]["paper_width"]
           phone?: string | null
           pincode?: string | null
@@ -2621,6 +2635,7 @@ export type Database = {
           logo_path?: string | null
           max_tables_per_waiter?: number
           name?: string
+          packing_charge_paise?: number
           paper_width?: Database["public"]["Enums"]["paper_width"]
           phone?: string | null
           pincode?: string | null
@@ -3464,13 +3479,18 @@ export type Database = {
           closed_at: string | null
           closed_by: string | null
           created_at: string
-          dining_table_id: string
+          dining_table_id: string | null
+          handed_over_at: string | null
+          handed_over_by: string | null
           id: string
           is_approved: boolean
           opened_at: string
+          order_type: Database["public"]["Enums"]["order_type"]
           restaurant_id: string
           status: Database["public"]["Enums"]["session_status"]
           table_label_snapshot: string
+          token_date: string | null
+          token_number: number | null
           updated_at: string
         }
         Insert: {
@@ -3484,13 +3504,18 @@ export type Database = {
           closed_at?: string | null
           closed_by?: string | null
           created_at?: string
-          dining_table_id: string
+          dining_table_id?: string | null
+          handed_over_at?: string | null
+          handed_over_by?: string | null
           id?: string
           is_approved?: boolean
           opened_at?: string
+          order_type?: Database["public"]["Enums"]["order_type"]
           restaurant_id: string
           status?: Database["public"]["Enums"]["session_status"]
           table_label_snapshot: string
+          token_date?: string | null
+          token_number?: number | null
           updated_at?: string
         }
         Update: {
@@ -3504,13 +3529,18 @@ export type Database = {
           closed_at?: string | null
           closed_by?: string | null
           created_at?: string
-          dining_table_id?: string
+          dining_table_id?: string | null
+          handed_over_at?: string | null
+          handed_over_by?: string | null
           id?: string
           is_approved?: boolean
           opened_at?: string
+          order_type?: Database["public"]["Enums"]["order_type"]
           restaurant_id?: string
           status?: Database["public"]["Enums"]["session_status"]
           table_label_snapshot?: string
+          token_date?: string | null
+          token_number?: number | null
           updated_at?: string
         }
         Relationships: [
@@ -4460,6 +4490,7 @@ export type Database = {
           p_discount_type: Database["public"]["Enums"]["discount_type"]
           p_discount_value: number
           p_expected_grand_total_paise?: number
+          p_packing_charge_paise?: number
           p_session_id: string
         }
         Returns: Json
@@ -4491,6 +4522,7 @@ export type Database = {
           p_apply_service_charge: boolean
           p_discount_type: Database["public"]["Enums"]["discount_type"]
           p_discount_value: number
+          p_packing_charge_paise?: number
           p_session_id: string
         }
         Returns: Json
@@ -5207,6 +5239,7 @@ export type Database = {
         Returns: Json
       }
       staff_get_board: { Args: never; Returns: Json }
+      staff_hand_over: { Args: { p_session_id: string }; Returns: Json }
       staff_mark_order_served: { Args: { p_order_id: string }; Returns: Json }
       staff_move_session: {
         Args: { p_session_id: string; p_target_table_id: string }
@@ -5218,6 +5251,15 @@ export type Database = {
           p_idempotency_key: string
           p_items: Json
           p_note?: string
+        }
+        Returns: Json
+      }
+      staff_place_takeaway: {
+        Args: {
+          p_idempotency_key: string
+          p_items: Json
+          p_note?: string
+          p_session_id?: string
         }
         Returns: Json
       }
@@ -5363,6 +5405,7 @@ export type Database = {
         | "removed"
       order_placed_via: "customer" | "staff"
       order_status: "pending_approval" | "accepted" | "rejected" | "removed"
+      order_type: "dine_in" | "takeaway"
       paper_width: "58mm" | "80mm"
       payment_mode: "cash" | "upi" | "card" | "other"
       payment_status: "unpaid" | "paid"
@@ -5536,6 +5579,7 @@ export const Constants = {
       ],
       order_placed_via: ["customer", "staff"],
       order_status: ["pending_approval", "accepted", "rejected", "removed"],
+      order_type: ["dine_in", "takeaway"],
       paper_width: ["58mm", "80mm"],
       payment_mode: ["cash", "upi", "card", "other"],
       payment_status: ["unpaid", "paid"],

@@ -12,6 +12,7 @@ import { formatClockTime, tableHeading } from '@/features/ordering/format';
 import { ReasonDialog } from '@/features/orders/components/reason-dialog';
 
 import { voidBill } from '../actions';
+import type { OrderType } from '../bill';
 import { focusBillStatus } from './record-payment-dialog';
 import { VOID_REASONS } from '../schemas';
 
@@ -19,19 +20,22 @@ type VoidBillDialogProps = {
   billId: string;
   invoiceNumber: string;
   tableLabel: string;
-  /** Set while the table can be reopened: the end of the reopen window. */
+  orderType: OrderType;
+  /** Set while the table or takeaway order can be reopened: the end of the reopen window. */
   reopenUntil: string | null;
   timezone: string;
 };
 
 /**
  * Void bill (spec §13.3 Bill detail, §10.1): a reason, and "Reopen table to
- * add items" only while the reopen window is open and the table is free.
+ * add items" only while the reopen window is open and the table is free. A
+ * takeaway order has no table to be taken.
  */
 export function VoidBillDialog({
   billId,
   invoiceNumber,
   tableLabel,
+  orderType,
   reopenUntil,
   timezone,
 }: VoidBillDialogProps) {
@@ -39,6 +43,8 @@ export function VoidBillDialog({
   const [open, setOpen] = useState(false);
   const [reopen, setReopen] = useState(false);
   const heading = tableHeading(tableLabel);
+  const takeaway = orderType === 'takeaway';
+  const what = takeaway ? 'order' : 'table';
   const offline = useOffline();
 
   return (
@@ -59,8 +65,8 @@ export function VoidBillDialog({
         onOpenChange={setOpen}
         title={`Void ${invoiceNumber}?`}
         description="The number stays used and the bill shows as VOID in Total orders. Payments on it are voided too."
-        presets={VOID_REASONS}
-        confirmLabel={reopen ? 'Void and reopen table' : 'Void bill'}
+        presets={takeaway ? VOID_REASONS.filter((r) => r !== 'Wrong table') : VOID_REASONS}
+        confirmLabel={reopen ? `Void and reopen ${what}` : 'Void bill'}
         destructive
         onConfirm={async (reason) => {
           let result: Awaited<ReturnType<typeof voidBill>>;
@@ -95,9 +101,9 @@ export function VoidBillDialog({
               className="mt-0.5"
             />
             <span className="flex flex-col gap-0.5">
-              Reopen table to add items
+              Reopen {what} to add items
               <span className="text-sm text-ink-muted">
-                {heading} opens again with its orders. Possible until{' '}
+                {heading} opens again with its {takeaway ? 'dishes' : 'orders'}. Possible until{' '}
                 {formatClockTime(reopenUntil, timezone)}.
               </span>
             </span>

@@ -108,6 +108,10 @@ const data: ExportData = {
       subtotal_paise: 56000,
       discount_paise: 0,
       service_charge_paise: 0,
+      order_type: 'takeaway',
+      token_number: 23,
+      table_label_snapshot: 'Takeaway 23',
+      packing_charge_paise: 1250,
       taxable_paise: 56000,
       cgst_paise: 1400,
       sgst_paise: 1400,
@@ -177,6 +181,14 @@ describe('what an export holds (SA-93)', () => {
     expect(bills).toContain('INV/1');
     expect(bills).toContain('588.00');
     expect(JSON.parse(billsJson!)[0].grand_total_paise).toBe(58800);
+    // Each value under its own heading.
+    const [headings, billRow] = bills!.split('\r\n').map((row) => row.split(','));
+    const cell = (heading: string) => billRow![headings!.indexOf(heading)];
+    expect(cell('Order type')).toBe('takeaway');
+    expect(cell('Token')).toBe('23');
+    expect(cell('Table')).toBe('Takeaway 23');
+    expect(cell('Packing charge')).toBe('12.50');
+    expect(cell('Taxable')).toBe('560.00');
     expect(rest['orders.csv']).toContain('2026-11-01 00:00');
     expect(rest['orders.csv']).toContain('T1');
     expect(rest['bill_payments.csv']).toContain('INV/1,upi,588.00');

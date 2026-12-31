@@ -44,6 +44,10 @@ its migrations.
   live board's direct Supabase reads run the old browser code against the new build, so keep the
   JSON of `/t/<token>/session` and `/super/alerts`, and the tables the board reads, additive, like
   migrations (VPS-11).
+- **Once, after the release that brings takeaway** (docs/DECISIONS.md P11-22): every kitchen and staff
+  screen opened before it has to be reloaded before the first takeaway order. Until someone taps a
+  dish there, such a page runs the older code, which shows tables only: the order is stored and the
+  guest has a token, but the kitchen doesn't see it. Tell each restaurant as the release goes out.
 - The worker panel, the live board (`/admin/live`) and guests' phones refresh by themselves on their
   next tap: the guest's cart and the kitchen's dish moves are kept, and anything else is tapped
   again (a guest's second Place order reuses the first order's key, so a reply lost in the deploy
@@ -328,7 +332,12 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
-  Two exceptions, both when going back to `v1.4.2` or older. It has no page for bill links
+  One exception when going back to `v1.5.0` or older: it has no takeaway (docs/DECISIONS.md P11-22).
+  Orders with a token stay in the database, but that build lists them only under Billing, as
+  "Takeaway 23"; the boards and the kitchen don't show them. Their bills have the right total, with
+  the packing charge in it but no line that says so. Restaurants that use takeaway have to finish
+  those orders from Billing until a newer build is back.
+  Two more when going back to `v1.4.2` or older. It has no page for bill links
   (docs/DECISIONS.md P11-20): those already sent say "Page not found" until a newer build is back.
   And it can't draw MenuMesh's own tax invoices and credit notes issued since, whose layout is newer
   (SA-119). They are issued and numbered as usual, but their PDFs, downloads and emails wait until a
@@ -3997,16 +4006,14 @@ its products: the same company, PAN and GSTIN, with menumesh.in an approved webs
   matching no payment" (over ₹10 and a day old); dismiss each as not MenuMesh's. Record from
   Razorpay refuses that product's payments (not in rupees, or not from a MenuMesh subscription or
   link).
-- On 9 December it used neither Subscriptions nor payment links. A payment link without a
-  `restaurant_id` note, which every link MenuMesh sends has, isn't MenuMesh's: one of that
-  product's, or one made by hand in the Dashboard. Its `payment_link.paid` event is stored on
+- It sells subscriptions since December 2026. A payment link or a subscription without a
+  `restaurant_id` note, which every one MenuMesh makes has, isn't MenuMesh's: one of that
+  product's, or a link made by hand in the Dashboard. Its events are stored on
   `/super` → **Webhooks** as processed and ignored, with no payment and no invoice
-  (docs/DECISIONS.md SA-114). One stored as failed before that change was released
-  (`INVALID_INPUT`) is cleared with its **Reprocess**: the toast says `Reprocessed: ignored`, the
-  event shows Processed, and it leaves Home's Needs attention. That product's subscription events,
-  if it starts using Subscriptions, are still stored as failed (`RESTAURANT_NOT_FOUND`: no
-  MenuMesh autopay or restaurant matches them), on Home's Needs attention with only a snooze to
-  hide them (SA-114 says why).
+  (docs/DECISIONS.md SA-114, SA-120). One stored as failed before that change was released
+  (`INVALID_INPUT` for a link, `RESTAURANT_NOT_FOUND` for a subscription) is cleared with its
+  **Reprocess**: the toast says `Reprocessed: ignored`, the event shows Processed, and it leaves
+  Home's Needs attention.
 - Razorpay settles both products' money together; the CA's monthly export lists only MenuMesh's
   invoices.
 

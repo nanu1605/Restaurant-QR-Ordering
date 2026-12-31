@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  fetchBillDraft,
   halfRateLabel,
   lineName,
   parseBillDetail,
@@ -15,7 +16,10 @@ import {
   cashChange,
   checkPayments,
   discountValue,
+  filterParams,
   generateBillSchema,
+  packingCharge,
+  packingChargeText,
   readTotalOrdersParams,
   totalOrdersFilters,
 } from '@/features/billing/schemas';
@@ -75,6 +79,30 @@ describe('discountValue', () => {
   });
 });
 
+// docs/DECISIONS.md P11-22.
+describe('packingCharge', () => {
+  it('reads rupees up to 10,000, and an empty box as none', () => {
+    expect(packingCharge('10')).toBe(1000);
+    expect(packingCharge(' 12.5 ')).toBe(1250);
+    expect(packingCharge('')).toBe(0);
+    expect(packingCharge('  ')).toBe(0);
+    expect(packingCharge('0')).toBe(0);
+    expect(packingCharge('10000')).toBe(1_000_000);
+  });
+
+  it('is null for anything else', () => {
+    for (const text of ['10000.01', '-5', '1.234', 'ten', '₹10']) {
+      expect(packingCharge(text), text).toBeNull();
+    }
+  });
+
+  it('fills the box as someone would type it', () => {
+    expect(packingChargeText(1000)).toBe('10');
+    expect(packingChargeText(1250)).toBe('12.50');
+    expect(packingChargeText(0)).toBe('');
+  });
+});
+
 describe('generateBillSchema', () => {
   const base = {
     sessionId: '11111111-1111-4111-8111-111111111111',
@@ -100,6 +128,16 @@ describe('generateBillSchema', () => {
   it('needs a reason for a discount and caps percentages at 100%', () => {
     expect(generateBillSchema.safeParse({ ...base, discountReason: '  ' }).success).toBe(false);
     expect(generateBillSchema.safeParse({ ...base, discountValue: 10001 }).success).toBe(false);
+  });
+
+  it('takes a packing charge up to ₹10,000, or none said for the usual one', () => {
+    expect(generateBillSchema.parse(base).packingChargePaise).toBeNull();
+    const packing = (packingChargePaise: number | null) =>
+      generateBillSchema.safeParse({ ...base, packingChargePaise });
+    expect(packing(0).data?.packingChargePaise).toBe(0);
+    expect(packing(1_000_000).success).toBe(true);
+    expect(packing(1_000_001).success).toBe(false);
+    expect(packing(-1).success).toBe(false);
   });
 });
 
@@ -175,6 +213,15 @@ describe('total orders filters', () => {
       view: 'closed_unbilled',
       page: 3,
     });
+  });
+
+  it('tells dine-in from takeaway, in the URL and back', () => {
+    expect(totalOrdersFilters({ type: 'takeaway' })).toEqual({ order_type: 'takeaway' });
+    expect(totalOrdersFilters({ type: 'dine-in' })).toEqual({ order_type: 'dine_in' });
+    expect(totalOrdersFilters({ type: 'dine_in' })).toEqual({});
+    expect(filterParams({ order_type: 'dine_in' }).type).toBe('dine-in');
+    expect(filterParams({ order_type: 'takeaway' }).type).toBe('takeaway');
+    expect(filterParams({}).type).toBeUndefined();
   });
 
   it('drops anything malformed', () => {
@@ -336,6 +383,55 @@ describe('bill parsers', () => {
     expect(draft.totals.grandTotalPaise).toBe(66200);
     expect(draft.settings.serviceChargeEnabled).toBe(false);
     expect(draft.waiterRequired).toBe(true);
+    // Nothing said about takeaway: a table's, without a packing charge.
+    expect(draft.session.orderType).toBe('dine_in');
+    expect(draft.totals.packingChargePaise).toBe(0);
+    expect(draft.settings.packingChargePaise).toBe(0);
+  });
+
+  it('parses and asks for a takeaway draft, with the usual packing charge or another', async () => {
+    const json = {
+      session: {
+        id: 's23',
+        table_label: 'Takeaway 23',
+        opened_at: '2026-09-17T11:00:00+05:30',
+        order_type: 'takeaway',
+        token_number: 23,
+      },
+      waiter: null,
+      waiter_required: false,
+      waiting_count: 0,
+      unserved: [],
+      lines: [line],
+      document_type: 'tax_invoice',
+      discount_type: 'none',
+      discount_value: 0,
+      apply_service_charge: false,
+      packing_charge_paise: 2000,
+      settings: {
+        gst_mode: 'regular',
+        gst_rate_bps: 500,
+        prices_include_tax: false,
+        service_charge_enabled: true,
+        service_charge_bps: 500,
+        packing_charge_paise: 1000,
+        discounts: true,
+      },
+      totals: { ...totals, packing_charge_paise: 2000 },
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: json, error: null });
+    const choice = { type: 'none' as const, value: 0, applyServiceCharge: false };
+    const draft = await fetchBillDraft({ rpc } as never, 's23', {
+      ...choice,
+      packingChargePaise: 2000,
+    });
+    expect(draft.session.orderType).toBe('takeaway');
+    expect(draft.totals.packingChargePaise).toBe(2000);
+    expect(draft.settings.packingChargePaise).toBe(1000);
+    expect(rpc.mock.lastCall![1]).toMatchObject({ p_packing_charge_paise: 2000 });
+    // The database fills in the restaurant's usual one.
+    await fetchBillDraft({ rpc } as never, 's23', { ...choice, packingChargePaise: null });
+    expect(rpc.mock.lastCall![1].p_packing_charge_paise).toBeUndefined();
   });
 
   it('parses a stored bill with payments, audit and reopen state', () => {
@@ -376,6 +472,38 @@ describe('bill parsers', () => {
     expect(detail.payments[0]?.amountPaise).toBe(66200);
     expect(detail.reopen.allowed).toBe(true);
     expect(detail.splitPayments).toBe(false);
+    // From before takeaway.
+    expect(detail.bill).toMatchObject({
+      orderType: 'dine_in',
+      tokenNumber: null,
+      packingChargePaise: 0,
+    });
+    expect(detail.session.handedOverAt).toBeNull();
+  });
+
+  it('parses a takeaway bill, handed over', () => {
+    const detail = parseBillDetail({
+      ...stored,
+      bill: {
+        ...document,
+        table_label: 'Takeaway 23',
+        order_type: 'takeaway',
+        token_number: 23,
+        waiter_name: null,
+        packing_charge_paise: 2000,
+      },
+      session: {
+        ...stored.session,
+        order_type: 'takeaway',
+        handed_over_at: '2026-09-17T12:04:00+05:30',
+      },
+    });
+    expect(detail.bill).toMatchObject({
+      orderType: 'takeaway',
+      tokenNumber: 23,
+      packingChargePaise: 2000,
+    });
+    expect(detail.session.handedOverAt).toBe('2026-09-17T12:04:00+05:30');
   });
 
   it('parses the sample bill, which has no link', () => {
@@ -405,6 +533,19 @@ describe('bill parsers', () => {
               unserved: 1,
               waiting: 0,
             },
+            {
+              session_id: 's23',
+              table_label: 'Takeaway 23',
+              order_type: 'takeaway',
+              token_number: 23,
+              opened_at: 'o',
+              waiter_id: null,
+              waiter_name: null,
+              items: 1,
+              subtotal_paise: 28000,
+              unserved: 1,
+              waiting: 0,
+            },
           ],
         },
         42,
@@ -416,10 +557,22 @@ describe('bill parsers', () => {
         {
           sessionId: 's1',
           tableLabel: '5',
+          orderType: 'dine_in',
           openedAt: 'o',
           waiterName: null,
           items: 3,
           subtotalPaise: 84000,
+          unserved: 1,
+          waiting: 0,
+        },
+        {
+          sessionId: 's23',
+          tableLabel: 'Takeaway 23',
+          orderType: 'takeaway',
+          openedAt: 'o',
+          waiterName: null,
+          items: 1,
+          subtotalPaise: 28000,
           unserved: 1,
           waiting: 0,
         },
@@ -472,9 +625,11 @@ describe('bill parsers', () => {
     });
     expect(bills.view === 'bills' && bills.rows[0]?.modes).toEqual(['upi']);
     expect(bills.summary.closedUnbilled).toBe(1);
+    expect(bills.summary).toMatchObject({ takeawayBills: 0, takeawayPaise: 0 });
 
     const closed = parseTotalOrders({
       ...common,
+      summary: { ...common.summary, takeaway_bills: 2, takeaway_paise: 58000 },
       view: 'closed_unbilled',
       rows: [
         {
@@ -489,6 +644,7 @@ describe('bill parsers', () => {
       ],
     });
     expect(closed.view === 'closed_unbilled' && closed.rows[0]?.reason).toBe('Walked out');
+    expect(closed.summary).toMatchObject({ takeawayBills: 2, takeawayPaise: 58000 });
   });
 
   it('labels rates and lines', () => {

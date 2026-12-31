@@ -3665,6 +3665,8 @@ sliding in like paper.
   - **A rule this breaks.** §16.1's "no decorative motion" gets a second exception after the launch
     screen (P11-4), at the owner's request: 320 ms, once, not under reduced motion, and only on this
     page. It ends on `inset(0)` because a browser can't blend `clip-path` from an inset to `none`.
+  - **In production** since v1.5.0, live 2026-12-23 04:31:31Z. That morning the owner had opened a
+    bill's page from staging on a phone: its items, total and paid mark were right.
 
 ### Service charge (2026-12-23)
 
@@ -3675,6 +3677,49 @@ sliding in like paper.
     "Tick it only if the guest agrees." under it, and Settings says the same.
   - Nothing else changes: the percentage stays in Settings, and the bill still says "Service charge
     (optional)" (P5-17).
+  - **In production** since v1.5.0, as P11-20.
+
+### Takeaway (2026-12-23)
+
+- **P11-22 · A takeaway order is a table session without a table:**
+  - **Not a hidden table.** The plan (docs/NEXT_FEATURES_PLAN.md) was one special table per
+    restaurant. It would have had to be kept out of Tables & QR, the plan's table limit, the QR sheet,
+    the board and the table report, and several places count on a table having one open session. With
+    `table_sessions.dining_table_id` null, whatever lists or counts tables stays right by itself.
+    `order_type` on the session and on the bill tells the two apart. The label every screen already
+    prints is stored as "Takeaway 23".
+  - **Tokens** start again at 1 each business day. The next one is the day's highest plus one, taken
+    while the restaurant's row is locked, so two counters never give the same number; a unique index
+    backs it up. A cancelled order keeps its number.
+  - **Handed over.** Guests may pay first or at pickup, so the bill can come before the food. The
+    kitchen's steps go on after it, and no takeaway dish is served one by one: `staff_hand_over`
+    serves what is left and takes the order off the board. It needs a bill, but not a payment: the
+    screen says what is missing and asks. Any staff login can press it.
+  - **An order nobody marks** leaves the board with its business day, though never within three hours
+    of its bill, so a late order isn't lost at the day's start. Its bill page still has the button.
+  - **Packing charge.** One amount an order, filled in from Settings; whoever makes the bill can
+    change or clear it, up to ₹10,000. It comes after the discount and before GST, taxed at the food's
+    rate as part of the same supply (the CA is still to confirm). A bill for a table can't have one.
+  - **No waiter and no service charge** on a takeaway bill; the database checks both.
+  - **Who makes the bill:** the owner and managers, as for tables. A cashier login waits until a
+    restaurant asks for one. Every plan has takeaway, and no guest's name or number is stored.
+  - **Numbers.** Total orders filters by type and shows takeaway's bills and total; the sales report
+    and its CSV have them too. The table report, the average time at a table and `/super`'s "Open
+    tables now" leave takeaway out. `/super`'s usage pages count it as a feature.
+  - **One helper for both kinds.** `private.board_rounds` builds the dishes of every order on the
+    board in one call. One call an order made a busy board about 40% slower.
+  - **Found on the way:** `staff_place_order` compared the table of a repeated key with `<>`, which a
+    null table passes, so a takeaway order's key would have come back as a table's own retry. It uses
+    `is distinct from` now.
+  - **After a lost reply** the dish picker, a table's too, and the guest's cart keep the order as it was
+    sent until a retry is answered. The key brings back the first order (P3-4, P4-15), so a dish added
+    in between was dropped without a word. Leaving the page forgets this: a cart changed since then
+    goes with a key of its own, as before.
+  - **Screens opened before the release** show tables only until someone taps a dish there: the board
+    reads the database by itself, with the older code. RUNBOOK (Deploying) has the reload to ask for.
+  - **Another exception to §16.1's "no decorative motion"** (P11-4, P11-20), at the owner's request:
+    the token grows in once after ordering, and a new card slides in once. CSS only, and neither under
+    reduced motion.
 
 ## Super-admin redesign (Phases 12 to 14)
 
@@ -4987,10 +5032,8 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   an event stored as failed before the release is run again with **Reprocess** on
   `/super` → **Webhooks**, which now says `Reprocessed: ignored`, marks it processed, and takes it
   off Home's list. Record from Razorpay already refused such a payment (`RAZORPAY_PAYMENT_NOT_OURS`,
-  SA-111). Not changed: the other product's `subscription.*` events, should it start using
-  Subscriptions, still fail with `RESTAURANT_NOT_FOUND` (docs/RUNBOOK.md had them ignored, and now
-  says they fail). Ignoring those too is a decision of its own, as an autopay charge that comes
-  before its checkout is saved fails the same way and must stay reprocessable (P8-11). Tests:
+  SA-111). Not changed here: the other product's `subscription.*` events, should it start using
+  Subscriptions, still failed with `RESTAURANT_NOT_FOUND`, until SA-120. Tests:
   pgTAP 707 (32, each case above, Home's count before and after a reprocess), and
   `tests/e2e/razorpay-admin.spec.ts`, where the route answers `ignored` for a link with no notes.
 - **SA-115 · Yearly Pro is sold by payment link, not autopay (2026-12-16):** Razorpay answered
@@ -5047,7 +5090,22 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   `20261223100000_invoice_watermark_capitals.sql` on. Documents issued with layout 2 keep its
   watermark and their bytes, which `tests/unit/invoice-pdf.test.ts` pins as it does layout 1's.
   **Going back:** a build before this one can't draw layout 3, as SA-118 has it for layout 2
-  (docs/RUNBOOK.md, Rolling back).
+  (docs/RUNBOOK.md, Rolling back). **In production** since v1.5.0, live 2026-12-23 04:31:31Z.
+- **SA-120 · Subscriptions that aren't MenuMesh's are ignored (2026-12-23):** the other product on
+  the Razorpay account sells subscriptions now, and each of its `subscription.*` events was stored
+  as failed (`RESTAURANT_NOT_FOUND`) on `/super` → **Webhooks** and on Home, where a real failure
+  could go unseen among them. `private.apply_razorpay_event`
+  (`20261223160000_ignore_foreign_subscriptions.sql`, six lines added, checked by a diff) returns
+  `ignored` when MenuMesh doesn't know the subscription's id and its notes have no `restaurant_id`
+  key, as SA-114 has it for payment links. SA-114 left this open for an autopay charge that comes
+  before its checkout is saved (P8-11). That is safe: MenuMesh makes subscriptions in one place
+  (`src/features/subscriptions/actions.ts`), always with the note, so such a charge is found by it
+  and recorded. One that names a restaurant that isn't there still fails.
+  - `platform_record_razorpay_payment` took that failure to mean another product's charge. It now
+    refuses an ignored event the same way (`RAZORPAY_PAYMENT_NOT_OURS`).
+  - An event stored as failed before the release is cleared with **Reprocess**, as in SA-114.
+  - Tests: pgTAP 709, with 360 and 390, whose unknown subscriptions now name a restaurant that isn't
+    there, and `tests/e2e/razorpay-admin.spec.ts`.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -15743,6 +15801,8 @@ entries below.
     text, whatever query a crawler sends.
   - It takes effect when the owner applies the site file on the server (`app-apply menumesh site`, as
     in the RUNBOOK's First install, step 22), not with a release.
+  - **In production** since 2026-12-23, about 04:38Z, when the owner applied the file. From outside
+    the address answered with the two lines, with and without a query, and the rest as before.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-172.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,

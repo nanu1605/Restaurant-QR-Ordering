@@ -7,9 +7,9 @@ import { useLive } from '@/features/live/live-provider';
 import { BOARD_REFETCH_MS, billingKey } from '@/features/live/query-client';
 import { createClient } from '@/lib/supabase/browser';
 
-import { type DiscountChoice, fetchBillDraft, fetchBillingSessions } from './bill';
+import { type BillChoice, fetchBillDraft, fetchBillingSessions } from './bill';
 
-/** Open tables to bill, hydrated from the server and refreshed by Realtime events. */
+/** What is open to bill, hydrated from the server and refreshed by Realtime events. */
 export function useBillingSessions() {
   const { memberId } = useLive();
   return useQuery({
@@ -20,10 +20,10 @@ export function useBillingSessions() {
 }
 
 /**
- * The bill preview for the chosen discount (docs/DECISIONS.md P5-14). The
- * previous preview stays on screen while the next one loads.
+ * The bill preview for the chosen discount and charges (docs/DECISIONS.md
+ * P5-14). The previous preview stays on screen while the next one loads.
  */
-export function useBillDraft(sessionId: string, choice: DiscountChoice) {
+export function useBillDraft(sessionId: string, choice: BillChoice) {
   const { memberId } = useLive();
   return useQuery({
     queryKey: [...billingKey(memberId), 'draft', sessionId, choice],

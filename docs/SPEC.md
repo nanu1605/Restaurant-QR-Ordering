@@ -90,6 +90,8 @@ Payment for food is collected **directly by the restaurant** (cash, their own UP
 | Restaurant (tenant) | A client business using the platform. All data is scoped by `restaurant_id`. |
 | Dining table | A physical table with a unique QR token. Called `dining_tables` in the DB to avoid confusion with SQL tables. |
 | Table session | One group's visit at one table, from first order until bill generation. Exactly one open session per table at a time. |
+| Takeaway order | A session without a table: an order taken at the counter, known by its token ("Takeaway 23"). Many can be open at once (docs/DECISIONS.md P11-22). |
+| Token | A takeaway order's number: 1, 2, 3… for each restaurant, starting again every business day. |
 | Order (round) | One submission from the customer or staff within a session. A session has many orders, numbered 1, 2, 3… ("Round 1"). |
 | Order item | One line in an order (item + variant + quantity) with its own status. |
 | Bill | The invoice generated for a session. Has a sequential invoice number per restaurant per financial year. |
@@ -434,6 +436,7 @@ Primary key (kind, value): a value is claimed once.
 | prices_include_tax | bool | default false |
 | service_charge_enabled | bool | default false |
 | service_charge_bps | int | default 0 |
+| packing_charge_paise | bigint | default 0, at most ₹10,000; the usual packing charge on a takeaway bill (docs/DECISIONS.md P11-22) |
 | invoice_prefix | text | default `INV` |
 | bill_footer_text | text null | e.g. "Thank you, visit again" |
 | paper_width | enum `58mm` \| `80mm` | default `80mm` |
@@ -552,8 +555,10 @@ Every new restaurant is created with a set of **default categories** so the menu
 **`table_sessions`**
 | Column | Type | Notes |
 |---|---|---|
-| dining_table_id | uuid → dining_tables | |
-| table_label_snapshot | text | |
+| order_type | enum `dine_in` \| `takeaway` | default `dine_in` |
+| dining_table_id | uuid null → dining_tables | null for takeaway, and only then |
+| table_label_snapshot | text | `Takeaway <token>` for takeaway |
+| token_number, token_date | int null, date null | takeaway only: the token and the business date it belongs to, unique together per restaurant |
 | status | enum `open` \| `billed` \| `closed_unbilled` | |
 | is_approved | bool | false until first order approved (or true immediately if approval disabled / staff-opened) |
 | approved_by, approved_at | | |
@@ -563,6 +568,7 @@ Every new restaurant is created with a set of **default categories** so the menu
 | billed_at | timestamptz null | |
 | closed_at | timestamptz null | for `closed_unbilled` |
 | closed_by, close_reason | | |
+| handed_over_at, handed_over_by | | takeaway only, and only once billed: when staff gave the guest the order |
 | **constraint** | partial unique index on `(dining_table_id) where status = 'open'` | guarantees one open session per table |
 
 **`session_waiter_assignments`** (history for audit and reports): `session_id`, `waiter_id`, `assigned_at`, `assigned_by`, `unassigned_at` null, `unassign_reason` (`reassigned` \| `billed` \| `closed_unbilled` \| `manual`). At most one row with `unassigned_at is null` per session.
@@ -614,6 +620,7 @@ Every new restaurant is created with a set of **default categories** so the menu
 | financial_year | text | `2026-27` (April–March, restaurant timezone) |
 | invoice_seq | int | |
 | document_type | enum `tax_invoice` \| `bill_of_supply` \| `bill` | from gst_mode: regular → tax_invoice, composition → bill_of_supply, none → bill |
+| order_type, token_number | enum, int null | as on the session (docs/DECISIONS.md P11-22) |
 | table_label_snapshot | text | |
 | waiter_id, waiter_name_snapshot | uuid null, text null | waiter assigned when the bill was generated |
 | line_items | jsonb | array of {name, variant, qty, unit_price_paise, line_total_paise, food_type} |
@@ -625,6 +632,7 @@ Every new restaurant is created with a set of **default categories** so the menu
 | discount_paise | bigint | |
 | discount_reason | text null | required when discount > 0 |
 | service_charge_bps, service_charge_paise | | |
+| packing_charge_paise | bigint | default 0; takeaway only, which has no service charge and no waiter |
 | taxable_paise, cgst_paise, sgst_paise, total_tax_paise | bigint | |
 | round_off_paise | bigint | may be negative (signed) |
 | grand_total_paise | bigint | |
@@ -716,7 +724,7 @@ Must log at least: dish removal (who, role, reason), whole-order deletion, waite
 
 **Super-admin metrics** (docs/SUPER_ADMIN_PLAN.md §4.1; docs/DECISIONS.md SA-7 to SA-13). Platform admins read them; only the functions named write them.
 - **`metrics_subscription_daily`** (day, restaurant_id): each restaurant's subscription state (`private.subscription_state`: closed, suspended, read_only, trial, payment_failed, paid, cancelled), plan, cycle, source, MRR (`private.restaurant_mrr_paise`), autopay, cancel at period end and dates, as they stood at the end of an India day; written by `platform_metrics_snapshot`, never rebuilt.
-- **`metrics_usage_daily`** (restaurant_id, business_day): orders by who placed them and by hour, items, bills, GMV (bill totals with the restaurant's taxes), discount, tax, payments by mode, average table time and service requests, counted like the restaurant's own reports, and for feature adoption, bills for a table a waiter had, bills paid in more than one payment, orders with an add-on and orders from the Hindi menu; the current business day is never stored. One function, `private.metrics_usage_rows`, counts a day for storing and live (docs/DECISIONS.md SA-61). Recounted for the last four days by the daily cron; past days by `platform_metrics_backfill_usage` (`pnpm metrics:backfill`).
+- **`metrics_usage_daily`** (restaurant_id, business_day): orders by who placed them and by hour, items, bills, GMV (bill totals with the restaurant's taxes), discount, tax, payments by mode, average table time (tables only) and service requests, counted like the restaurant's own reports, and for feature adoption, bills for a table a waiter had, bills paid in more than one payment, orders with an add-on, orders from the Hindi menu and takeaway bills; the current business day is never stored. One function, `private.metrics_usage_rows`, counts a day for storing and live (docs/DECISIONS.md SA-61). Recounted for the last four days by the daily cron; past days by `platform_metrics_backfill_usage` (`pnpm metrics:backfill`).
 - **`metrics_platform_daily`** (day): signups started and completed, restaurants onboarded by the team, leads; website visitors from PostHog later (null until then).
 - **`cron_runs`**: each step of the daily cron and of the daily digest, with its result. The every-minute jobs route writes none (docs/DECISIONS.md VPS-25).
 - **`restaurant_closures`** (restaurant_id): while a restaurant is closed, and for good after its removal: closed_at, closed_by, removal_due_at, removed_at, and what Reopen puts back (prior_status, prior_reason, member_ids). Read only through `platform_closure` (docs/DECISIONS.md SA-94, SA-97).
@@ -730,6 +738,7 @@ Must log at least: dish removal (who, role, reason), whole-order deletion, waite
 - `order_items (restaurant_id, status)` where status in ('placed','preparing','ready')
 - `order_items (session_id)`, `orders (session_id)`
 - `table_sessions (restaurant_id, status)`, `table_sessions (restaurant_id, billed_at)`, `table_sessions (assigned_waiter_id) where status = 'open'`
+- `table_sessions (restaurant_id, token_date, token_number)` unique for takeaway, and takeaway orders billed but not handed over by restaurant
 - `bills (restaurant_id, waiter_id, generated_at)`
 - `bills (restaurant_id, generated_at)`, `bills (restaurant_id, invoice_number)` unique
 - `audit_logs (restaurant_id, created_at desc)`
@@ -810,27 +819,29 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 |---|---|---|
 | `staff_approve_order(p_order_id)` | waiter+ | Order → `accepted`; session `is_approved = true` |
 | `staff_reject_order(p_order_id, p_reason)` | waiter+ | Order → `rejected`; its items → `cancelled` |
-| `staff_update_item_status(p_order_item_id, p_status)` | kitchen+ | Forward moves only (placed→preparing→ready→served, skipping allowed). Order must be `accepted`. Session must be `open` |
-| `staff_mark_order_served(p_order_id)` | kitchen+ | All non-terminal items in the order → `served` |
+| `staff_update_item_status(p_order_item_id, p_status)` | kitchen+ | Forward moves only (placed→preparing→ready→served, skipping allowed). Order must be `accepted`. Session must be `open`, or a takeaway order billed and not handed over. A takeaway dish goes no further than `ready` here |
+| `staff_mark_order_served(p_order_id)` | kitchen+ | All non-terminal items in the order → `served`. Not for takeaway (`staff_hand_over`) |
 | `staff_revert_item_status(p_order_item_id)` | manager+ | One step back (not from cancelled/removed); audit logged |
 | `staff_place_order(p_dining_table_id, p_items, p_idempotency_key, p_note)` | kitchen+ | Adds dishes to a table as a new round (or a full order for a free table, which opens a session). `placed_via = staff`, auto-accepted, session approved. If the caller is linked to a waiter profile, the session is unassigned and that waiter is available → auto-assign |
+| `staff_place_takeaway(p_items, p_idempotency_key, p_note, p_session_id)` | kitchen+ | Without a session: opens a takeaway order with the next token of the business day. With one: adds a round while it is open. Auto-accepted, no waiter. A repeated key returns the first result (docs/DECISIONS.md P11-22) |
+| `staff_hand_over(p_session_id)` | kitchen+ | The guest has the takeaway order: its dishes → `served`, and it leaves the board. Only once billed (`TAKEAWAY_NOT_BILLED`), paid or not; audit logged |
 | `staff_remove_item(p_order_item_id, p_quantity, p_reason)` | kitchen+ | Reason required. If `p_quantity < quantity`: reduce quantity (log before/after); else status `removed`. Waiter/kitchen may remove items not yet `served`; a `served` item needs manager+ unless `staff_can_remove_served_items = true` (else error `REQUIRES_MANAGER`). Not allowed once the session is billed |
 | `staff_set_item_availability(p_menu_item_id, p_available)` | kitchen+ | Toggles `is_available` |
 | `staff_close_session_unbilled(p_session_id, p_reason)` | waiter+ for sessions with no accepted items; manager+ otherwise | Session → `closed_unbilled`; open items → `cancelled`; waiter assignment ends |
-| `staff_move_session(p_session_id, p_target_table_id)` | waiter+ | Phase 9: target must be free |
+| `staff_move_session(p_session_id, p_target_table_id)` | waiter+ | Phase 9: target must be free. Not for takeaway |
 
 **Admin functions** (manager/owner):
 
 | Function | Behaviour |
 |---|---|
 | `admin_remove_order(p_order_id, p_reason)` | Deletes a whole round: all its non-cancelled items → `removed`, order status → `removed`. Works for pending or accepted orders, including served items. Not allowed once billed. (Managers remove single dishes, including served ones, with `staff_remove_item`.) |
-| `admin_assign_waiter(p_session_id, p_waiter_id, p_force boolean)` | Session must be `open`; waiter active and on duty. If the waiter is at `max_tables_per_waiter`, fails with `WAITER_BUSY` unless `p_force` (UI confirmation). Closes any current assignment row (`reassigned`), opens a new one, updates `table_sessions.assigned_waiter_id`. If approval is on and the session has a `pending_approval` order, approves it too |
+| `admin_assign_waiter(p_session_id, p_waiter_id, p_force boolean)` | Session must be `open` and at a table; waiter active and on duty. If the waiter is at `max_tables_per_waiter`, fails with `WAITER_BUSY` unless `p_force` (UI confirmation). Closes any current assignment row (`reassigned`), opens a new one, updates `table_sessions.assigned_waiter_id`. If approval is on and the session has a `pending_approval` order, approves it too |
 | `admin_unassign_waiter(p_session_id)` | Session back to Unassigned (reason `manual`) |
 | `admin_upsert_waiter(p_waiter jsonb)`, `admin_set_waiter_on_duty(p_waiter_id, p_on_duty)`, `admin_delete_waiter(p_waiter_id)` | Waiter profile management. Deleting a waiter with open tables fails with `WAITER_HAS_OPEN_TABLES` (reassign first). Linking requires a member with role `waiter` not linked elsewhere |
-| `admin_preview_bill(p_session_id, p_discount_type, p_discount_value, p_apply_service_charge)` | Returns computed totals without saving (uses the same pure calc function) |
-| `admin_generate_bill(p_session_id, p_discount_type, p_discount_value, p_discount_reason, p_apply_service_charge)` | Locks session. Fails if any order is `pending_approval`, there are no billable items, or no waiter is assigned while the restaurant has at least one active waiter profile (`WAITER_REQUIRED`). Computes totals (§11), assigns invoice number (locks counter row), inserts bill with snapshots, snapshots the waiter, session → `billed`, table becomes free, waiter assignment ends (`billed`) so the waiter is available again. Returns bill id |
+| `admin_preview_bill(p_session_id, p_discount_type, p_discount_value, p_apply_service_charge, p_packing_charge_paise)` | Returns computed totals without saving (uses the same pure calc function). For takeaway, a null packing charge means the restaurant's usual amount |
+| `admin_generate_bill(p_session_id, p_discount_type, p_discount_value, p_discount_reason, p_apply_service_charge, p_expected_grand_total_paise, p_packing_charge_paise)` | Locks session. Fails if any order is `pending_approval`, there are no billable items, or no waiter is assigned while the restaurant has at least one active waiter profile (`WAITER_REQUIRED`; never for takeaway). Computes totals (§11), assigns invoice number (locks counter row), inserts bill with snapshots, snapshots the waiter, session → `billed`, table becomes free, waiter assignment ends (`billed`) so the waiter is available again. Returns bill id |
 | `admin_record_payment(p_bill_id, p_payments jsonb)` | Payments array of {mode, amount_paise, reference}. Sum must equal grand total (MVP) → `payment_status = paid`. Split payments allowed only if plan feature `split_payments` |
-| `admin_void_bill(p_bill_id, p_reason, p_reopen boolean)` | Bill → `void`, its payments `is_void = true`. If `p_reopen` and within `reopen_window_minutes` of `generated_at` and the table has no open session: session → `open` again and the previous waiter is re-assigned if still available (otherwise Unassigned). Invoice number is never reused |
+| `admin_void_bill(p_bill_id, p_reason, p_reopen boolean)` | Bill → `void`, its payments `is_void = true`. If `p_reopen` and within `reopen_window_minutes` of `generated_at` and the table has no open session: session → `open` again and the previous waiter is re-assigned if still available (otherwise Unassigned). A takeaway order has no table to wait for and is back on the board, handed over or not. Invoice number is never reused |
 | `admin_increment_print_count(p_bill_id)` | |
 | `admin_create_staff(...)`, `admin_update_staff(...)`, `admin_deactivate_staff(...)` | Called from server actions that also use the Supabase Admin API to create/update auth users (§9.5). Owner manages managers; manager manages waiter/kitchen only. Enforces `max_staff`. `admin_update_staff` also sets `ui_lang` (audited) |
 | `member_set_ui_lang(p_lang)` | Any signed-in member sets their own login's worker panel language (`en` / `hi`); works while read-only; not audited (docs/DECISIONS.md P11-15) |
@@ -884,6 +895,17 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
                                       closed_unbilled                      └──────────► open
 ```
 
+A takeaway order (docs/DECISIONS.md P11-22) has no table, so it is never "free" and never joined by a scan:
+
+```
+ New takeaway ──► open ──admin_generate_bill──► billed ──staff_hand_over──► handed over
+                   │                              │
+                   │ staff_close_session_unbilled │ admin_void_bill(reopen) within the reopen window
+                   ▼                              └──────────► open
+             closed_unbilled
+```
+
+- It stays on the board while it is open, and once billed until staff press **Handed over**, so the guest can pay first or at pickup. One nobody marked leaves the board when the next business day starts (or 3 hours after its bill, if that is later). A bill voided without reopening takes its order off the board at once.
 - A table is **free** when it has no `open` session. Generating the bill frees the table immediately (user requirement: automatic reset so the next customer's orders never mix with the previous customer's).
 - Any scan while a session is open joins that session (a group sharing one table from several phones).
 - A customer device that still shows a billed session gets a fresh session on its next order.
@@ -910,7 +932,7 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 
 - Kitchen and waiter can move items forward. Only manager/owner can revert one step.
 - `served` is final except for removal per §10.8 (e.g. complaint).
-- Nothing changes after the session is `billed` unless the bill is voided and the session reopened.
+- Nothing changes after the session is `billed` unless the bill is voided and the session reopened. A takeaway order is the exception: the kitchen moves its dishes on to `ready` until it is handed over, and handing over is what makes them `served`.
 
 ### 10.4 Display colours (derived, never stored)
 
@@ -934,6 +956,7 @@ Colour is never the only signal: every status also has a text label and an icon 
 - Billable items = items with status in (`placed`, `preparing`, `ready`, `served`).
 - Discounts require a reason and plan feature `discounts`. Percent discount max 100%; flat discount max subtotal.
 - Service charge is applied only if enabled in settings and ticked on the bill. The box starts unticked, with "Tick it only if the guest agrees." under it: consumer-protection guidelines in India treat service charge as voluntary and don't allow adding it by default (docs/DECISIONS.md P11-21). When applied, the bill labels it "Service charge (optional)".
+- A takeaway bill needs no waiter, never adds a service charge and doesn't ask about dishes not served yet. It can add a **packing charge**: one amount for the order, filled in from Settings, which whoever makes the bill can change or clear (docs/DECISIONS.md P11-22).
 - A voided bill keeps its invoice number (marked VOID in Total Orders); a regenerated bill gets a new number.
 
 ### 10.6 Restaurant access state
@@ -965,6 +988,7 @@ Effects of `read_only`:
 - When first-order approval is on, "Assign waiter" also approves the pending first order. Waiters can still approve on their own so the kitchen isn't held up when the manager is busy; the table then stays flagged Unassigned until the manager assigns.
 - An unassigned table doesn't block the kitchen. Billing requires an assigned waiter whenever the restaurant has at least one active waiter profile.
 - If a waiter's profile is linked to a login and that waiter places an order for an unassigned table, they are auto-assigned if available.
+- A takeaway order has no waiter: it never shows as unassigned, and its bill asks for none.
 - Every table card shows the waiter's name. Waiter logins linked to a profile get a "My tables" filter, on by default.
 
 ### 10.8 Adding and removing dishes and orders
@@ -972,11 +996,12 @@ Effects of `read_only`:
 | Action | Who | Rules |
 |---|---|---|
 | Add dishes to a table | kitchen, waiter, manager, owner | Creates a new round via `staff_place_order`; existing rounds are never edited, which keeps history clear |
+| Take a takeaway order, or add dishes to one | kitchen, waiter, manager, owner | `staff_place_takeaway`; dishes can be added until it is billed |
 | Add a full order (incl. for a free table) | waiter, manager, owner (kitchen too, via the same function) | Opens a session if the table is free |
 | Remove a dish or reduce its quantity | kitchen, waiter | Reason required; only dishes not yet served, unless `staff_can_remove_served_items` is on |
 | Remove any dish, including served | manager, owner | Reason required |
 | Delete a whole order (round) | manager, owner | Reason required; all its dishes marked removed |
-| Any change after billing | nobody | Void the bill and reopen the table first |
+| Any change after billing | nobody | Void the bill and reopen the table (or the takeaway order) first |
 
 Removals are never hard deletes: removed dishes stay visible struck through, with who removed them and why, and they appear in the Removed items report so the owner can spot misuse. Customer self-cancellation within the window (§10.3) is unchanged.
 
@@ -994,7 +1019,8 @@ discount        = none    → 0
                   percent → round(subtotal × discount_bps / 10000)
 after_discount  = subtotal − discount
 service_charge  = apply ? round(after_discount × service_charge_bps / 10000) : 0
-gross           = after_discount + service_charge
+packing         = takeaway ? packing_charge : 0
+gross           = after_discount + service_charge + packing
 
 if gst_mode = 'regular':
     if prices_include_tax = false:
@@ -1013,7 +1039,7 @@ grand_total = round(pre_round / 100) × 100          (nearest rupee)
 round_off   = grand_total − pre_round               (signed)
 ```
 
-Service charge is included in the taxable value (it forms part of the value of supply). Tax treatment must be confirmed by each restaurant with their CA; the app just applies their settings. Show a note on the Tax settings page: "Check these settings with your accountant."
+Service charge and packing charge are included in the taxable value (they form part of the value of supply), so both are taxed at the restaurant's rate, and both count as tax-inclusive when prices are. The discount is taken from the dishes only. Tax treatment must be confirmed by each restaurant with their CA; the app just applies their settings. Show a note on the Tax settings page: "Check these settings with your accountant."
 
 ### 11.1 Worked examples (must be pgTAP test cases)
 
@@ -1039,11 +1065,11 @@ Also test: removed/cancelled items excluded; odd tax split (tax 3307 → CGST 16
 
 ### 11.3 Bill document contents (printed and on screen)
 
-Header: logo (if any), restaurant name / legal name, address, phone, GSTIN (if set), FSSAI licence no. (if set). Title by document type: "Tax Invoice" (regular), "Bill of Supply" (composition), "Bill" (none). Invoice number, date & time, table label, "Served by <waiter name>" (if `print_waiter_on_bill` and a waiter was assigned).
+Header: logo (if any), restaurant name / legal name, address, phone, GSTIN (if set), FSSAI licence no. (if set). Title by document type: "Tax Invoice" (regular), "Bill of Supply" (composition), "Bill" (none). Invoice number, date & time, table label (for takeaway, "Token 23" in large type with "Takeaway" under it), "Served by <waiter name>" (if `print_waiter_on_bill` and a waiter was assigned).
 
 Body: line items (name + variant, qty, rate, amount). Veg/non-veg marks optional on print.
 
-Totals: Subtotal, Discount (with reason hidden on customer copy — show just "Discount"), Service charge (optional), Taxable value (regular only), CGST x% and SGST x% (regular only), Round off, **Grand total** (bold, large), amount in words (e.g. "Rupees Six Hundred Sixty Two Only" — Indian numbering).
+Totals: Subtotal, Discount (with reason hidden on customer copy — show just "Discount"), Service charge (optional), Packing charge (takeaway), Taxable value (regular only), CGST x% and SGST x% (regular only), Round off, **Grand total** (bold, large), amount in words (e.g. "Rupees Six Hundred Sixty Two Only" — Indian numbering).
 
 Composition declaration line: "Composition taxable person, not eligible to collect tax on supplies."
 
@@ -1124,10 +1150,12 @@ Performance budget: server-rendered, minimal client JS, images lazy-loaded, firs
 - "Remove dish" on each item: quantity selector for multi-quantity lines and a reason picker ("Customer request", "Wrong item", "Out of stock", "Quality complaint", "Other…"). For served dishes the button reads "Ask manager to remove" (disabled) unless `staff_can_remove_served_items` is on.
 - "Close without bill" for sessions with no accepted items.
 - Filter chips: All / My tables (waiter logins linked to a profile) / Needs approval / Unassigned / In progress / All served.
+- **New takeaway** beside the chips opens the same menu picker; once the order is placed it shows the token large, "Tell the guest this number." (docs/DECISIONS.md P11-22). Takeaway orders have their own section above the tables, shown only while there are any, whatever the filter: token, state (In progress, Ready), Not billed / Not paid / Paid, time since ordered and dishes by status. The drawer has the rounds, Add dishes and Cancel order until it is billed, and **Handed over** once it is, which asks first when it isn't paid or a dish isn't ready.
 
 **Kitchen view** (`/staff/kitchen`, plan feature `kds`; Starter plan sees the board only)
 - Three columns: New (placed), Preparing, Ready. Each ticket = one round for one table, oldest first, showing elapsed time (turns warning colour after 15 min, configurable later).
 - Tap item or ticket to advance. Served items leave the view.
+- Takeaway tickets stand among the others by time ("Takeaway 23"). In Ready they wait for the whole order: **Handed over** once billed, "Waiting for the bill" until then.
 
 **Availability** (`/staff/availability`)
 - Searchable list of menu items with an in-stock switch.
@@ -1147,21 +1175,23 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 - **Waiter availability strip**: a chip per on-duty waiter showing Available or the tables they're handling.
 - **Delete order** on each round (reason required) and **Remove dish** without the served-dish restriction (§10.8).
 - "Add dishes" / "Add order" for any table, and "Revert status".
+- Takeaway as on the worker panel, plus **Make bill** (also right after the order is placed) and **Open bill**.
 
 **Billing**
-- List of open sessions (table, opened at, items, running subtotal, unserved count, pending approvals).
-- Select a session → bill builder: assigned waiter (with Assign button if Unassigned — required before generating), line items (read-only here; removals happen via Remove dish / Delete order), discount control (none / flat ₹ / percent) with reason, service charge checkbox (if enabled in settings; it starts unticked, §10.5), live preview from `admin_preview_bill`.
+- List of open sessions, tables and takeaway orders (table or token, opened at, items, running subtotal, unserved count, pending approvals).
+- Select a session → bill builder: assigned waiter (with Assign button if Unassigned — required before generating), line items (read-only here; removals happen via Remove dish / Delete order), discount control (none / flat ₹ / percent) with reason, service charge checkbox (if enabled in settings; it starts unticked, §10.5), live preview from `admin_preview_bill`. For takeaway: no waiter and no service charge, and a packing charge box filled with the usual amount.
 - "Generate bill" → confirmation → bill created → navigates to bill detail with **Print** and **Record payment**.
 - Record payment dialog: payment mode buttons (Cash, UPI, Card, Other), amount prefilled with grand total, optional reference; "Split payment" adds rows (plan feature). Cash mode shows a change calculator (amount received → change to return; not stored).
 
-**Bill detail** (`/admin/bills/[billId]`): bill preview, status (Unpaid/Paid/Void), payments, audit trail, buttons: Print, WhatsApp (while the bill's link works; not in a support session), Record payment, Void bill (reason; option "Reopen table to add items" shown only when allowed). WhatsApp opens a small dialog: the guest's mobile (optional), the message with the bill's link, Copy link, and Open WhatsApp, which opens the restaurant's own WhatsApp with the message filled in. The number stays in the browser (docs/DECISIONS.md P11-20).
+**Bill detail** (`/admin/bills/[billId]`): bill preview, status (Unpaid/Paid/Void), payments, audit trail, buttons: Print, WhatsApp (while the bill's link works; not in a support session), Record payment, Void bill (reason; option "Reopen table to add items" shown only when allowed), and Handed over for a takeaway order the guest hasn't got yet. WhatsApp opens a small dialog: the guest's mobile (optional), the message with the bill's link, Copy link, and Open WhatsApp, which opens the restaurant's own WhatsApp with the message filled in. The number stays in the browser (docs/DECISIONS.md P11-20).
 
 **Print** (`/admin/bills/[billId]/print`): see §15.
 
 **Total orders** (the user's "Total Orders" section)
 - Summary strip for the selected range: bills count, orders (rounds) count, items served, gross sales, discounts, tax, net collected, unpaid bills count.
 - Table of billed sessions: invoice number, table, waiter, opened → billed time, duration, items, grand total, payment status & mode, generated by. Void bills shown with a VOID tag (filter to hide/show).
-- Filters: date range (Today default, business-day aware), table, waiter, payment status, payment mode, search by invoice number.
+- Takeaway bills and their total have a line of their own when there are any.
+- Filters: date range (Today default, business-day aware), type (dine-in or takeaway), table, waiter, payment status, payment mode, search by invoice number.
 - Row → bill detail (reprint, record payment, void).
 - `closed_unbilled` sessions viewable under a separate filter "Closed without bill".
 
@@ -1189,7 +1219,7 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 
 **Settings** (tabs)
 - Restaurant: name, legal name, address, phone, email, logo, accent colour.
-- Tax & charges: GST mode, rate, prices include tax, service charge (enabled, %), GSTIN, FSSAI. Note to confirm with accountant.
+- Tax & charges: GST mode, rate, prices include tax, service charge (enabled, %), the usual packing charge for takeaway, GSTIN, FSSAI. Note to confirm with accountant.
 - Bill: invoice prefix (changes apply to new bills), paper width, footer text, print waiter name on bill, UPI QR (toggle, VPA, payee name) with test preview.
 - Ordering: require first-order approval, customer cancel window (0–600 s), reopen window (0–120 min), business day start hour, max tables per waiter (1–20), allow worker panel staff to remove served dishes.
 - **MenuMesh support access** (owner only, below the tabs): allow the MenuMesh team in for 1, 4 or 24 hours, see who is working and until when, end it now, and read "Changes made by MenuMesh support" for the last 10 sessions (docs/DECISIONS.md SA-47, SA-52).
@@ -1290,7 +1320,7 @@ Gate features in **both** UI (hide/disable with a short "Available on Growth" hi
 | `refund.processed` | Insert `subscription_refunds` (unique `razorpay_refund_id`), matched to its payment by `razorpay_payment_id` (or kept until the payment is recorded), and its credit note is issued (docs/DECISIONS.md SA-110) |
 | `refund.failed` | Audited only: no money went back |
 
-Map the Razorpay subscription back to the restaurant via `razorpay_subscription_id` (fallback `notes.restaurant_id`); a refund through its payment. The Live webhook is registered with exactly these events (docs/DECISIONS.md VPS-164). A payment or refund whose event never came is recorded with Record from Razorpay, which builds the event from Razorpay's API and records it the same way (SA-111).
+Map the Razorpay subscription back to the restaurant via `razorpay_subscription_id` (fallback `notes.restaurant_id`); a refund through its payment. A subscription with neither a known id nor that note isn't MenuMesh's: its events are ignored (docs/DECISIONS.md SA-120). The Live webhook is registered with exactly these events (docs/DECISIONS.md VPS-164). A payment or refund whose event never came is recorded with Record from Razorpay, which builds the event from Razorpay's API and records it the same way (SA-111).
 
 ### 14.5 Manual payments
 
@@ -1364,7 +1394,7 @@ Typography: **Noto Sans** (with Noto Sans Devanagari for Hindi in Phase 9) via `
 
 Layout: customer — single column, max width 560 px, left-aligned text; staff board — responsive grid of table cards (min 160 px wide); kitchen view — three columns from 768 px, one swipeable column at a time on phones; admin and platform — left sidebar navigation from 1024 px (a menu sheet below) + content area, tables for data that scroll sideways in a focusable region on narrow screens (docs/DECISIONS.md B-6). Touch targets in the panel headers, the worker panel and the customer menu are at least 44 px.
 
-Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), and the bill sliding up once on its own link (P11-20). Respect `prefers-reduced-motion`.
+Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), the bill sliding up once on its own link (P11-20), and for takeaway the token popping in once after ordering and a new card sliding in (P11-22). Respect `prefers-reduced-motion`.
 
 ### 16.3 Quality floor
 
@@ -1742,7 +1772,7 @@ Clean, printed, flat menus photographed straight on read well; the usual failure
 - Customer accounts, loyalty, feedback collection
 - Multi-outlet dashboard for chains
 - Custom GST invoices for subscription fees
-- Table reservations, takeaway/delivery ordering
+- Table reservations, guests ordering takeaway themselves (staff take those orders today, §13.2), delivery
 
 ---
 

@@ -3,9 +3,9 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Small client stores behind the new-order alerts (spec §12): which tables are
- * highlighted right now, and which orders this device placed itself (no chime
- * for those).
+ * Small client stores behind the new-order alerts (spec §12): which tables and
+ * takeaway orders are highlighted right now, and which orders this device
+ * placed itself (no chime for those).
  */
 
 const HIGHLIGHT_MS = 8_000;
@@ -34,11 +34,11 @@ export function highlightTables(tableIds: string[]) {
   }, HIGHLIGHT_MS + 50);
 }
 
-/** True for a few seconds after a new order arrives at this table. */
-export function useHighlighted(tableId: string): boolean {
+/** True for a few seconds after a new order arrives at this table, or as this takeaway order. */
+export function useHighlighted(id: string): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => highlighted.has(tableId),
+    () => highlighted.has(id),
     () => false,
   );
 }

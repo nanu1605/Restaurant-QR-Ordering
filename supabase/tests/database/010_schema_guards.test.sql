@@ -184,8 +184,10 @@ select set_eq(
       ('public.menu_import_set_draft'),
       ('public.menu_import_commit'),
       ('public.menu_import_discard'),
-      -- Phase 11: the worker panel's language
+      -- Phase 11: the worker panel's language, takeaway orders
       ('public.member_set_ui_lang'),
+      ('public.staff_place_takeaway'),
+      ('public.staff_hand_over'),
       -- Phase 12: platform settings, payments and tracking
       ('public.platform_update_settings'),
       ('public.platform_record_setup_fee'),
@@ -401,6 +403,20 @@ select set_eq(
   $$,
   $$ select null::text where false $$,
   'every security definer function pins its search_path'
+);
+
+-- PostgREST refuses a call that fits two versions of a function, so a longer argument list replaces
+-- the old one (docs/DECISIONS.md P11-22).
+select is_empty(
+  $$
+    select p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+    group by p.proname
+    having count(*) > 1
+  $$,
+  'no public function has two argument lists'
 );
 
 -- ─── Dropped functions ──────────────────────────────────────────────────────

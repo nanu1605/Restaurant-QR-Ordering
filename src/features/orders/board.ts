@@ -8,9 +8,10 @@ import { Constants, type Database } from '@/types/database';
 
 /**
  * The live board (staff_get_board, spec §12–§13.3): every table, its open
- * session's rounds and dishes, the waiters and the settings the screens need.
- * Shared by the server (first render) and the browser (TanStack Query), and
- * parsed with zod so a schema drift fails loudly instead of rendering nonsense.
+ * session's rounds and dishes, the takeaway orders, the waiters and the
+ * settings the screens need. Shared by the server (first render) and the
+ * browser (TanStack Query), and parsed with zod so a schema drift fails loudly
+ * instead of rendering nonsense.
  */
 
 export type OrderStatus = Database['public']['Enums']['order_status'];
@@ -77,6 +78,19 @@ export type BoardTable = {
   requests: BoardRequest[];
 };
 
+/** A counter order with a token instead of a table (docs/DECISIONS.md P11-22). */
+export type TakeawayOrder = {
+  /** Its session's id. */
+  id: string;
+  tokenNumber: number;
+  /** "Takeaway 23", in English as stored; Hindi headings come from the token. */
+  label: string;
+  openedAt: string;
+  /** Set once billed: the order stays on the board until it is handed over. */
+  bill: { id: string; paymentStatus: Database['public']['Enums']['payment_status'] } | null;
+  rounds: BoardRound[];
+};
+
 export type BoardWaiter = { id: string; name: string; onDuty: boolean };
 
 export type Board = {
@@ -96,6 +110,8 @@ export type Board = {
     staffCanRemoveServedItems: boolean;
   };
   tables: BoardTable[];
+  /** Oldest first. */
+  takeaway: TakeawayOrder[];
   waiters: BoardWaiter[];
 };
 
@@ -156,6 +172,24 @@ const boardJson = z.object({
         .nullable(),
     }),
   ),
+  // Absent from a database that has no takeaway yet.
+  takeaway: z
+    .array(
+      z.object({
+        id: z.string(),
+        token_number: z.number().int(),
+        label: z.string(),
+        opened_at: z.string(),
+        bill: z
+          .object({
+            id: z.string(),
+            payment_status: z.enum(Constants.public.Enums.payment_status),
+          })
+          .nullable(),
+        rounds: z.array(roundJson),
+      }),
+    )
+    .default([]),
   waiters: z.array(z.object({ id: z.string(), name: z.string(), on_duty: z.boolean() })),
   // Absent from the support view, which shows the board without requests.
   requests: z
@@ -170,6 +204,35 @@ const boardJson = z.object({
     )
     .default([]),
 });
+
+function toRound(round: z.infer<typeof roundJson>): BoardRound {
+  return {
+    id: round.id,
+    roundNumber: round.round_number,
+    status: round.status,
+    placedVia: round.placed_via,
+    createdAt: round.created_at,
+    acceptedAt: round.accepted_at,
+    customerNote: round.customer_note,
+    rejectReason: round.reject_reason,
+    removedReason: round.removed_reason,
+    removedByName: round.removed_by_name,
+    isWaiting: round.is_waiting,
+    items: round.items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      nameHi: item.name_hi,
+      variant: item.variant,
+      addons: item.addons,
+      foodType: item.food_type,
+      quantity: item.quantity,
+      note: item.note,
+      status: item.status,
+      removedReason: item.removed_reason,
+      removedByName: item.removed_by_name,
+    })),
+  };
+}
 
 export function parseBoard(json: unknown, fetchedAt: number = Date.now()): Board {
   const data = boardJson.parse(json);
@@ -203,33 +266,16 @@ export function parseBoard(json: unknown, fetchedAt: number = Date.now()): Board
         isApproved: table.session.is_approved,
         assignedWaiterId: table.session.assigned_waiter_id,
         waitingCount: table.session.waiting_count,
-        rounds: table.session.rounds.map((round) => ({
-          id: round.id,
-          roundNumber: round.round_number,
-          status: round.status,
-          placedVia: round.placed_via,
-          createdAt: round.created_at,
-          acceptedAt: round.accepted_at,
-          customerNote: round.customer_note,
-          rejectReason: round.reject_reason,
-          removedReason: round.removed_reason,
-          removedByName: round.removed_by_name,
-          isWaiting: round.is_waiting,
-          items: round.items.map((item) => ({
-            id: item.id,
-            name: item.name,
-            nameHi: item.name_hi,
-            variant: item.variant,
-            addons: item.addons,
-            foodType: item.food_type,
-            quantity: item.quantity,
-            note: item.note,
-            status: item.status,
-            removedReason: item.removed_reason,
-            removedByName: item.removed_by_name,
-          })),
-        })),
+        rounds: table.session.rounds.map(toRound),
       },
+    })),
+    takeaway: data.takeaway.map((order) => ({
+      id: order.id,
+      tokenNumber: order.token_number,
+      label: order.label,
+      openedAt: order.opened_at,
+      bill: order.bill && { id: order.bill.id, paymentStatus: order.bill.payment_status },
+      rounds: order.rounds.map(toRound),
     })),
     waiters: data.waiters.map((waiter) => ({
       id: waiter.id,

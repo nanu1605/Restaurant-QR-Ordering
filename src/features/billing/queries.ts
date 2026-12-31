@@ -15,7 +15,7 @@ import {
 } from './bill';
 import type { TotalOrdersFilters } from './schemas';
 
-/** Open tables to bill, for the first render; the browser keeps them fresh. */
+/** What is open to bill, for the first render; the browser keeps it fresh. */
 export async function getBillingSessions(): Promise<BillingSessions> {
   return fetchBillingSessions(await createClient());
 }
@@ -35,7 +35,7 @@ export async function getSessionBillingState(
   const code = dbErrorCode(error);
   if (code === 'ALREADY_BILLED' && error.details) return { state: 'billed', billId: error.details };
   if (code === 'SESSION_NOT_OPEN' || code === 'NOT_FOUND') return { state: 'closed' };
-  throw new Error(`Could not load the table: ${error.message}`);
+  throw new Error(`Could not load the order: ${error.message}`);
 }
 
 /** A bill with its payments and audit trail, or null when it isn't this restaurant's. */

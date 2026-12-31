@@ -22,8 +22,8 @@ type TotalOrdersFiltersFormProps = {
 
 /**
  * Total orders filters (spec §13.3): date range with business-day presets,
- * table, waiter, payment status and mode, invoice search, void bills, and the
- * "Closed without bill" view. Everything lives in the URL.
+ * dine-in or takeaway, table, waiter, payment status and mode, invoice search,
+ * void bills, and the "Closed without bill" view. Everything lives in the URL.
  */
 export function TotalOrdersFiltersForm({ data, filters }: TotalOrdersFiltersFormProps) {
   const router = useRouter();
@@ -44,6 +44,7 @@ export function TotalOrdersFiltersForm({ data, filters }: TotalOrdersFiltersForm
         ...current,
         from: text('from'),
         to: text('to'),
+        type: text('type'),
         table: text('table'),
         waiter: text('waiter'),
         payment: closedView ? undefined : text('payment'),
@@ -68,6 +69,7 @@ export function TotalOrdersFiltersForm({ data, filters }: TotalOrdersFiltersForm
               href={hrefWithParams(pathname, {
                 from: current.from,
                 to: current.to,
+                type: current.type,
                 table: current.table,
                 waiter: current.waiter,
                 view: tab.view,
@@ -122,6 +124,14 @@ export function TotalOrdersFiltersForm({ data, filters }: TotalOrdersFiltersForm
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           To
           <Input type="date" name="to" defaultValue={data.to} max={data.today} className="h-11" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+          Type
+          <select name="type" defaultValue={current.type ?? ''} className={SELECT_CLASS}>
+            <option value="">All</option>
+            <option value="dine-in">Dine-in</option>
+            <option value="takeaway">Takeaway</option>
+          </select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           Table

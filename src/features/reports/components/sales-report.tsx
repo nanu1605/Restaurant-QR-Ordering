@@ -21,16 +21,27 @@ import { ScrollRegion } from '@/components/shared/scroll-region';
 
 export function SalesSummary({ report }: { report: SalesReport }) {
   const s = report.summary;
+  // Many restaurants have none, and three zeros would only be in their way.
+  const takeaway = s.takeawayBills > 0;
   const stats: { label: string; value: ReactNode }[] = [
     { label: 'Bills', value: s.bills },
     { label: 'Gross sales', value: <Money paise={s.grossPaise} /> },
     { label: 'Discounts', value: <Money paise={s.discountPaise} /> },
     { label: 'Service charge', value: <Money paise={s.serviceChargePaise} /> },
+    ...(takeaway
+      ? [{ label: 'Packing charge', value: <Money paise={s.packingChargePaise} /> }]
+      : []),
     { label: 'Net sales', value: <Money paise={s.netPaise} /> },
     { label: 'GST', value: <Money paise={s.taxPaise} /> },
     { label: 'Round off', value: <Money paise={s.roundOffPaise} signDisplay="exceptZero" /> },
     { label: 'Total billed', value: <Money paise={s.totalPaise} /> },
     { label: 'Average bill', value: <Money paise={s.averagePaise} /> },
+    ...(takeaway
+      ? [
+          { label: 'Takeaway bills', value: s.takeawayBills },
+          { label: 'Takeaway total', value: <Money paise={s.takeawayPaise} /> },
+        ]
+      : []),
   ];
 
   return (
@@ -47,8 +58,9 @@ export function SalesSummary({ report }: { report: SalesReport }) {
         ))}
       </dl>
       <p className="text-sm text-ink-muted">
-        Net sales is what is left after discounts, including service charge and without GST; net
-        sales, GST and round off add up to the total billed. Void bills are not counted.
+        Net sales is what is left after discounts, including service charge
+        {takeaway && ' and packing charge'} and without GST; net sales, GST and round off add up to
+        the total billed. Void bills are not counted.
       </p>
     </>
   );

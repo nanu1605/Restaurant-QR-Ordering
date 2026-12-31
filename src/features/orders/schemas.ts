@@ -33,6 +33,11 @@ export const staffOrderSchema = placeOrderSchema.extend({ tableId: z.uuid() });
 
 export type StaffOrderInput = z.input<typeof staffOrderSchema>;
 
+/** A takeaway order's dishes: a new order, or another round on an open one (P11-22). */
+export const takeawayOrderSchema = placeOrderSchema.extend({ sessionId: z.uuid().nullable() });
+
+export type TakeawayOrderInput = z.input<typeof takeawayOrderSchema>;
+
 /** Reason presets (spec §13.2); "Other…" lets staff type their own. */
 export const REJECT_REASONS = ['Prank / not seated', 'Items unavailable', 'Duplicate'] as const;
 
