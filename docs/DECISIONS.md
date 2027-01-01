@@ -7132,8 +7132,12 @@ review's fixes, and a second's, are listed after Tests.
     costs about 6 µs a call). While a new announcement to everyone goes out, each check and each
     round of 50 takes 60 to 65 ms, as it tests and looks up the addresses of every restaurant not
     yet emailed. None of it writes a temporary file at the default `work_mem` of 4 MB: the steps
-    hold ids and the order's keys, never the texts (review finding S1). A "scanned at" marker, or
-    the audience written out in the query, is the answer past a few thousand restaurants. The second
+    hold ids and the order's keys, never the texts (review finding S1). A join between them can: on
+    tables no vacuum has seen yet, the planner may hash the announcement's row once for each
+    restaurant, as in CI on 2027-01-01 (92 blocks for 150 restaurants, at the test's 64 kB). The
+    default settings give a hash 8 MB, so there it stays in memory. pgTAP 692 measures the steps
+    with nested loops only, whatever the planner would choose. A "scanned at" marker, or the
+    audience written out in the query, is the answer past a few thousand restaurants. The second
     needs care: tried for review finding D2, its estimates led the planner to a 1-second plan for an
     announcement to everyone. On Vercel, which has no minute job,
     the daily run's email step now starts no send after 150 s and leaves the rest to the next daily
