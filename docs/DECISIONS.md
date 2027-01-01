@@ -3787,6 +3787,7 @@ sliding in like paper.
   - **Left out on purpose:** one person paying two shares (staff receive both), a dish shared by only some
     of the guests, splitting the quantity of one line, separate tax invoices, and payments that confirm
     themselves.
+  - **In production** since v1.7.0, live 2027-01-01 19:45:39Z.
 
 ## Super-admin redesign (Phases 12 to 14)
 

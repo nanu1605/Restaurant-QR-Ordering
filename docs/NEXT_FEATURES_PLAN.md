@@ -2,8 +2,8 @@
 
 Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is in
 production since v1.5.0, that morning. Build 2 was built that day too (P11-22) and is in production
-since v1.6.0, 1 January 2027. Build 4 was built on 1 January 2027 (P11-23), before build 3, and waits
-for its release. Nothing else gets built until the owner says so.
+since v1.6.0, 1 January 2027. Build 4 was built on 1 January 2027 (P11-23), before build 3, and is in
+production since v1.7.0, 2 January 2027. Nothing else gets built until the owner says so.
 
 ## Order of work
 
