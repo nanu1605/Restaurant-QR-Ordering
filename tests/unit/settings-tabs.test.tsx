@@ -8,6 +8,7 @@ import type { RestaurantSettings } from '@/features/settings/queries';
 import { actionOk } from '@/lib/action-result';
 
 vi.mock('@/features/settings/actions', () => ({
+  saveKitchenTickets: vi.fn(),
   saveSettings: vi.fn(),
   uploadLogo: vi.fn(),
   removeLogo: vi.fn(),
@@ -51,14 +52,23 @@ const SETTINGS: RestaurantSettings = {
   updated_at: '2026-09-19T10:00:00.000Z',
 };
 
+const scrolledTo = vi.fn();
+Element.prototype.scrollIntoView = function (this: Element) {
+  scrolledTo(this.textContent);
+};
+
 function renderTabs(settings: RestaurantSettings) {
   return (
     <SettingsTabs
       settings={settings}
+      kitchen={{ enabled: false, stations: [], categories: [] }}
       supabaseUrl="http://127.0.0.1:54321"
       canShowUpiQr
       upgradeHint="Available on Growth"
+      canPrintTickets
       readOnly={false}
+      support={false}
+      tab="restaurant"
     />
   );
 }
@@ -70,6 +80,13 @@ beforeEach(() => {
 // The refresh after a save lands a moment after the action returns (spec §13.3
 // Settings: tabs save separately).
 describe('SettingsTabs after a refresh', () => {
+  // On a phone the last tab is cut off at the edge (docs/DECISIONS.md P11-24).
+  it('brings a tapped tab into sight whole', () => {
+    render(renderTabs(SETTINGS));
+    fireEvent.click(screen.getByRole('tab', { name: 'Kitchen tickets' }));
+    expect(scrolledTo).toHaveBeenLastCalledWith('Kitchen tickets');
+  });
+
   it('keeps what is being typed in another tab', () => {
     const { rerender } = render(renderTabs(SETTINGS));
     fireEvent.click(screen.getByRole('tab', { name: 'Ordering' }));

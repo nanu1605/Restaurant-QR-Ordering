@@ -26,6 +26,8 @@ const SIZES = [
 
 test.use({ reducedMotion: 'reduce' });
 
+const WORKER_PAGES = ['/staff', '/staff/kitchen', '/staff/availability', '/staff/printer'];
+
 /** Visits each path at each size; returns what doesn't fit, if anything. */
 async function sweep(page: Page, paths: string[], sizes = SIZES) {
   const problems: string[] = [];
@@ -64,7 +66,7 @@ async function logIn(page: Page, username: string) {
 
 test('the worker panel fits every screen', async ({ page }) => {
   await logIn(page, 'manager');
-  expect(await sweep(page, ['/staff', '/staff/kitchen', '/staff/availability'])).toEqual([]);
+  expect(await sweep(page, WORKER_PAGES)).toEqual([]);
 });
 
 test('the worker panel in Hindi fits every screen', async ({ page }) => {
@@ -80,7 +82,7 @@ test('the worker panel in Hindi fits every screen', async ({ page }) => {
   await logInWithCode(page, r.slug, 'ravi', TEST_PASSWORD);
   await expect(page).toHaveURL(/\/staff$/);
   await expect(page.getByRole('link', { name: 'बोर्ड' })).toBeVisible();
-  expect(await sweep(page, ['/staff', '/staff/kitchen', '/staff/availability'])).toEqual([]);
+  expect(await sweep(page, WORKER_PAGES)).toEqual([]);
 });
 
 test('the admin panel fits every screen', async ({ page }) => {
@@ -97,6 +99,7 @@ test('the admin panel fits every screen', async ({ page }) => {
     '/admin/waiters',
     '/admin/staff',
     '/admin/settings',
+    '/admin/settings?tab=kitchen',
     '/admin/subscription',
     '/admin/help',
   ];

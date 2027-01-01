@@ -41,6 +41,7 @@ const step = <T>(admin: Admin, name: string, run: () => Promise<T>) =>
  * tests, after 30 days (SA-116), password resets older than a day (P11-6),
  * storefront photos of signups that never finished (P11-12), support screenshots of requests
  * that were never sent (SA-42), email log rows older than 30 days (SA-87),
+ * kitchen tickets older than 30 days (P11-24),
  * personal data of accounts closed for 30 days (SA-97), then data export files
  * past their link's 24 hours or made before that removal (SA-93). Alongside, the
  * Razorpay check flags payments Razorpay took, and refunds it made, that nobody
@@ -80,6 +81,7 @@ export async function GET(request: Request) {
     leadIntake,
     passwordResets,
     emailLog,
+    kitchenTickets,
     storefrontPhotos,
     supportScreenshots,
     supportSessions,
@@ -139,6 +141,11 @@ export async function GET(request: Request) {
       if (error) throw new Error(error.message);
       return { deleted: data };
     }),
+    step(admin, 'kitchen ticket cleanup', async () => {
+      const { data, error } = await admin.rpc('kitchen_tickets_cleanup');
+      if (error) throw new Error(error.message);
+      return { deleted: data };
+    }),
     step(admin, 'storefront photo cleanup', async () => {
       const { data: paths, error } = await admin.rpc('storefront_photos_to_remove', {
         p_limit: 500,
@@ -194,6 +201,7 @@ export async function GET(request: Request) {
     leadIntake,
     passwordResets,
     emailLog,
+    kitchenTickets,
     storefrontPhotos,
     supportScreenshots,
     supportSessions,
@@ -214,6 +222,7 @@ export async function GET(request: Request) {
       leadIntake,
       passwordResets,
       emailLog,
+      kitchenTickets,
       storefrontPhotos,
       supportScreenshots,
       supportSessions,

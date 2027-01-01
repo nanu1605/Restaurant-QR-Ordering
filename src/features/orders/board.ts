@@ -2,14 +2,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import type { FoodType } from '@/components/shared/food-type-mark';
+import { type KitchenTicket, kitchenTicketJson } from '@/features/kitchen-tickets/ticket';
 import type { MemberRole } from '@/lib/auth/roles';
 import { ORDER_ITEM_STATUSES, type OrderItemStatus } from '@/lib/order-status';
 import { Constants, type Database } from '@/types/database';
 
 /**
  * The live board (staff_get_board, spec §12–§13.3): every table, its open
- * session's rounds and dishes, the takeaway orders, the waiters and the
- * settings the screens need. Shared by the server (first render) and the
+ * session's rounds and dishes, the takeaway orders, the waiters, the kitchen
+ * tickets that should have printed by now and the settings the screens need. Shared by the server (first render) and the
  * browser (TanStack Query), and parsed with zod so a schema drift fails loudly
  * instead of rendering nonsense.
  */
@@ -113,6 +114,11 @@ export type Board = {
   /** Oldest first. */
   takeaway: TakeawayOrder[];
   waiters: BoardWaiter[];
+  /**
+   * Kitchen tickets still not on paper after a minute, the one waiting longest first (docs/DECISIONS.md
+   * P11-24). Null while the restaurant has none: turned off, or not in its plan.
+   */
+  kitchenTickets: KitchenTicket[] | null;
 };
 
 const itemJson = z.object({
@@ -203,6 +209,8 @@ const boardJson = z.object({
       }),
     )
     .default([]),
+  // Absent from the support view, and from a database that has no kitchen tickets yet.
+  kitchen_tickets: z.array(kitchenTicketJson).nullable().default(null),
 });
 
 function toRound(round: z.infer<typeof roundJson>): BoardRound {
@@ -282,6 +290,7 @@ export function parseBoard(json: unknown, fetchedAt: number = Date.now()): Board
       name: waiter.name,
       onDuty: waiter.on_duty,
     })),
+    kitchenTickets: data.kitchen_tickets,
   };
 }
 

@@ -7,7 +7,13 @@ import type { Board, BoardRound, ServiceRequestType } from './board';
  * it can see — the kitchen hears about an order once it is accepted.
  */
 
-export type BoardSnapshot = { orders: Set<string>; sessions: Set<string>; requests: Set<string> };
+export type BoardSnapshot = {
+  orders: Set<string>;
+  sessions: Set<string>;
+  requests: Set<string>;
+  /** Kitchen tickets that haven't printed. */
+  tickets: Set<string>;
+};
 
 export type NewOrderAlert = {
   orderId: string;
@@ -28,13 +34,17 @@ export type BoardAlerts = {
   orders: NewOrderAlert[];
   sessions: NewSessionAlert[];
   requests: NewRequestAlert[];
+  /** Kitchen tickets that should have printed by now. They chime; the warning says the rest. */
+  tickets: string[];
 };
+
+type Alerting = Pick<Board, 'tables' | 'takeaway' | 'kitchenTickets'>;
 
 /** Orders the board shows; rejected and removed rounds never alert. */
 const isVisible = (round: BoardRound) => round.status === 'accepted' || round.isWaiting;
 
 /** What the board shows now, for its next refresh to be compared with. */
-export function snapshotOf(board: Pick<Board, 'tables' | 'takeaway'>): BoardSnapshot {
+export function snapshotOf(board: Alerting): BoardSnapshot {
   const orders = new Set<string>();
   const sessions = new Set<string>();
   const requests = new Set<string>();
@@ -47,7 +57,8 @@ export function snapshotOf(board: Pick<Board, 'tables' | 'takeaway'>): BoardSnap
   for (const order of board.takeaway) {
     for (const round of order.rounds) if (isVisible(round)) orders.add(round.id);
   }
-  return { orders, sessions, requests };
+  const tickets = new Set(board.kitchenTickets?.map((ticket) => ticket.id));
+  return { orders, sessions, requests, tickets };
 }
 
 /**
@@ -57,10 +68,10 @@ export function snapshotOf(board: Pick<Board, 'tables' | 'takeaway'>): BoardSnap
  */
 export function diffBoard(
   previous: BoardSnapshot | null,
-  board: Pick<Board, 'tables' | 'takeaway'>,
+  board: Alerting,
   ownOrderIds: ReadonlySet<string> = new Set(),
 ): BoardAlerts {
-  if (!previous) return { orders: [], sessions: [], requests: [] };
+  if (!previous) return { orders: [], sessions: [], requests: [], tickets: [] };
   const orders: NewOrderAlert[] = [];
   const sessions: NewSessionAlert[] = [];
   const requests: NewRequestAlert[] = [];
@@ -106,5 +117,8 @@ export function diffBoard(
       });
     }
   }
-  return { orders, sessions, requests };
+  const tickets = (board.kitchenTickets ?? [])
+    .map((ticket) => ticket.id)
+    .filter((id) => !previous.tickets.has(id));
+  return { orders, sessions, requests, tickets };
 }

@@ -147,6 +147,7 @@ async function readExportData(
         'menu_item_addon_groups (menu_item_id)',
       ),
       addons: read<ExportData['addons'][number]>('menu_addons'),
+      stations: read<ExportData['stations'][number]>('kitchen_stations'),
       tables: read<ExportData['tables'][number]>('dining_tables'),
       staff: read<ExportData['staff'][number]>('restaurant_members'),
       waiters: read<ExportData['waiters'][number]>('waiters'),

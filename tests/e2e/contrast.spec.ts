@@ -73,7 +73,8 @@ test('website and customer menu', async ({ page }) => {
 
 test('worker panel', async ({ page }) => {
   await logIn(page, 'waiter1');
-  expect(await sweep(page, ['/staff', '/staff/kitchen', '/staff/availability'])).toEqual([]);
+  const paths = ['/staff', '/staff/kitchen', '/staff/availability', '/staff/printer'];
+  expect(await sweep(page, paths)).toEqual([]);
 });
 
 test('admin panel', async ({ page }) => {
@@ -90,6 +91,7 @@ test('admin panel', async ({ page }) => {
     '/admin/waiters',
     '/admin/staff',
     '/admin/settings',
+    '/admin/settings?tab=kitchen',
     '/admin/subscription',
     '/admin/help',
     // Paper inside a dark page (docs/DECISIONS.md B-4).

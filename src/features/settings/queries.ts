@@ -5,6 +5,8 @@ import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import type { Tables } from '@/types/database';
 
+import type { KitchenSetup } from './kitchen';
+
 export type RestaurantSettings = Pick<
   Tables<'restaurants'>,
   | 'id'
@@ -60,3 +62,40 @@ export const getRestaurantSettings = cache(
     return data;
   },
 );
+
+/** The Kitchen tickets tab: the switch, the stations, and each menu category's (P11-24). */
+export async function getKitchenSetup(restaurantId: string): Promise<KitchenSetup> {
+  const supabase = await createClient();
+  const [restaurant, stations, categories] = await Promise.all([
+    supabase.from('restaurants').select('kitchen_tickets_enabled').eq('id', restaurantId).single(),
+    supabase
+      .from('kitchen_stations')
+      .select('id, name')
+      .eq('restaurant_id', restaurantId)
+      // As the database finds the first one.
+      .order('sort_order')
+      .order('created_at')
+      .order('id'),
+    supabase
+      .from('menu_categories')
+      .select('id, name, is_active, kitchen_station_id, prints_ticket')
+      .eq('restaurant_id', restaurantId)
+      .order('is_active', { ascending: false })
+      .order('sort_order')
+      .order('created_at'),
+  ]);
+  for (const { error } of [restaurant, stations, categories]) {
+    if (error) throw new Error(`Could not load the kitchen tickets settings: ${error.message}`);
+  }
+  return {
+    enabled: restaurant.data!.kitchen_tickets_enabled,
+    stations: stations.data!,
+    categories: categories.data!.map((category) => ({
+      id: category.id,
+      name: category.name,
+      isActive: category.is_active,
+      stationId: category.kitchen_station_id,
+      printsTicket: category.prints_ticket,
+    })),
+  };
+}

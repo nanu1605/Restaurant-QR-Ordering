@@ -60,9 +60,14 @@ const en = {
     board: 'Board',
     kitchen: 'Kitchen',
     availability: 'Availability',
+    printer: 'Printer',
   },
   kitchenNotInPlan: {
     title: 'The kitchen view isn’t in your plan',
+    description: (plan: string) => `Available on ${plan}. The board still shows every order.`,
+  },
+  printerNotInPlan: {
+    title: 'Kitchen tickets aren’t in your plan',
     description: (plan: string) => `Available on ${plan}. The board still shows every order.`,
   },
   network: 'Couldn’t reach the server. Check the connection and try again.',
@@ -257,6 +262,28 @@ const en = {
     outOfStock: 'Out of stock',
     switchLabel: (name: string) => `${name} in stock`,
   },
+  /**
+   * Kitchen tickets (docs/DECISIONS.md P11-24): what one is called, and the warning on the board
+   * about those that didn't print. The printer page's own words are in kitchen-tickets/strings.ts.
+   */
+  tickets: {
+    number: (ticket: number) => `KOT ${ticket}`,
+    cancelled: 'Cancelled',
+    moved: 'Table changed',
+    move: (from: string, to: string) => `${from} to ${to}`,
+    notPrinted: (count: number) =>
+      count === 1 ? '1 kitchen ticket hasn’t printed' : `${count} kitchen tickets haven’t printed`,
+    oldest: (ticket: string) => `Oldest: ${ticket}`,
+    see: 'See tickets',
+    title: 'Tickets not printed',
+    hint: 'Check that the kitchen printer is on and its page is open. Or print a ticket here, or tell the kitchen yourself.',
+    printHere: 'Print here',
+    kitchenKnows: 'Kitchen knows',
+    printedHere: (ticket: string) => `${ticket} printed here`,
+    didNotPrint: 'It didn’t print',
+    waitsAgain: (ticket: string) => `${ticket} waits for the kitchen printer again`,
+    busy: 'This ticket is printing now, or is done already.',
+  },
   alerts: {
     needsApproval: (table: string) => `${table} needs approval`,
     newOrder: (table: string) => `New order · ${table}`,
@@ -389,9 +416,14 @@ const hi: StaffStrings = {
     board: 'बोर्ड',
     kitchen: 'किचन',
     availability: 'उपलब्धता',
+    printer: 'प्रिंटर',
   },
   kitchenNotInPlan: {
     title: 'किचन व्यू आपके प्लान में नहीं है',
+    description: (plan) => `${plan} प्लान में उपलब्ध। बोर्ड पर फिर भी हर ऑर्डर दिखता है।`,
+  },
+  printerNotInPlan: {
+    title: 'किचन टिकट आपके प्लान में नहीं हैं',
     description: (plan) => `${plan} प्लान में उपलब्ध। बोर्ड पर फिर भी हर ऑर्डर दिखता है।`,
   },
   network: 'सर्वर से संपर्क नहीं हो पाया। कनेक्शन जाँचें और फिर से कोशिश करें।',
@@ -599,6 +631,24 @@ const hi: StaffStrings = {
     inStock: 'स्टॉक में',
     outOfStock: 'स्टॉक में नहीं',
     switchLabel: (name) => `${name} स्टॉक में`,
+  },
+  tickets: {
+    number: (ticket) => `KOT ${ticket}`,
+    cancelled: 'रद्द',
+    moved: 'टेबल बदली',
+    move: (from, to) => `${from} से ${to}`,
+    notPrinted: (count) =>
+      count === 1 ? '1 किचन टिकट प्रिंट नहीं हुआ' : `${count} किचन टिकट प्रिंट नहीं हुए`,
+    oldest: (ticket) => `सबसे पुराना: ${ticket}`,
+    see: 'टिकट देखें',
+    title: 'जो टिकट प्रिंट नहीं हुए',
+    hint: 'देखें कि किचन का प्रिंटर चालू है और उसका पेज खुला है। या टिकट यहाँ प्रिंट करें, या किचन को ख़ुद बता दें।',
+    printHere: 'यहाँ प्रिंट करें',
+    kitchenKnows: 'किचन को बता दिया',
+    printedHere: (ticket) => `${ticket} यहाँ प्रिंट हुआ`,
+    didNotPrint: 'प्रिंट नहीं हुआ',
+    waitsAgain: (ticket) => `${ticket} फिर से किचन के प्रिंटर पर जाएगा`,
+    busy: 'यह टिकट अभी प्रिंट हो रहा है, या पहले ही हो चुका है।',
   },
   alerts: {
     needsApproval: (table) => `${table} को मंज़ूरी चाहिए`,

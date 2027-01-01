@@ -79,6 +79,14 @@ describe('features in use', () => {
       rule: 'A bill for a takeaway order',
     });
   });
+
+  it('counts kitchen tickets while they are on', () => {
+    expect(USAGE_FEATURES).toContain('kitchen_tickets');
+    expect(USAGE_FEATURE_RULES.kitchen_tickets).toEqual({
+      label: 'Kitchen tickets',
+      rule: 'Turned on and in the plan, now',
+    });
+  });
 });
 
 describe('comparing periods', () => {

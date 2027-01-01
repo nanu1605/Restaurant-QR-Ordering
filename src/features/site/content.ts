@@ -329,6 +329,16 @@ const en = {
           { text: 'Each ticket shows its table, round, dishes and notes' },
           { text: 'Start or finish a whole ticket, or one dish at a time' },
           { text: 'Waiters and guests see each change at once' },
+          {
+            text: 'On paper too: every order prints its kitchen ticket (KOT) by itself, in large letters',
+          },
+          {
+            text: 'Each station gets only its own dishes, such as the tandoor or the juice counter',
+          },
+          { text: 'A cancelled dish or a change of table prints a ticket too' },
+          {
+            text: 'On a receipt printer connected to a Windows PC, or a Bluetooth one with an Android phone or tablet',
+          },
         ],
       },
       {
@@ -720,6 +730,7 @@ const en = {
   labels: {
     features: {
       kds: 'Kitchen view',
+      kot_printing: 'Kitchen tickets (KOT) that print by themselves',
       discounts: 'Discounts',
       split_payments: 'Split payments, with each guest’s own share',
       upi_qr_on_bill: 'UPI QR on bills',

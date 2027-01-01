@@ -2,6 +2,7 @@ import { dehydrate, HydrationBoundary } from '@tanstack/react-query';
 import type { Metadata } from 'next';
 
 import { PageHeader } from '@/components/shared/page-header';
+import { TicketWarning } from '@/features/kitchen-tickets/components/ticket-warning';
 import { boardKey, getQueryClient } from '@/features/live/query-client';
 import { BoardAlerts } from '@/features/orders/components/board-alerts';
 import { LiveBoard } from '@/features/orders/components/live-board';
@@ -28,6 +29,7 @@ export default async function LiveOrdersPage() {
         description="Every table and takeaway order as it happens: approve orders, assign waiters and fix mistakes."
       />
       <BoardAlerts newSessions />
+      <TicketWarning canAct={!membership.support} />
       <UnassignedQueue />
       <WaiterStrip />
       <LiveBoard mode="admin" />

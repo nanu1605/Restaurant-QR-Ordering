@@ -75,7 +75,7 @@ const FRESH_MS = 30_000;
 const waitAfter = (tries: number) => WAITS_MS[Math.min(tries, WAITS_MS.length - 1)];
 
 /** An answer that takes too long counts as none: a connection that died in the night never ends. */
-async function answer<T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function answer<T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {

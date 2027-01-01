@@ -124,6 +124,18 @@ describe('worker panel words', () => {
     expect(hi.takeaway.notReady(2)).toBe('2 डिश अभी तैयार नहीं हैं।');
   });
 
+  // docs/DECISIONS.md P11-24.
+  it('counts the kitchen tickets that didn’t print', () => {
+    expect(en.tickets.notPrinted(1)).toBe('1 kitchen ticket hasn’t printed');
+    expect(en.tickets.notPrinted(3)).toBe('3 kitchen tickets haven’t printed');
+    expect(hi.tickets.notPrinted(1)).toBe('1 किचन टिकट प्रिंट नहीं हुआ');
+    expect(hi.tickets.notPrinted(3)).toBe('3 किचन टिकट प्रिंट नहीं हुए');
+    expect(en.tickets.move('Table 5', 'Table 12')).toBe('Table 5 to Table 12');
+    expect(hi.tickets.move('टेबल 5', 'टेबल 12')).toBe('टेबल 5 से टेबल 12');
+    expect(hi.tickets.printedHere('KOT 47')).toBe('KOT 47 यहाँ प्रिंट हुआ');
+    expect(hi.tickets.waitsAgain('KOT 47')).toBe('KOT 47 फिर से किचन के प्रिंटर पर जाएगा');
+  });
+
   it('preset reasons show in Hindi but are saved in English', () => {
     for (const reason of [...REJECT_REASONS, ...REMOVE_REASONS]) {
       expect(en.reason.text(reason)).toBe(reason);

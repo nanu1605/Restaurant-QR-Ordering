@@ -8,8 +8,6 @@ import { AnnouncementBanners } from '@/features/announcements/components/announc
 import { LiveProvider } from '@/features/live/live-provider';
 import { LiveStatus } from '@/features/live/live-status';
 import { boardKey, getQueryClient } from '@/features/live/query-client';
-import { BoardAlerts } from '@/features/orders/components/board-alerts';
-import { OfflineBanner } from '@/features/orders/components/offline-banner';
 import { getBoard } from '@/features/orders/queries';
 import { StaffLangProvider } from '@/features/orders/staff-lang';
 import { STAFF_STRINGS } from '@/features/orders/strings';
@@ -19,6 +17,7 @@ import { requireMember } from '@/lib/auth/guards';
 import { ADMIN_PANEL_ROLES, STAFF_PANEL_ROLES } from '@/lib/auth/roles';
 import { INSTALLABLE } from '@/lib/config';
 
+import { BoardNotices } from './_components/board-notices';
 import { StaffNav } from './_components/staff-nav';
 
 export const metadata: Metadata = INSTALLABLE;
@@ -30,7 +29,7 @@ export default async function StaffLayout({ children }: LayoutProps<'/staff'>) {
   const canOpenAdmin = (ADMIN_PANEL_ROLES as readonly string[]).includes(membership.role);
   const [plan, board] = await Promise.all([getPlanFeatures(membership.restaurant.id), getBoard()]);
 
-  // Every worker panel page shares the live board, so alerts sound on any of them.
+  // The worker panel's pages share the live board, so alerts sound on any of them (BoardNotices).
   const queryClient = getQueryClient();
   queryClient.setQueryData(boardKey(membership.memberId), board);
   // The login's own language (docs/DECISIONS.md P11-15).
@@ -58,7 +57,6 @@ export default async function StaffLayout({ children }: LayoutProps<'/staff'>) {
               <LiveStatus />
             </PanelHeader>
             <StaffNav kitchenView={hasFeature(plan, 'kds')} />
-            <BoardAlerts />
             <AnnouncementBanners
               restaurantId={membership.restaurant.id}
               panel="worker"
@@ -66,7 +64,7 @@ export default async function StaffLayout({ children }: LayoutProps<'/staff'>) {
               dismissLabel={t.dismissAnnouncement}
               className="mx-4 mt-4"
             />
-            <OfflineBanner className="mx-4 mt-4" />
+            <BoardNotices />
             <main className="flex flex-1 flex-col p-4">{children}</main>
           </div>
         </StaffLangProvider>

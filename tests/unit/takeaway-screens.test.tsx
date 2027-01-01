@@ -136,6 +136,7 @@ const board = (takeaway: TakeawayOrder[], changes: Partial<Board> = {}): Board =
   tables: [{ id: 't5', label: '5', sortOrder: 5, session: null, requests: [] }],
   takeaway,
   waiters: [],
+  kitchenTickets: null,
   ...changes,
 });
 

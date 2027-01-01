@@ -42,6 +42,27 @@ afterEach(() => {
 });
 
 describe('an error page', () => {
+  // docs/DECISIONS.md P11-24.
+  it('refreshes by itself where nobody would press Refresh: on the printer page', () => {
+    vi.useFakeTimers();
+    const fallback = (
+      <ErrorFallback error={new Error('down')} retry={vi.fn()} lang="en" surface="page" />
+    );
+    const { unmount } = render(fallback);
+    vi.advanceTimersByTime(60_000);
+    expect(refreshNow).not.toHaveBeenCalled();
+    unmount();
+
+    history.replaceState(null, '', '/staff/printer');
+    render(fallback);
+    vi.advanceTimersByTime(29_000);
+    expect(refreshNow).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(refreshNow).toHaveBeenCalledOnce();
+    history.replaceState(null, '', '/');
+    vi.useRealTimers();
+  });
+
   it('offers Try again and Refresh, and reports a browser error in production', () => {
     vi.stubEnv('NODE_ENV', 'production');
     const retry = vi.fn();

@@ -57,6 +57,7 @@ export const COLUMNS = {
     'reopen_window_minutes',
     'business_day_start_hour',
     'timezone',
+    'kitchen_tickets_enabled',
     'status',
     'created_at',
   ],
@@ -69,7 +70,16 @@ export const COLUMNS = {
     'current_period_end',
     'cancel_at_period_end',
   ],
-  menu_categories: ['id', 'name', 'name_hi', 'sort_order', 'is_active'],
+  kitchen_stations: ['id', 'name', 'sort_order'],
+  menu_categories: [
+    'id',
+    'name',
+    'name_hi',
+    'sort_order',
+    'is_active',
+    'kitchen_station_id',
+    'prints_ticket',
+  ],
   menu_items: [
     'id',
     'category_id',
@@ -299,6 +309,8 @@ export type ExportData = {
   restaurant: RowOf<'restaurants'>;
   subscription: (RowOf<'restaurant_subscriptions'> & { plans: { name: string } | null }) | null;
   categories: RowOf<'menu_categories'>[];
+  /** Where kitchen tickets print; a category names its own (docs/DECISIONS.md P11-24). */
+  stations: RowOf<'kitchen_stations'>[];
   items: RowOf<'menu_items'>[];
   variants: RowOf<'menu_item_variants'>[];
   addonGroups: (RowOf<'menu_addon_groups'> & {
@@ -354,7 +366,7 @@ export function* exportFiles(
       `${restaurant.name}: a copy of its ${APP_NAME} data, made ${csvDateTime(builtAt.toISOString(), timezone)} (${timezone}).`,
       '',
       'profile.json          The restaurant, its settings and its subscription',
-      'menu.json             Categories, dishes, variants and add-ons',
+      'menu.json             Categories, dishes, variants, add-ons and kitchen stations',
       'tables.csv            Tables',
       'staff.csv             Staff logins (never passwords)',
       'waiters.csv           Waiters',
@@ -375,6 +387,7 @@ export function* exportFiles(
       '',
       `Amounts in CSV files are in rupees; in JSON files they are in paise. Times in CSV files are in ${timezone}; in JSON files they are in UTC.`,
       'The dates of tax invoices and credit notes are their dates in India.',
+      'Kitchen tickets are not here: they only repeat the orders, and are deleted after 30 days.',
       '',
     ].join('\r\n'),
   };
@@ -393,6 +406,7 @@ export function* exportFiles(
         dish_ids: links.map((link) => link.menu_item_id),
       })),
       addons: data.addons,
+      kitchen_stations: data.stations,
     }),
   };
   yield csv(

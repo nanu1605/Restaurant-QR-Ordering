@@ -15,7 +15,7 @@ test('no link that prefetches leads into a new loading screen', () => {
     .sort();
   expect(screens).toEqual([
     'admin/(panel)/reports/loading.tsx', // admin-nav.tsx: prefetch off
-    'staff/loading.tsx', // from another panel only by account-menu.tsx: prefetch off
+    'staff/loading.tsx', // from another panel by account-menu.tsx and kitchen-form.tsx: prefetch off
     't/[qrToken]/(table)/loading.tsx', // a table's QR code, never a link
   ]);
 });

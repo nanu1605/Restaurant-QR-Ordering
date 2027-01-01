@@ -131,6 +131,8 @@ export function supportChangeLine(change: SupportChange, logins: Record<string, 
       return `Set a new password for ${login}`;
     case 'settings.updated':
       return 'Changed the restaurant settings';
+    case 'kitchen_tickets.updated':
+      return 'Changed the kitchen tickets settings';
     case 'settings.logo_replaced':
       return 'Replaced the logo';
     default: {

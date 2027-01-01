@@ -29,6 +29,7 @@ import {
   waiterName,
   withHindiNames,
 } from '@/features/orders/board-view';
+import type { KitchenTicket } from '@/features/kitchen-tickets/ticket';
 import { isLate, kitchenTickets } from '@/features/orders/kitchen';
 import { withItemStatus, withRoundServed } from '@/features/orders/optimistic';
 import {
@@ -130,6 +131,7 @@ function board(overrides: Partial<Board> = {}): Board {
     tables: [],
     takeaway: [],
     waiters: [],
+    kitchenTickets: null,
     ...overrides,
   };
 }
@@ -465,7 +467,7 @@ describe('kitchenTickets', () => {
 describe('diffBoard', () => {
   it('stays quiet on the first load', () => {
     const b = board({ tables: [table('5', { rounds: [round()] })] });
-    expect(diffBoard(null, b)).toEqual({ orders: [], sessions: [], requests: [] });
+    expect(diffBoard(null, b)).toEqual({ orders: [], sessions: [], requests: [], tickets: [] });
   });
 
   it('reports new accepted and waiting orders and new sessions', () => {
@@ -512,7 +514,7 @@ describe('diffBoard', () => {
     const mineRound = round({ placedVia: 'staff' });
     const after = board({ tables: [table('5', { rounds: [mineRound] })] });
     const alerts = diffBoard(snapshotOf(board({ tables: [] })), after, new Set([mineRound.id]));
-    expect(alerts).toEqual({ orders: [], sessions: [], requests: [] });
+    expect(alerts).toEqual({ orders: [], sessions: [], requests: [], tickets: [] });
   });
 
   it('reports a new takeaway order and its later rounds, and never as seated', () => {
@@ -534,6 +536,7 @@ describe('diffBoard', () => {
       ],
       sessions: [],
       requests: [],
+      tickets: [],
     });
 
     const second = round({ roundNumber: 2 });
@@ -548,12 +551,26 @@ describe('diffBoard', () => {
   it('stays quiet about takeaway orders placed or billed here', () => {
     const order = takeaway(23);
     const own = new Set([order.rounds[0]!.id]);
-    const none = { orders: [], sessions: [], requests: [] };
+    const none = { orders: [], sessions: [], requests: [], tickets: [] };
     expect(diffBoard(snapshotOf(board()), board({ takeaway: [order] }), own)).toEqual(none);
     const billed = { ...order, bill: { id: 'b1', paymentStatus: 'unpaid' as const } };
     expect(
       diffBoard(snapshotOf(board({ takeaway: [order] })), board({ takeaway: [billed] })),
     ).toEqual(none);
+  });
+
+  // docs/DECISIONS.md P11-24.
+  it('alerts once for a kitchen ticket that didn’t print, and again only if it gets stuck again', () => {
+    const stuck = { id: 't1' } as KitchenTicket;
+    const before = board({ kitchenTickets: [] });
+    const after = board({ kitchenTickets: [stuck] });
+    expect(diffBoard(snapshotOf(before), after).tickets).toEqual(['t1']);
+    expect(diffBoard(snapshotOf(after), after).tickets).toEqual([]);
+    expect(diffBoard(snapshotOf(after), before).tickets).toEqual([]);
+    expect(diffBoard(snapshotOf(before), after).tickets).toEqual(['t1']);
+    // Turned off, or on with some waiting.
+    expect(diffBoard(snapshotOf(after), board()).tickets).toEqual([]);
+    expect(diffBoard(snapshotOf(board()), after).tickets).toEqual(['t1']);
   });
 
   it('never alerts for rejected, removed or fully cancelled rounds', () => {
@@ -763,6 +780,34 @@ describe('parseBoard', () => {
       rounds: b.tables[1]!.session!.rounds,
     });
     expect(b.takeaway[1]!.bill).toEqual({ id: 'b1', paymentStatus: 'paid' });
+  });
+
+  it('reads the kitchen tickets that didn’t print; none at all when they are off', () => {
+    expect(parseBoard(payload).kitchenTickets).toBeNull();
+    expect(parseBoard({ ...payload, kitchen_tickets: null }).kitchenTickets).toBeNull();
+    expect(parseBoard({ ...payload, kitchen_tickets: [] }).kitchenTickets).toEqual([]);
+    const ticket = {
+      id: 't1',
+      number: 47,
+      kind: 'order',
+      status: 'waiting',
+      station_id: 's1',
+      station: 'Tandoor',
+      table: '5',
+      token_number: null,
+      round_number: 1,
+      moved_from: null,
+      for_numbers: [],
+      note: null,
+      lines: [{ quantity: 2, name: 'Paneer Tikka', variant: null, addons: [], note: null }],
+      again: false,
+      claimable: true,
+      created_at: '2026-09-13T12:10:00+00:00',
+      printed_at: null,
+    };
+    expect(parseBoard({ ...payload, kitchen_tickets: [ticket] }).kitchenTickets).toEqual([
+      expect.objectContaining({ id: 't1', number: 47, station: 'Tandoor', claimable: true }),
+    ]);
   });
 
   it('fails loudly on a payload it does not understand', () => {
