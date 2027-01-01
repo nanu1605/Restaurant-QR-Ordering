@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { Clock3, Minus, Plus, Split } from 'lucide-react';
+import { Clock3, Minus, Plus, Split, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -14,6 +14,7 @@ import type { ActionResult } from '@/lib/action-result';
 import { formatINR, paiseToDecimalString } from '@/lib/money';
 
 import { sayIPaid, shareMyDish, splitMyBill } from '../actions';
+import { useCopiedShare } from '../copied-share';
 import { SPLIT_STRINGS } from '../split-strings';
 import type { CustomerSplit, ShareDish } from '../types';
 import { CopyRow, UpiId } from './copy-row';
@@ -22,6 +23,7 @@ import { ShareList } from './share-list';
 
 type SplitCardProps = {
   qrToken: string;
+  invoiceNumber: string;
   split: CustomerSplit;
   /** The whole bill is paid. */
   paid: boolean;
@@ -42,11 +44,12 @@ const dishLabel = (dish: ShareDish) =>
  * paid", which only tells the staff. A bill that isn't split has one quiet button instead. Loaded
  * with its words only once there is such a bill.
  */
-export function SplitCard({ qrToken, split, paid, onChange }: SplitCardProps) {
+export function SplitCard({ qrToken, invoiceNumber, split, paid, onChange }: SplitCardProps) {
   const words = SPLIT_STRINGS[useLang()];
   const { networkError } = useStrings();
   const headingId = useId();
   const [busy, setBusy] = useState(false);
+  const [copiedPaise, noteCopied] = useCopiedShare(qrToken, invoiceNumber);
   const { mode, mine, canChange } = split;
 
   // Starting and stopping a split swap the button for the card and back: the focus goes along, but
@@ -104,6 +107,12 @@ export function SplitCard({ qrToken, split, paid, onChange }: SplitCardProps) {
   const divide = (people: number) =>
     void run(() => splitMyBill(qrToken, { mode: 'equal', people }));
   const owes = !paid && mine !== null && mine.state !== 'received' && mine.amountPaise > 0;
+  // The guest may have paid what they copied. The share is another amount now, so "I've paid" waits
+  // until they have copied that one or asked the staff.
+  const changedSinceCopy =
+    owes && mine.state === 'unpaid' && copiedPaise !== null && copiedPaise !== mine.amountPaise
+      ? words.changedSinceCopy(rupees(copiedPaise), rupees(mine.amountPaise))
+      : null;
   const controls = canChange && (
     <div className="flex flex-wrap items-center gap-2">
       {(split.byDishes || mode === 'dishes') && (
@@ -230,11 +239,24 @@ export function SplitCard({ qrToken, split, paid, onChange }: SplitCardProps) {
       {(owes || (!mine && !paid)) &&
         (split.upiId ? (
           <div className="flex flex-col gap-2 border-t border-line pt-3">
-            <CopyRow label={words.upiId} text={split.upiId} words={words}>
+            <CopyRow
+              label={words.upiId}
+              text={split.upiId}
+              words={words}
+              // They are about to pay the amount beside it, unless they copied one already.
+              onCopy={() => {
+                if (mine && copiedPaise === null) noteCopied(mine.amountPaise);
+              }}
+            >
               <UpiId id={split.upiId} />
             </CopyRow>
             {mine && (
-              <CopyRow label={words.amount} text={plainAmount(mine.amountPaise)} words={words}>
+              <CopyRow
+                label={words.amount}
+                text={plainAmount(mine.amountPaise)}
+                words={words}
+                onCopy={() => noteCopied(mine.amountPaise)}
+              >
                 <Money paise={mine.amountPaise} fraction="auto" />
               </CopyRow>
             )}
@@ -246,6 +268,12 @@ export function SplitCard({ qrToken, split, paid, onChange }: SplitCardProps) {
 
       {/* Always present, so the staff's word is read out when it comes. */}
       <div role="status" className="empty:hidden">
+        {changedSinceCopy && (
+          <p className="flex items-start gap-2 text-base text-ink">
+            <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-attention" />
+            {changedSinceCopy}
+          </p>
+        )}
         {owes && mine.state === 'claimed' && (
           <p className="flex items-start gap-2 text-base text-ink">
             <Clock3 aria-hidden className="mt-0.5 size-5 shrink-0 text-attention" />
@@ -268,7 +296,7 @@ export function SplitCard({ qrToken, split, paid, onChange }: SplitCardProps) {
         </p>
       )}
       {mine?.amountPaise === 0 && !paid && <p className="text-base text-ink">{words.nothing}</p>}
-      {owes && mine.state === 'unpaid' && (
+      {owes && mine.state === 'unpaid' && !changedSinceCopy && (
         <>
           <Button
             size="touch"
@@ -276,7 +304,7 @@ export function SplitCard({ qrToken, split, paid, onChange }: SplitCardProps) {
             {...waiting}
             onClick={() => void run(() => sayIPaid(qrToken, mine.amountPaise))}
           >
-            {words.paid}
+            {words.paid(rupees(mine.amountPaise))}
           </Button>
           {!canChange && <p className="text-sm text-ink-muted">{words.closed}</p>}
         </>

@@ -154,7 +154,19 @@ test('two phones and a manager settle one bill in shares', async ({ browser, bas
   await expect.poll(() => copied(vikram.page)).toBe('462');
   await expect(vikrams.getByRole('img')).toHaveCount(0);
   await expect(vikrams.getByRole('link')).toHaveCount(0);
-  await vikrams.getByRole('button', { name: 'मैंने भुगतान कर दिया' }).click();
+  // Asha takes her dish back while he is in his UPI app: his phone won't say he paid the new amount,
+  // not even when it had to load the page again.
+  const iPaid = vikrams.getByRole('button', { name: /^मैंने/ });
+  await expect(iPaid).toHaveText('मैंने ₹462 का भुगतान कर दिया');
+  await takeBack.click();
+  await expect(vikrams).toContainText('कॉपी करते समय आपका हिस्सा ₹462 था, अब ₹294 है।', POLLED);
+  await expect(iPaid).toHaveCount(0);
+  await vikram.page.reload();
+  await expect(vikrams).toContainText('कॉपी करते समय आपका हिस्सा ₹462 था, अब ₹294 है।');
+  await expect(iPaid).toHaveCount(0);
+  await ashas.getByRole('button', { name: 'Share? Chicken 65, with everyone' }).click();
+  await expect(iPaid).toHaveText('मैंने ₹462 का भुगतान कर दिया', POLLED);
+  await iPaid.click();
   await expect(vikrams).toContainText('आपने बताया है कि भुगतान हो गया।');
   await expect(shareRow(counter.page, 2)).toContainText(/₹462Says paid \d/, LIVE);
   await expect(counter.page.getByText('Unpaid', { exact: true })).toBeVisible();
@@ -183,7 +195,7 @@ test('two phones and a manager settle one bill in shares', async ({ browser, bas
   await expect(payments).toContainText('UPI · Share 2 · UTR-E2E');
   await expect(vikrams).toContainText('स्टाफ़ को आपका हिस्सा मिल गया।', POLLED);
 
-  // On paper, each share still to pay has a code of its own; the ordinary print stays as it was.
+  // On paper, each share still to pay has a code of its own; the ordinary print asks for the rest.
   await counter.context.addInitScript(() => {
     window.print = () => undefined;
   });
@@ -197,7 +209,7 @@ test('two phones and a manager settle one bill in shares', async ({ browser, bas
   await expect(sheet.locator('figure')).toHaveCount(1);
   await expect(paper.getByRole('link', { name: /copy$/ })).toHaveCount(0);
   await paper.goto(`/admin/bills/${bill.id}/print`);
-  await expect(sheet).toContainText('Scan to pay ₹924 to E2E Cafe');
+  await expect(sheet).toContainText('Scan to pay the remaining ₹462 to E2E Cafe');
   await expect(sheet.getByRole('listitem')).toHaveCount(0);
   await paper.close();
 

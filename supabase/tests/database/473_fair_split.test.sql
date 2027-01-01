@@ -778,7 +778,12 @@ select is(
 );
 select pg_temp.move_dish(:'mgr', :'bill5', :'chicken1', 1);
 select is(
-  (select jsonb_build_array(a.before, a.after) from public.audit_logs a where a.entity_id = :'bill5' and a.action = 'payment.undone'),
+  (select a.before ->> 'payment_id' from public.audit_logs a where a.entity_id = :'bill5' and a.action = 'payment.undone'),
+  (select p.id::text from public.bill_payments p where p.bill_id = :'bill5' and p.is_void),
+  'the history says which payment, so a void bill still tells it from money that came in'
+);
+select is(
+  (select jsonb_build_array(a.before - 'payment_id', a.after) from public.audit_logs a where a.entity_id = :'bill5' and a.action = 'payment.undone'),
   '[{"share_number": 2, "mode": "upi", "amount_paise": 73500, "reference": "UTR 42"}, {"share_number": 2, "due_paise": 168000}]'::jsonb,
   'undoing is in the history'
 );
@@ -850,6 +855,44 @@ select is(
   array[pg_temp.shares(:'bill17'), pg_temp.marks(:'bill17')],
   array['1:399 2:987?', 'Paneer Tikka all, Paneer Tikka 2, Butter Chicken all'], 'a share moved to the others doesn''t come back'
 );
+
+-- Table 21: as table 16. Divided equally once the second guest left, the other two keep their shares.
+select pg_temp.order_at(21, :'d1', :'paneer') as o211 \gset
+select pg_temp.order_at(21, :'d2', :'paneer', 2) as o212 \gset
+select pg_temp.order_at(21, :'d3', :'chicken', 1, :'full') as o213 \gset
+select pg_temp.bill_table(21) as bill21 \gset
+select pg_temp.move_share(:'mgr', :'bill21', 2);
+select is(
+  array[
+    pg_temp.guest_split(21, :'d1', 'equal', 2), pg_temp.shares(:'bill21'),
+    pg_temp.seen(21, :'d3') -> 'mine' ->> 'number', jsonb_typeof(pg_temp.seen(21, :'d2') -> 'mine')
+  ],
+  array['changed', '1:693 3:693', '3', 'null'], 'equal parts go to the shares still to pay, not to who left'
+);
+select is(
+  array[pg_temp.guest_split(21, :'d3', 'equal', 3), pg_temp.shares(:'bill21')],
+  array['changed', '1:462 2:462 3:462'], 'one more person gets the lowest number nobody has'
+);
+-- A share moved to the others after a receipt that was undone since: its dish can have a new one, of
+-- the same number too.
+select pg_temp.staff_split(:'mgr', :'bill21', 'dishes'), pg_temp.move_dish(:'mgr', :'bill21', pg_temp.dish_of(:'o212'), 2);
+select pg_temp.receive(:'mgr', :'bill21', 1, 29400), pg_temp.move_share(:'mgr', :'bill21', 3), pg_temp.undo(:'mgr', :'bill21', 1);
+select is(
+  array[pg_temp.shares(:'bill21'), pg_temp.marks(:'bill21')],
+  array['1:294 2:1092', 'Paneer Tikka 1, Paneer Tikka 2, Butter Chicken 3'], 'the third share is gone, its dish still says so'
+);
+select is(
+  array[pg_temp.move_dish(:'mgr', :'bill21', pg_temp.dish_of(:'o213'), 3), pg_temp.shares(:'bill21'), pg_temp.marks(:'bill21')],
+  array['changed', '1:294 2:588 3:504', 'Paneer Tikka 1, Paneer Tikka 2, Butter Chicken 3'], 'and back for its dish'
+);
+-- Only an extra share is left, and then its one dish is shared by all.
+select pg_temp.move_dish(:'mgr', :'bill21', pg_temp.dish_of(:'o211'), 4);
+select pg_temp.move_share(:'mgr', :'bill21', 1), pg_temp.move_share(:'mgr', :'bill21', 2), pg_temp.move_share(:'mgr', :'bill21', 3);
+select is(
+  array[pg_temp.shares(:'bill21'), pg_temp.move_dish(:'mgr', :'bill21', pg_temp.dish_of(:'o211'), null), pg_temp.shares(:'bill21')],
+  array['4:1386', 'changed', '4:1386'], 'whoever is left still pays it all'
+);
+select pg_temp.call_as(:'mgr', format('select public.admin_void_bill(%L, %L, false)', :'bill21', 'Test bill'));
 
 -- The whole rest in one payment.
 select pg_temp.receive(:'mgr', :'bill17', 1, 39900);

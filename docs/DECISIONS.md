@@ -3748,20 +3748,28 @@ sliding in like paper.
   - **Who changes what.** Guests and staff both, until the first share is received. For guests it ends
     earlier: once one of them says they paid, or the shares are printed, money or paper carries the
     amounts. Guests can stop only a split a guest started (`split_by_guest`). Staff are asked first when
-    they change amounts a guest may have paid.
+    they change amounts a guest may have paid. Equal parts go to the shares still to pay, in their own
+    numbers, before a new number is used, so moving the share of a guest who left and then dividing
+    equally doesn't give that guest's phone a share. By dishes after that does: it makes one for every
+    phone that ordered, and staff move it again.
   - **After the first receipt** the dishes stay. What is due can be divided equally, one share's amount
     can go to the others that still have something to pay, or the rest is taken in one payment.
-    Receiving a share never changes another one.
+    Receiving a share never changes another one. The bill's own QR, on its page and on the ordinary
+    print, asks for what is still due then, and the line under it says so.
   - **Receiving** sends the amount on the screen, and is refused once the share is another one, so nobody
     takes an old amount. A unique index allows one payment a share. Every function locks the bill first;
     the tests run two connections against each other.
   - **Undo** is for a wrong tap, or a UPI payment that failed after all. The payment stays, marked void.
     Once the whole bill is paid, only voiding it corrects a payment, as before. The void box says how
-    much was received, because that money has to go back or onto the new bill.
+    much was received, because that money has to go back or onto the new bill. A void bill still tells a
+    payment undone earlier from money that came in, as the history names the one undone.
   - **"I've paid" is a note.** The money goes straight to the restaurant's UPI ID and the app never sees
     it, so staff check their UPI app and press Received. No QR on the guest's own phone, which can't scan
     itself, and no button that opens a UPI app, which UPI apps refuse (docs/NEXT_FEATURES_PLAN.md): the
-    guest copies the UPI ID and the amount.
+    guest copies the UPI ID and the amount. The button carries the amount, and the phone remembers what
+    was copied: if someone changes the split while the guest is in their UPI app, the button gives way to
+    a line with both amounts until the guest copies the new one or asks the staff. Otherwise staff would
+    read that the new amount is paid.
   - **The plan** (`split_payments`, Growth and Pro) is asked for when a split is started or changed, not
     when a share is received, so a change of plan never leaves money that can't be recorded. Takeaway
     has no split.

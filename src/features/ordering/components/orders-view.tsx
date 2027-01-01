@@ -89,7 +89,8 @@ export function OrdersView({ qrToken, initial, bill }: OrdersViewProps) {
       const next = (await response.json()) as CustomerSessionView;
       // A new or voided bill: the page draws the bill again.
       if ((next.bill?.invoiceNumber ?? null) !== drawnInvoice) router.refresh();
-      setSession(next);
+      // An answer may come after a later one, and would put an old share's amount back.
+      setSession((shown) => (Date.parse(next.now) < Date.parse(shown.now) ? shown : next));
       setClockSync({ server: Date.parse(next.now), client: Date.now() });
       setStale(false);
     } catch {
@@ -182,6 +183,7 @@ export function OrdersView({ qrToken, initial, bill }: OrdersViewProps) {
           {session.bill && session.split && (
             <SplitCard
               qrToken={qrToken}
+              invoiceNumber={session.bill.invoiceNumber}
               split={session.split}
               paid={session.bill.paid}
               onChange={refresh}

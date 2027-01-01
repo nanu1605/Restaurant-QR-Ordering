@@ -11,6 +11,8 @@ const PRINTABLE_WIDTH = { '80mm': '72mm', '58mm': '48mm' } as const;
 
 type PrintableBillPageProps = PrintableBill & {
   copy: BillCopy;
+  /** What was received on it so far, which its QR leaves out. */
+  receivedPaise?: number;
   /** Prints its shares, each with its own QR, in place of the bill's one. */
   split?: BillSplit | null;
   backHref: string;
@@ -29,12 +31,13 @@ export async function PrintableBillPage({
   bill,
   print,
   copy,
+  receivedPaise,
   split = null,
   backHref,
   backLabel,
   selfHref,
 }: PrintableBillPageProps) {
-  const upi = split ? null : await billUpiQr(bill, print);
+  const upi = split ? null : await billUpiQr(bill, print, receivedPaise);
   const qrs = await shareUpiQrs(bill, print, split);
   const logoUrl = bill.restaurant.logoPath
     ? publicImageUrl(getPublicEnv().NEXT_PUBLIC_SUPABASE_URL, 'logos', bill.restaurant.logoPath)

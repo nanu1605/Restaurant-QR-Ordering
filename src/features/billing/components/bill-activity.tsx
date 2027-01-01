@@ -52,7 +52,13 @@ export function BillStatusBadge({
 
 /** Payments on the bill, newest last; void ones struck through. */
 export function BillPayments({ detail }: { detail: BillDetail }) {
-  const { bill, payments, print } = detail;
+  const { bill, payments, print, audit } = detail;
+  // Every payment of a void bill is void. One undone before that isn't money to give back.
+  const undone = new Set(
+    audit
+      .filter((entry) => entry.action === 'payment.undone')
+      .map((entry) => entry.before?.payment_id),
+  );
   return (
     <section
       aria-labelledby="bill-payments"
@@ -84,7 +90,8 @@ export function BillPayments({ detail }: { detail: BillDetail }) {
                 <span className="text-sm text-ink-muted">
                   {formatClockTime(payment.createdAt, print.timezone)}
                   {payment.recordedByName && ` by ${payment.recordedByName}`}
-                  {payment.isVoid && (bill.status === 'void' ? ' · voided' : ' · undone')}
+                  {payment.isVoid &&
+                    (bill.status !== 'void' || undone.has(payment.id) ? ' · undone' : ' · voided')}
                 </span>
               </span>
               <Money paise={payment.amountPaise} className="font-semibold" />

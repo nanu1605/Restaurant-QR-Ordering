@@ -25,6 +25,8 @@ type CopyRowProps = {
   children: ReactNode;
   /** What is copied, ready to paste into a UPI app. */
   text: string;
+  /** The guest pressed Copy, whether or not the browser lets the page copy. */
+  onCopy?: () => void;
   words: { copy: string; copied: string; copyFailed: string };
 };
 
@@ -32,7 +34,7 @@ type CopyRowProps = {
  * "UPI ID  cafe@upi  Copy" (docs/DECISIONS.md P11-23). The guest copies because a phone can't scan
  * its own screen, and UPI apps refuse payments a web page starts.
  */
-export function CopyRow({ label, children, text, words }: CopyRowProps) {
+export function CopyRow({ label, children, text, onCopy, words }: CopyRowProps) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -41,6 +43,7 @@ export function CopyRow({ label, children, text, words }: CopyRowProps) {
   }, [copied]);
 
   async function copy() {
+    onCopy?.();
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);

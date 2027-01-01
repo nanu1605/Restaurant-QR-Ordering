@@ -35,7 +35,11 @@ const en = {
   copyFailed: 'Couldn’t copy. Press and hold the text to copy it.',
   payByUpi: 'Pay this amount to the UPI ID in any UPI app, or pay at the counter.',
   payAtCounter: 'Pay your share at the counter or to your server.',
-  paid: 'I’ve paid',
+  /** With the amount, so a guest who typed it from memory sees what they are saying. */
+  paid: (amount: string) => `I’ve paid ${amount}`,
+  /** In place of that button, once the share isn't what the guest copied any more. */
+  changedSinceCopy: (then: string, now: string) =>
+    `When you copied, your share was ${then}. It’s ${now} now. If you’ve paid already, please ask the staff. If not, copy the new amount.`,
   claimed: 'You said you’ve paid. The staff will confirm it here.',
   claimedOther: (paid: string, now: string) =>
     `You said you paid ${paid}. Your share is ${now} now: please ask the staff.`,
@@ -90,7 +94,9 @@ const hi: typeof en = {
   copyFailed: 'कॉपी नहीं हो पाया। कॉपी करने के लिए टेक्स्ट को दबाकर रखें।',
   payByUpi: 'यह रकम किसी भी UPI ऐप से इस UPI ID पर भेजें, या काउंटर पर भुगतान करें।',
   payAtCounter: 'अपने हिस्से का भुगतान काउंटर पर या अपने वेटर को करें।',
-  paid: 'मैंने भुगतान कर दिया',
+  paid: (amount) => `मैंने ${amount} का भुगतान कर दिया`,
+  changedSinceCopy: (then, now) =>
+    `कॉपी करते समय आपका हिस्सा ${then} था, अब ${now} है। भुगतान कर दिया है, तो कृपया स्टाफ़ से पूछें। अभी नहीं किया, तो नई रकम कॉपी करें।`,
   claimed: 'आपने बताया है कि भुगतान हो गया। स्टाफ़ जाँचकर यहीं पुष्टि करेगा।',
   claimedOther: (paid, now) =>
     `आपने ${paid} का भुगतान बताया था। अब आपका हिस्सा ${now} है: कृपया स्टाफ़ से पूछें।`,

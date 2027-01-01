@@ -392,19 +392,22 @@ begin
     if p_people is null or p_people not between 2 and 20 then
       perform private.fail('INVALID_INPUT', 'people');
     end if;
-    -- The lowest numbers no received share has, so a phone that hasn't paid keeps its own.
+    -- The shares still to pay keep their numbers, so each phone keeps its own and one staff moved to
+    -- the others isn't given back to the guest who left. Then the lowest numbers nobody has.
     v_numbers := array(
-      select n
-      from generate_series(1, 50) as n
-      where not exists (
-        select 1
-        from public.bill_shares s
-        join public.bill_payments p on p.share_id = s.id and not p.is_void
-        where s.restaurant_id = p_bill.restaurant_id and s.bill_id = p_bill.id
-          and s.share_number = n
-      )
-      order by n
-      limit p_people
+      select q.n
+      from (
+        select n
+        from generate_series(1, 50) as n
+        left join public.bill_shares s
+          on s.restaurant_id = p_bill.restaurant_id and s.bill_id = p_bill.id and s.share_number = n
+        where not exists (
+          select 1 from public.bill_payments p where p.share_id = s.id and not p.is_void
+        )
+        order by s.id is null, n
+        limit p_people
+      ) as q
+      order by q.n
     );
     if cardinality(v_numbers) < p_people then
       perform private.fail('INVALID_INPUT', 'people');
@@ -1027,6 +1030,16 @@ begin
     perform private.fail('INVALID_INPUT', 'dishes');
   end if;
 
+  -- A share that went to the others after a receipt, undone since, left its number on its dishes:
+  -- they are everyone's, as the box shows them, until one is given to a share here.
+  update public.bill_share_items i
+  set share_number = null
+  where i.restaurant_id = v_bill.restaurant_id and i.bill_id = v_bill.id
+    and i.share_number <> all (array(
+      select s.share_number from public.bill_shares s
+      where s.restaurant_id = v_bill.restaurant_id and s.bill_id = v_bill.id
+    ));
+
   v_numbers := private.kept_shares(v_bill);
   for v_row in select value from jsonb_array_elements(p_dishes) loop
     perform private.assert_keys(v_row, array['order_item_id', 'share_number']);
@@ -1073,6 +1086,14 @@ begin
     group by n
     order by n
   );
+  -- Only extra shares were left and the last dish is everyone's now: they pay the bill together.
+  if cardinality(v_numbers) = 0 then
+    v_numbers := array(
+      select s.share_number from public.bill_shares s
+      where s.restaurant_id = v_bill.restaurant_id and s.bill_id = v_bill.id
+      order by s.share_number
+    );
+  end if;
   perform private.split_by_dishes(v_bill, v_numbers);
   perform private.touch_bill(v_bill.id);
   perform private.audit_as(
@@ -1324,6 +1345,7 @@ begin
   perform private.audit_as(
     v_ctx, 'payment.undone', 'bill', v_bill.id,
     jsonb_build_object(
+      'payment_id', v_payment.id,
       'share_number', v_share_number,
       'mode', v_payment.mode,
       'amount_paise', v_payment.amount_paise,

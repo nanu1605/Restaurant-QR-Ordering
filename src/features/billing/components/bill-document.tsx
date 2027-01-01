@@ -16,7 +16,8 @@ type BillDocumentProps = {
   print: PrintSettings;
   copy?: BillCopy;
   logoUrl?: string | null;
-  upi?: { svg: string; payeeName: string } | null;
+  /** For the grand total, or for what is still due on a part-paid bill. */
+  upi?: { svg: string; payeeName: string; amountPaise: number } | null;
   /** The bill's shares, each with a code of its own, in place of that QR (printed-shares.tsx). */
   shares?: ReactNode;
   className?: string;
@@ -162,7 +163,8 @@ export function BillDocument({
             dangerouslySetInnerHTML={{ __html: upi.svg }}
           />
           <figcaption className="text-center">
-            Scan to pay {formatINR(bill.grandTotalPaise, { fraction: 'auto' })} to {upi.payeeName}
+            Scan to pay {upi.amountPaise < bill.grandTotalPaise && 'the remaining '}
+            {formatINR(upi.amountPaise, { fraction: 'auto' })} to {upi.payeeName}
           </figcaption>
         </figure>
       )}

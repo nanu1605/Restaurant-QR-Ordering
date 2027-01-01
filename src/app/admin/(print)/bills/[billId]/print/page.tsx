@@ -29,7 +29,7 @@ export default async function PrintBillPage({
   const detail = await getBill(billId);
   if (!detail) notFound();
   const { copy, shares } = await searchParams;
-  const { bill, print, split } = detail;
+  const { bill, print, split, receivedPaise } = detail;
   const billHref = `/admin/bills/${billId}`;
 
   if (shares === '1') {
@@ -53,6 +53,7 @@ export default async function PrintBillPage({
       bill={bill}
       print={print}
       copy={copy === 'office' ? 'office' : 'customer'}
+      receivedPaise={receivedPaise}
       backHref={billHref}
       backLabel="Back to bill"
       selfHref={`${billHref}/print`}

@@ -7,7 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordPayment } from '@/features/billing/actions';
 import type { BillShare, BillSplit, SplitDish, TotalOrders } from '@/features/billing/bill';
-import { BillAuditTrail, BillStatusBadge } from '@/features/billing/components/bill-activity';
+import {
+  BillAuditTrail,
+  BillPayments,
+  BillStatusBadge,
+} from '@/features/billing/components/bill-activity';
 import { BillShares } from '@/features/billing/components/bill-shares';
 import { BillWatch } from '@/features/billing/components/bill-watch';
 import { PrintedShares } from '@/features/billing/components/printed-shares';
@@ -567,6 +571,35 @@ describe('the bill page', () => {
     ]);
   });
 
+  it('tells a payment undone before the void from money that came in', () => {
+    const taken = (id: string, mode: string) => ({
+      id,
+      mode,
+      amountPaise: 29400,
+      reference: null,
+      isVoid: true,
+      shareNumber: 1,
+      createdAt: AT,
+      recordedByName: 'Priya',
+    });
+    const detail = (status: string) =>
+      ({
+        bill: { status },
+        print: { timezone: TZ },
+        payments: [taken('p1', 'upi'), taken('p2', 'cash')],
+        audit: [{ id: 'a1', action: 'payment.undone', before: { payment_id: 'p1' } }],
+      }) as unknown as Parameters<typeof BillPayments>[0]['detail'];
+    const lines = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+    const { rerender } = render(<BillPayments detail={detail('void')} />);
+    expect(lines()).toEqual([
+      expect.stringMatching(/^UPI · Share 1.* · undone/),
+      expect.stringMatching(/^Cash · Share 1.* · voided/),
+    ]);
+    // On a bill still waiting for money, only an undone payment is void.
+    rerender(<BillPayments detail={detail('active')} />);
+    expect(lines()[1]).toContain(' · undone');
+  });
+
   it('says in the void box what was received, and what to do with it', async () => {
     const box = (receivedPaise?: number) => (
       <VoidBillDialog
@@ -643,7 +676,7 @@ describe('what is still due, in the lists', () => {
     expect(screen.getByText('Share 1 says paid')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'All 31 in Total orders' })).toHaveAttribute(
       'href',
-      '/admin/total-orders?payment=unpaid',
+      '/admin/total-orders?payment=unpaid&void=hide',
     );
     rerender(<UnpaidBills bills={[]} total={0} />);
     expect(screen.queryByText('Waiting for payment')).not.toBeInTheDocument();

@@ -9,21 +9,25 @@ import { isOwed, shareName } from './split';
 
 /**
  * The UPI QR printed on a bill (spec §11.3): pays the grand total to the
- * restaurant with the invoice number as the note. Null when the bill has no
- * QR: switched off, not in the plan, void, or nothing to pay.
+ * restaurant with the invoice number as the note, or what is still due once
+ * some of its shares are received (docs/DECISIONS.md P11-23). Null when the bill
+ * has no QR: switched off, not in the plan, void, or nothing to pay.
  */
 export async function billUpiQr(
   bill: BillDocument,
   print: PrintSettings,
-): Promise<{ svg: string; payeeName: string } | null> {
+  receivedPaise = 0,
+): Promise<{ svg: string; payeeName: string; amountPaise: number } | null> {
   if (!print.upi || bill.status === 'void' || bill.grandTotalPaise <= 0) return null;
+  const amountPaise =
+    bill.paymentStatus === 'unpaid' ? bill.grandTotalPaise - receivedPaise : bill.grandTotalPaise;
   const url = buildUpiUrl({
     vpa: print.upi.vpa,
     payeeName: print.upi.payeeName,
-    amountPaise: bill.grandTotalPaise,
+    amountPaise,
     note: bill.invoiceNumber,
   });
-  return { svg: await qrSvg(url), payeeName: print.upi.payeeName };
+  return { svg: await qrSvg(url), payeeName: print.upi.payeeName, amountPaise };
 }
 
 /**

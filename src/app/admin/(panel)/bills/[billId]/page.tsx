@@ -46,7 +46,7 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
 
   const { bill, print, reopen, session, split, receivedPaise } = detail;
   const env = getPublicEnv();
-  const upi = await billUpiQr(bill, print);
+  const upi = await billUpiQr(bill, print, receivedPaise);
   const logoUrl = bill.restaurant.logoPath
     ? publicImageUrl(env.NEXT_PUBLIC_SUPABASE_URL, 'logos', bill.restaurant.logoPath)
     : null;

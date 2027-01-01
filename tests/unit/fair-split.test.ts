@@ -1,6 +1,9 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BillShare, parseBillDetail, parseBillingSessions } from '@/features/billing/bill';
+import { BillDocument } from '@/features/billing/components/bill-document';
 import {
   moveDishesSchema,
   receiveShareSchema,
@@ -16,7 +19,7 @@ import {
   shareNews,
   shareStatus,
 } from '@/features/billing/split';
-import { shareUpiQrs } from '@/features/billing/upi-qr';
+import { billUpiQr, shareUpiQrs } from '@/features/billing/upi-qr';
 import { dbErrorMessage } from '@/lib/db-errors';
 
 // One bill paid in shares (docs/DECISIONS.md P11-23): what the staff's screens read and say about it. The
@@ -244,7 +247,7 @@ describe('a split bill as staff read it', () => {
     );
     const unclaimed = { ...parsed, shares: [parsed.shares[0]!, parsed.shares[2]!] };
     expect(changeWarning(unclaimed)).toBe(
-      'The shares were printed. The amounts on that paper may no longer be right.',
+      'If the shares were printed, the amounts on that paper won’t be right any more.',
     );
     expect(changeWarning({ ...unclaimed, closedAt: null })).toBeNull();
   });
@@ -325,6 +328,32 @@ describe('the UPI codes of the shares', () => {
     expect(qr.urls).toEqual([
       'upi://pay?pa=cafe@upi&pn=Spice%20Route&am=380.00&cu=INR&tn=INV%2F2026-27%2F00042%20Share%202',
       'upi://pay?pa=cafe@upi&pn=Spice%20Route&am=440.00&cu=INR&tn=INV%2F2026-27%2F00042%20Share%203',
+    ]);
+  });
+
+  it('asks for what is still due on the bill’s own code, and says so under it', async () => {
+    const { bill: unpaid, print: settings } = detail();
+    const captions: string[] = [];
+    for (const [parsedBill, received] of [
+      [unpaid, 0],
+      [unpaid, 42000],
+      [{ ...unpaid, paymentStatus: 'paid' as const }, 124000],
+    ] as const) {
+      const upi = await billUpiQr(parsedBill, settings, received);
+      const html = renderToStaticMarkup(
+        createElement(BillDocument, { bill: parsedBill, print: settings, upi }),
+      );
+      captions.push(/Scan to pay[^<]*/.exec(html)![0]);
+    }
+    expect(qr.urls.map((url) => /am=([\d.]+)/.exec(url)![1])).toEqual([
+      '1240.00',
+      '820.00',
+      '1240.00',
+    ]);
+    expect(captions).toEqual([
+      'Scan to pay ₹1,240 to Spice Route',
+      'Scan to pay the remaining ₹820 to Spice Route',
+      'Scan to pay ₹1,240 to Spice Route',
     ]);
   });
 

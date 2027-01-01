@@ -86,7 +86,7 @@ export function UnpaidBills({ bills, total }: UnpaidBillsProps) {
       </ul>
       {total > bills.length && (
         <Link
-          href="/admin/total-orders?payment=unpaid"
+          href="/admin/total-orders?payment=unpaid&void=hide"
           className={buttonVariants({
             variant: 'outline',
             size: 'touch',

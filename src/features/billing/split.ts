@@ -70,8 +70,9 @@ export function shareStatus(share: BillShare, billPaid: boolean, timezone: strin
 export const rupees = (paise: Paise) => formatINR(paise, { fraction: 'auto' });
 
 /**
- * What to check before staff change amounts a guest may have paid already, or that are on paper.
- * Null while nothing is at stake.
+ * What to check before staff change amounts a guest may have paid already, or that may be on paper:
+ * the split closes for guests when one says they paid, and when the shares are printed. Null while
+ * nothing is at stake.
  */
 export function changeWarning(split: BillSplit): string | null {
   const claimed = split.shares.filter((share) => isOwed(share) && share.claimedPaise !== null);
@@ -83,7 +84,7 @@ export function changeWarning(split: BillSplit): string | null {
   }
   return split.closedAt === null
     ? null
-    : 'The shares were printed. The amounts on that paper may no longer be right.';
+    : 'If the shares were printed, the amounts on that paper won’t be right any more.';
 }
 
 /** What changed between two looks at the shares, read out to whoever can't see it happen. */

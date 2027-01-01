@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sayIPaid, shareMyDish, splitMyBill } from '@/features/ordering/actions';
 import { LangProvider } from '@/features/ordering/components/lang-provider';
+import { OrdersView } from '@/features/ordering/components/orders-view';
 import { ShareList } from '@/features/ordering/components/share-list';
 import { SplitCard } from '@/features/ordering/components/split-card';
 import { toBillLink, toCustomerSession } from '@/features/ordering/queries';
 import { splitChoiceSchema } from '@/features/ordering/schemas';
 import { SPLIT_STRINGS } from '@/features/ordering/split-strings';
-import type { CustomerSplit, ShareDish } from '@/features/ordering/types';
+import { STRINGS } from '@/features/ordering/strings';
+import type { CustomerSessionView, CustomerSplit, ShareDish } from '@/features/ordering/types';
 
 // One bill paid in shares, on the guests' side (docs/DECISIONS.md P11-23): what a phone reads about
 // it, the "Your share" card in both languages, and the list behind the bill's link.
@@ -39,6 +41,7 @@ beforeEach(() => {
       .mockResolvedValue(OK);
   }
   vi.mocked(toast.error).mockReset();
+  window.sessionStorage.clear();
 });
 
 // ─── What a phone reads ───────────────────────────────────────────────────────
@@ -287,7 +290,13 @@ const TOKEN = 'ABCDEFGHJKLMNPQR';
 const onChange = vi.fn(async () => undefined);
 const card = (split: CustomerSplit, { paid = false, lang = 'en' as 'en' | 'hi' } = {}) => (
   <LangProvider lang={lang}>
-    <SplitCard qrToken={TOKEN} split={split} paid={paid} onChange={onChange} />
+    <SplitCard
+      qrToken={TOKEN}
+      invoiceNumber="INV/2026-27/00042"
+      split={split}
+      paid={paid}
+      onChange={onChange}
+    />
   </LangProvider>
 );
 const yourShare = () => screen.getByRole('region', { name: 'Your share' });
@@ -416,21 +425,61 @@ describe('the guest’s card', () => {
     vi.unstubAllGlobals();
   });
 
+  it('doesn’t let a guest say they paid another amount than they copied', async () => {
+    const more = guest({ mine: mine({ amountPaise: 56000 }) });
+    const { rerender, unmount } = render(card(guest()));
+    press('Copy Amount');
+    rerender(card(more));
+    expect(yourShare()).toHaveTextContent(
+      'When you copied, your share was ₹420. It’s ₹560 now. If you’ve paid already, please ask the staff. If not, copy the new amount.',
+    );
+    expect(screen.queryByRole('button', { name: /^I’ve paid/ })).not.toBeInTheDocument();
+    // A phone may drop the page while its guest is in the UPI app.
+    unmount();
+    const reopened = render(card(more, { lang: 'hi' }));
+    expect(screen.getByRole('region', { name: 'आपका हिस्सा' })).toHaveTextContent(
+      'कॉपी करते समय आपका हिस्सा ₹420 था, अब ₹560 है। भुगतान कर दिया है, तो कृपया स्टाफ़ से पूछें। अभी नहीं किया, तो नई रकम कॉपी करें।',
+    );
+    expect(screen.queryByRole('button', { name: /^मैंने/ })).not.toBeInTheDocument();
+    reopened.rerender(card(more));
+    // Only the UPI ID again: they may still be paying the amount from before.
+    press('Copy UPI ID');
+    expect(screen.queryByRole('button', { name: /^I’ve paid/ })).not.toBeInTheDocument();
+    press('Copy Amount');
+    expect(yourShare()).not.toHaveTextContent('When you copied');
+    press('I’ve paid ₹560');
+    await waitFor(() => expect(sayIPaid).toHaveBeenCalledWith(TOKEN, 56000));
+  });
+
+  it('takes the UPI ID alone for the amount beside it, and asks nothing once that is right again', () => {
+    const more = mine({ amountPaise: 56000 });
+    const { rerender } = render(card(guest()));
+    press('Copy UPI ID');
+    rerender(card(guest({ mine: more })));
+    expect(yourShare()).toHaveTextContent('When you copied, your share was ₹420. It’s ₹560 now.');
+    rerender(card(guest()));
+    expect(screen.getByRole('button', { name: 'I’ve paid ₹420' })).toBeEnabled();
+    // Told the staff already: what they said then is what counts.
+    rerender(card(guest({ mine: { ...more, state: 'claimed', claimedPaise: 42000 } })));
+    expect(yourShare()).toHaveTextContent('You said you paid ₹420. Your share is ₹560 now');
+    expect(yourShare()).not.toHaveTextContent('When you copied');
+  });
+
   it('sends to the counter when the restaurant prints no UPI QR', () => {
     render(card(guest({ upiId: null })));
     expect(yourShare()).toHaveTextContent('Pay your share at the counter or to your server.');
     expect(screen.queryByRole('button', { name: /^Copy/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'I’ve paid' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'I’ve paid ₹420' })).toBeEnabled();
   });
 
   it('tells the staff it is paid, then waits for their word', async () => {
     const { container, rerender } = render(card(guest()));
-    press('I’ve paid');
+    press('I’ve paid ₹420');
     await waitFor(() => expect(sayIPaid).toHaveBeenCalledWith(TOKEN, 42000));
     const claimed = mine({ state: 'claimed', claimedPaise: 42000 });
     rerender(card(guest({ canChange: false, mine: claimed })));
     expect(yourShare()).toHaveTextContent('You said you’ve paid. The staff will confirm it here.');
-    expect(screen.queryByRole('button', { name: 'I’ve paid' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^I’ve paid/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Share\?|^Equally/ })).not.toBeInTheDocument();
     // Staff changed the split after the guest paid.
     rerender(card(guest({ canChange: false, mine: { ...claimed, amountPaise: 56000 } })));
@@ -453,10 +502,10 @@ describe('the guest’s card', () => {
   it('says why it can’t be changed any more, and that there is nothing to pay', () => {
     const { rerender } = render(card(guest({ canChange: false })));
     expect(yourShare()).toHaveTextContent('The split can’t be changed here any more.');
-    expect(screen.getByRole('button', { name: 'I’ve paid' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'I’ve paid ₹420' })).toBeEnabled();
     rerender(card(guest({ mine: mine({ amountPaise: 0, sharedPaise: 0, dishes: [] }) })));
     expect(yourShare()).toHaveTextContent('You have nothing to pay.');
-    expect(screen.queryByRole('button', { name: 'I’ve paid' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^I’ve paid/ })).not.toBeInTheDocument();
     expect(yourShare()).not.toHaveTextContent('UPI ID');
   });
 
@@ -475,7 +524,7 @@ describe('the guest’s card', () => {
     // It may still ask for one more person, and can't say it paid.
     expect(screen.getByRole('button', { name: 'One person more' })).toBeEnabled();
     expect(button('Copy UPI ID')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'I’ve paid' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^I’ve paid/ })).not.toBeInTheDocument();
     rerender(
       card(guest({ mode: 'equal', canChange: false, mine: null, upiId: null, shares }), {
         paid: true,
@@ -488,7 +537,7 @@ describe('the guest’s card', () => {
     onChange.mockClear();
     vi.mocked(sayIPaid).mockResolvedValue({ ok: false, error: 'Your share has just changed.' });
     render(card(guest()));
-    press('I’ve paid');
+    press('I’ve paid ₹420');
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Your share has just changed.'));
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -498,8 +547,47 @@ describe('the guest’s card', () => {
     const hindi = screen.getByRole('region', { name: 'आपका हिस्सा' });
     expect(hindi).toHaveTextContent('हिस्सा 2');
     expect(hindi).toHaveTextContent('साझा डिश में आपका हिस्सा');
-    expect(screen.getByRole('button', { name: 'मैंने भुगतान कर दिया' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'मैंने ₹420 का भुगतान कर दिया' })).toBeEnabled();
     expect(button('साझा करें? Paneer Tikka, सबके साथ')).toBeEnabled();
+  });
+});
+
+describe('the orders page', () => {
+  it('keeps the newer of two answers that come the wrong way round', async () => {
+    const view = (now: string, paid: boolean): CustomerSessionView => ({
+      now: `2027-01-01T20:42:${now}+05:30`,
+      timezone: TZ,
+      cancelWindowSeconds: 120,
+      canOrder: false,
+      lastSessionBilled: true,
+      bill: { invoiceNumber: 'INV/2026-27/00042', paid },
+      split: null,
+      rounds: null,
+    });
+    const answers: ((body: CustomerSessionView) => void)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise((resolve) => {
+          answers.push((body) => resolve({ ok: true, json: async () => body }));
+        }),
+    );
+    render(
+      <LangProvider lang="en">
+        <OrdersView qrToken={TOKEN} initial={view('00', false)} />
+      </LangProvider>,
+    );
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(answers).toHaveLength(2);
+    const { billed, billPaid } = STRINGS.en.orders;
+    const said = () => screen.getAllByRole('status')[0];
+    expect(said()).toHaveTextContent(billed);
+    await act(async () => answers[1]!(view('12', true)));
+    expect(said()).toHaveTextContent(billPaid);
+    await act(async () => answers[0]!(view('10', false)));
+    expect(said()).toHaveTextContent(billPaid);
+    vi.unstubAllGlobals();
   });
 });
 
