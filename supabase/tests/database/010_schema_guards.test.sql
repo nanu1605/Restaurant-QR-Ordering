@@ -538,8 +538,9 @@ select set_eq(
   $$
     values ('orders', 'tickets_for_new_order', true, true),
            ('orders', 'tickets_for_approved_order', true, true),
-           ('order_items', 'tickets_for_dish_taken_off', true, true),
-           ('table_sessions', 'tickets_for_table_change', true, true)
+           ('order_items', 'tickets_for_dish_change', true, true),
+           ('table_sessions', 'tickets_for_table_change', true, true),
+           ('bills', 'tickets_for_void_bill', true, true)
   $$,
   'and are made at commit, by their owner'
 );

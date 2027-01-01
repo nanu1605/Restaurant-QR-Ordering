@@ -3794,8 +3794,8 @@ sliding in like paper.
 - **P11-24 · The database makes a kitchen ticket, and a page beside the printer prints it:**
   - **From triggers, as the order is saved.** An order is accepted in six ways: by a guest without approval,
     by Approve, with Assign waiter, by staff, as takeaway and as an added round. Triggers on the order, its
-    dishes and the table make the tickets, so the functions that take, change and cancel orders stay as they
-    are, and a seventh way would print too. They run at commit, when every dish is in and the transaction has
+    dishes, its table and its bill make the tickets, so the functions that take, change and cancel orders
+    stay as they are, and a seventh way would print too. They run at commit, when every dish is in and the transaction has
     all its other locks. Their first step locks the restaurant's ticket counter, and only then do they read the
     order: of an approval and a guest's cancel at the same moment, the second always sees what the first did,
     and nobody waits in a circle. Should making a ticket fail, the order goes through without it and the

@@ -629,7 +629,7 @@ Every new restaurant is created with a set of **default categories** so the menu
 | device, lease_until | text null, timestamptz null | which device has it, and until when |
 | queued_at, printed_at | timestamptz | when it last joined the queue; when it was printed |
 
-**`kitchen_ticket_items`**: `ticket_id`, `order_item_id` (together the key), `quantity` (to make, or taken off on a cancelled ticket). **`kitchen_ticket_counters`**: one row a restaurant with the last `ticket_date` and `last_number`, read by no role; whoever makes or changes a restaurant's tickets locks it first.
+**`kitchen_ticket_items`**: `ticket_id`, `order_item_id` (together the key), `quantity` (to make, or taken off on a cancelled ticket), `at_copy` (the first copy of the ticket that had the dish, null while it is on no paper). **`kitchen_ticket_counters`**: one row a restaurant with the last `ticket_date` and `last_number`, read by no role; whoever makes or changes a restaurant's tickets locks it first.
 
 ### 8.6 Bills and payments
 

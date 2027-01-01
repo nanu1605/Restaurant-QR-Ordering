@@ -837,18 +837,21 @@ export type Database = {
       }
       kitchen_ticket_items: {
         Row: {
+          at_copy: number | null
           order_item_id: string
           quantity: number
           restaurant_id: string
           ticket_id: string
         }
         Insert: {
+          at_copy?: number | null
           order_item_id: string
           quantity: number
           restaurant_id: string
           ticket_id: string
         }
         Update: {
+          at_copy?: number | null
           order_item_id?: string
           quantity?: number
           restaurant_id?: string

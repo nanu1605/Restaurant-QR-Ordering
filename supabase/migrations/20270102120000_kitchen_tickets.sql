@@ -7,6 +7,9 @@
 -- functions that take, change and cancel orders stay as they are. A ticket never stops an order:
 -- should making one fail, the order goes through without it and the log says why.
 --
+-- The other tables in use are changed in the five small files after this one: the categories' stations,
+-- and the triggers on orders, dishes, tables and bills.
+--
 -- Error codes (P0001 message; DETAIL adds context):
 --   STATION_NAME_TAKEN    two stations with the same name; DETAIL = the name
 --   FEATURE_NOT_IN_PLAN   tickets turned on without the plan feature; DETAIL = kot_printing
@@ -33,16 +36,6 @@ create table public.kitchen_stations (
     exclude using btree (restaurant_id with =, lower(name) with =) deferrable initially immediate
 );
 
--- Written only by admin_save_kitchen_tickets.
-alter table public.menu_categories
-  -- Null: the first station.
-  add column kitchen_station_id uuid,
-  -- False: its dishes are on no ticket.
-  add column prints_ticket boolean not null default true,
-  add constraint menu_categories_kitchen_station_fkey
-    foreign key (restaurant_id, kitchen_station_id)
-    references public.kitchen_stations (restaurant_id, id) on delete set null (kitchen_station_id);
-
 -- No keys to table_sessions, orders or order_items. A key's check takes a share lock on the row it
 -- points at, and two people changing one dish would then wait for each other: a guest's cancel holds
 -- the dish and would want the session, while a waiter's removal holds the session and wants the dish.
@@ -65,7 +58,8 @@ create table public.kitchen_tickets (
   moved_to text,
   status text not null default 'waiting'
     check (status in ('waiting', 'printing', 'printed', 'skipped')),
-  -- How often it was sent to a printer. Above 0, it says REPRINT the next time.
+  -- How many copies were sent to a printer; at least 1 once someone said that the kitchen knows. Above
+  -- 0, it says REPRINT the next time.
   attempts int not null default 0 check (attempts >= 0),
   -- The device that is printing it, or printed it.
   device text check (device ~ '^[A-Za-z0-9_-]{8,64}$'),
@@ -108,6 +102,9 @@ create table public.kitchen_ticket_items (
   ticket_id uuid not null,
   order_item_id uuid not null,
   quantity int not null check (quantity between 1 and 20),
+  -- On an order's ticket: the first copy that had this dish (attempts then); null while none has. On a
+  -- moved one: the last copy of the order's ticket before the guests moved.
+  at_copy int check (at_copy > 0),
   primary key (ticket_id, order_item_id),
   foreign key (restaurant_id, ticket_id)
     references public.kitchen_tickets (restaurant_id, id) on delete cascade
@@ -183,8 +180,7 @@ $$;
 -- Whoever makes or changes a restaurant's tickets holds its counter first and reads the order only
 -- then. So of an approval and a guest's cancel at the same moment, the second one always sees what
 -- the first one did. A transaction takes the counter after all its other locks, and waits for no
--- order, dish or table while holding it, so this can't end in a deadlock. Tickets come after it, in
--- the order of their ids.
+-- order, dish or table while holding it, so this can't end in a deadlock.
 create function private.lock_ticket_counter(p_restaurant_id uuid)
 returns void
 language plpgsql
@@ -203,6 +199,83 @@ begin
 end;
 $$;
 
+-- Tickets are locked after the counter, and in the order of their ids. A device that asks for the next
+-- one passes over those locked at that moment (staff_next_kitchen_ticket), so whoever locks some also
+-- writes them, or makes a new one: that tells the device to look again.
+create function private.lock_tickets(p_restaurant_id uuid, p_ids uuid[])
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform 1
+  from public.kitchen_tickets t
+  where t.restaurant_id = p_restaurant_id and t.id = any (p_ids)
+  order by t.id
+  for update;
+end;
+$$;
+
+-- A ticket's dishes as they are now, with the rules that everything below goes by:
+--   wanted     how many the guests are to get: the dish's quantity, or 0 once it was cancelled or
+--              removed. Also 0 if it wasn't served and its takeaway order was called off: that is when
+--              the bill is void and the order wasn't opened again, nor handed over.
+--   to_make    wanted, and neither ready nor served yet
+--   awaited    wanted, and not served yet
+--   cancelled  how many were taken off by cancelled tickets; pending: by those not printed yet
+--   too_many   how many the ticket says beyond what is wanted; 0 for a dish that was served
+create function private.ticket_dishes(p_ticket public.kitchen_tickets)
+returns table (
+  order_item_id uuid,
+  quantity int,
+  at_copy int,
+  wanted int,
+  to_make boolean,
+  awaited boolean,
+  cancelled int,
+  pending int,
+  too_many int
+)
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  return query
+  select
+    l.order_item_id, l.quantity, l.at_copy, w.wanted,
+    w.wanted > 0 and oi.status in ('placed', 'preparing'),
+    w.wanted > 0 and oi.served_at is null,
+    c.cancelled, c.pending,
+    case when oi.served_at is null
+      then l.quantity - w.wanted - case when l.at_copy is null then 0 else c.cancelled end
+      else 0
+    end
+  from public.table_sessions s
+  join public.kitchen_ticket_items l
+    on l.restaurant_id = s.restaurant_id and l.ticket_id = p_ticket.id
+  join public.order_items oi on oi.session_id = s.id and oi.id = l.order_item_id
+  cross join lateral (
+    select case
+      when oi.status in ('cancelled', 'removed') then 0
+      when s.order_type = 'takeaway' and oi.served_at is null and s.handed_over_at is null
+        and not private.kitchen_open(s) then 0
+      else oi.quantity
+    end as wanted
+  ) as w
+  cross join lateral (
+    select
+      coalesce(sum(cl.quantity), 0)::int as cancelled,
+      coalesce(sum(cl.quantity) filter (where t.status in ('waiting', 'printing')), 0)::int as pending
+    from public.kitchen_ticket_items cl
+    join public.kitchen_tickets t on t.restaurant_id = cl.restaurant_id and t.id = cl.ticket_id
+    where cl.restaurant_id = l.restaurant_id and cl.order_item_id = l.order_item_id
+      and t.kind = 'cancelled'
+  ) as c
+  where s.restaurant_id = p_ticket.restaurant_id and s.id = p_ticket.session_id;
+end;
+$$;
+
 -- One ticket with the day's next number; the caller holds the counter. A number never goes back to an
 -- earlier day, even if the hour the day starts at is changed meanwhile.
 create function private.add_ticket(
@@ -213,6 +286,7 @@ create function private.add_ticket(
   p_kind text,
   p_dishes uuid[],
   p_quantities int[],
+  p_copies int[] default null,
   p_moved_from text default null,
   p_moved_to text default null
 )
@@ -243,9 +317,9 @@ begin
   from public.kitchen_stations s
   where s.restaurant_id = p_restaurant_id and s.id = p_station_id
   returning id into v_id;
-  insert into public.kitchen_ticket_items (restaurant_id, ticket_id, order_item_id, quantity)
-  select p_restaurant_id, v_id, d.order_item_id, d.quantity
-  from unnest(p_dishes, p_quantities) as d(order_item_id, quantity);
+  insert into public.kitchen_ticket_items (restaurant_id, ticket_id, order_item_id, quantity, at_copy)
+  select p_restaurant_id, v_id, d.order_item_id, d.quantity, d.at_copy
+  from unnest(p_dishes, p_quantities, p_copies) as d(order_item_id, quantity, at_copy);
 end;
 $$;
 
@@ -289,55 +363,52 @@ begin
 end;
 $$;
 
--- After dishes were taken off. What a session's tickets say beyond what is wanted now is a dish's
--- line, less what cancelled tickets took off it, less its quantity. A ticket that was never sent to a
--- printer just loses that much, and isn't printed once it is empty. For the others each station gets
--- one cancelled ticket, however many dishes went: the first of them to come here does it for all, and
--- finds nothing left for the rest. A dish that was served is left alone.
-create function private.settle_tickets(p_restaurant_id uuid, p_session_id uuid)
+-- After dishes were taken off, or a takeaway order was called off: takes back what its tickets say
+-- beyond what is wanted now. A dish that is on no paper yet just leaves its ticket, and a ticket that
+-- is empty before it was ever sent isn't printed. For the others each station gets one cancelled
+-- ticket, however many dishes went: the first of them to come here does it for all, and finds nothing
+-- left for the rest. p_since: only from tickets made after that.
+-- p_set_back is a dish that was ready or served until a manager set it back. A first copy leaves those
+-- out, so it may have to be made and be on no paper: then its ticket prints again.
+create function private.settle_tickets(
+  p_restaurant_id uuid,
+  p_session_id uuid,
+  p_since timestamptz default '-infinity',
+  p_set_back uuid default null
+)
 returns void
 language plpgsql
 set search_path = ''
 as $$
 declare
+  v_ids uuid[] := array(
+    select t.id
+    from public.kitchen_tickets t
+    where t.restaurant_id = p_restaurant_id and t.session_id = p_session_id and t.kind = 'order'
+      and t.created_at > p_since
+      and exists (
+        select 1 from private.ticket_dishes(t) as d
+        where d.too_many > 0 or (d.order_item_id = p_set_back and d.at_copy is null)
+      )
+  );
   v_tickets uuid[];
   v_dishes uuid[];
   v_quantities int[];
+  v_on_paper boolean[];
   v_row record;
 begin
-  select array_agg(q.ticket_id), array_agg(q.order_item_id), array_agg(q.quantity)
-  into v_tickets, v_dishes, v_quantities
-  from (
-    select l.ticket_id, l.order_item_id, (
-      l.quantity
-      - coalesce((
-        select sum(cl.quantity)
-        from public.kitchen_ticket_items cl
-        join public.kitchen_tickets c on c.restaurant_id = cl.restaurant_id and c.id = cl.ticket_id
-        where cl.restaurant_id = l.restaurant_id and cl.order_item_id = l.order_item_id
-          and c.kind = 'cancelled'
-      ), 0)
-      - case when oi.status in ('cancelled', 'removed') then 0 else oi.quantity end
-    )::int as quantity
-    from public.kitchen_tickets t
-    join public.kitchen_ticket_items l on l.restaurant_id = t.restaurant_id and l.ticket_id = t.id
-    join public.order_items oi on oi.session_id = t.session_id and oi.id = l.order_item_id
-    where t.restaurant_id = p_restaurant_id and t.session_id = p_session_id and t.kind = 'order'
-      and oi.served_at is null
-  ) as q
-  where q.quantity > 0;
-  if v_tickets is null then
+  if v_ids = '{}' then
     return;
   end if;
-
-  -- Locked before asking whether they were sent, so no device takes one in between. Every ticket
-  -- locked here is written below or gets a cancelled one: a device that passed it over meanwhile
-  -- hears of that.
-  perform 1
+  -- Locked before asking what is on paper, so no device takes one in between.
+  perform private.lock_tickets(p_restaurant_id, v_ids);
+  select
+    array_agg(t.id), array_agg(d.order_item_id), array_agg(d.too_many),
+    array_agg(d.at_copy is not null)
+  into v_tickets, v_dishes, v_quantities, v_on_paper
   from public.kitchen_tickets t
-  where t.restaurant_id = p_restaurant_id and t.id = any (v_tickets)
-  order by t.id
-  for update;
+  cross join lateral private.ticket_dishes(t) as d
+  where t.restaurant_id = p_restaurant_id and t.id = any (v_ids) and d.too_many > 0;
 
   for v_row in
     select
@@ -345,12 +416,13 @@ begin
       case when count(distinct t.order_id) = 1 then (array_agg(t.order_id))[1] end as order_id,
       array_agg(x.order_item_id) as dishes,
       array_agg(x.quantity) as quantities
-    from unnest(v_tickets, v_dishes, v_quantities) as x(ticket_id, order_item_id, quantity)
+    from unnest(v_tickets, v_dishes, v_quantities, v_on_paper)
+      as x(ticket_id, order_item_id, quantity, on_paper)
     join public.kitchen_tickets t on t.restaurant_id = p_restaurant_id and t.id = x.ticket_id
     join public.kitchen_stations s
       on s.restaurant_id = t.restaurant_id
       and s.id = coalesce(t.station_id, private.first_station(p_restaurant_id))
-    where t.attempts > 0
+    where x.on_paper
     group by s.id
     order by s.sort_order, s.created_at, s.id
   loop
@@ -361,29 +433,65 @@ begin
   end loop;
 
   delete from public.kitchen_ticket_items l
-  using unnest(v_tickets, v_dishes, v_quantities) as x(ticket_id, order_item_id, quantity)
-  join public.kitchen_tickets t on t.restaurant_id = p_restaurant_id and t.id = x.ticket_id
-  where t.attempts = 0
+  using unnest(v_tickets, v_dishes, v_quantities, v_on_paper)
+    as x(ticket_id, order_item_id, quantity, on_paper)
+  where not x.on_paper
     and l.ticket_id = x.ticket_id and l.order_item_id = x.order_item_id and l.quantity = x.quantity;
   update public.kitchen_ticket_items l
   set quantity = l.quantity - x.quantity
-  from unnest(v_tickets, v_dishes, v_quantities) as x(ticket_id, order_item_id, quantity)
-  join public.kitchen_tickets t on t.restaurant_id = p_restaurant_id and t.id = x.ticket_id
-  where t.attempts = 0
+  from unnest(v_tickets, v_dishes, v_quantities, v_on_paper)
+    as x(ticket_id, order_item_id, quantity, on_paper)
+  where not x.on_paper
     and l.ticket_id = x.ticket_id and l.order_item_id = x.order_item_id and l.quantity > x.quantity;
   update public.kitchen_tickets t
   set status = case
-    when t.status = 'waiting'
+    when t.status = 'waiting' and t.attempts = 0
       and not exists (select 1 from public.kitchen_ticket_items l where l.ticket_id = t.id)
       then 'skipped'
     else t.status
   end
-  where t.restaurant_id = p_restaurant_id and t.id = any (v_tickets) and t.attempts = 0;
+  where t.restaurant_id = p_restaurant_id and t.id = any (v_ids);
+
+  -- Also if a device is printing it right now: it isn't that device's any more.
+  update public.kitchen_tickets t
+  set status = 'waiting', queued_at = now(), device = null, lease_until = null
+  where t.restaurant_id = p_restaurant_id and t.id = any (v_ids)
+    and t.status in ('printed', 'printing')
+    and exists (
+      select 1 from private.ticket_dishes(t) as d
+      where d.order_item_id = p_set_back and d.at_copy is null and d.to_make
+    );
 end;
 $$;
 
--- After guests moved to another table: a ticket for each station that has sent ones with dishes not
--- served yet. Those not sent yet print the new table by themselves.
+-- The table that the kitchen knows for an order's ticket: the one on its last copy, until it is told of
+-- a table change. So it is where the last change since that copy went, of those that were sent; if none
+-- was, the table that the first one started from; and without any change since, p_otherwise.
+create function private.known_table(p_ticket public.kitchen_tickets, p_otherwise text)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(
+    (array_agg(m.moved_to order by m.ticket_date desc, m.ticket_number desc)
+      filter (where m.attempts > 0))[1],
+    (array_agg(m.moved_from order by m.ticket_date, m.ticket_number))[1],
+    p_otherwise
+  )
+  from public.kitchen_ticket_items l
+  join public.kitchen_ticket_items ml
+    on ml.restaurant_id = l.restaurant_id and ml.order_item_id = l.order_item_id
+  join public.kitchen_tickets m on m.restaurant_id = ml.restaurant_id and m.id = ml.ticket_id
+  where l.restaurant_id = p_ticket.restaurant_id and l.ticket_id = p_ticket.id
+    and m.kind = 'moved' and ml.at_copy = p_ticket.attempts;
+$$;
+
+-- After guests moved to another table: a ticket for each station that has dishes not served yet on
+-- paper, from the table it knows to the new one. Those not sent yet print the new table by themselves.
+-- An earlier change that wasn't sent yet goes, as the new ticket says it all. And when the guests are
+-- back at the table the kitchen knows, there is nothing to say; but only if its last copy printed for
+-- sure, and nobody told the kitchen another one since.
 create function private.add_moved_tickets(
   p_restaurant_id uuid,
   p_session_id uuid,
@@ -396,53 +504,60 @@ set search_path = ''
 as $$
 declare
   v_ids uuid[] := array(
-    select distinct t.id
+    select t.id
     from public.kitchen_tickets t
-    join public.kitchen_ticket_items l on l.restaurant_id = t.restaurant_id and l.ticket_id = t.id
-    join public.order_items oi on oi.session_id = t.session_id and oi.id = l.order_item_id
-    where t.restaurant_id = p_restaurant_id and t.session_id = p_session_id and t.kind = 'order'
-      and oi.status in ('placed', 'preparing', 'ready')
+    where t.restaurant_id = p_restaurant_id and t.session_id = p_session_id and (
+      (t.kind = 'moved' and t.status = 'waiting' and t.attempts = 0)
+      or (t.kind = 'order' and exists (select 1 from private.ticket_dishes(t) as d where d.awaited))
+    )
   );
   v_row record;
 begin
   if v_ids = '{}' then
     return;
   end if;
-  -- As in settle_tickets: a device may be printing one right now, with the old table.
-  perform 1
-  from public.kitchen_tickets t
-  where t.restaurant_id = p_restaurant_id and t.id = any (v_ids)
-  order by t.id
-  for update;
+  -- A device may be printing one right now, with the old table.
+  perform private.lock_tickets(p_restaurant_id, v_ids);
 
   for v_row in
-    select s.id as station_id, array_agg(oi.id) as dishes, array_agg(oi.quantity) as quantities
-    from public.kitchen_tickets t
-    join public.kitchen_ticket_items l on l.restaurant_id = t.restaurant_id and l.ticket_id = t.id
-    join public.order_items oi on oi.session_id = t.session_id and oi.id = l.order_item_id
-    join public.kitchen_stations s
-      on s.restaurant_id = t.restaurant_id
-      and s.id = coalesce(t.station_id, private.first_station(p_restaurant_id))
-    where t.restaurant_id = p_restaurant_id and t.id = any (v_ids) and t.attempts > 0
-      and oi.status in ('placed', 'preparing', 'ready')
-    group by s.id
-    order by s.sort_order, s.created_at, s.id
+    select
+      q.station_id, q.moved_from, array_agg(q.order_item_id) as dishes,
+      array_agg(q.wanted) as quantities, array_agg(q.attempts) as copies
+    from (
+      select
+        s.id as station_id, s.sort_order, s.created_at, d.order_item_id, d.wanted, t.attempts,
+        coalesce(
+          nullif(private.known_table(t, p_from), p_to),
+          case when t.status <> 'printed' then p_from end
+        ) as moved_from
+      from public.kitchen_tickets t
+      cross join lateral private.ticket_dishes(t) as d
+      join public.kitchen_stations s
+        on s.restaurant_id = t.restaurant_id
+        and s.id = coalesce(t.station_id, private.first_station(p_restaurant_id))
+      where t.restaurant_id = p_restaurant_id and t.id = any (v_ids) and t.kind = 'order'
+        and d.awaited and d.at_copy is not null
+    ) as q
+    where q.moved_from is not null
+    group by q.station_id, q.sort_order, q.created_at, q.moved_from
+    order by q.sort_order, q.created_at, q.station_id, q.moved_from
   loop
     perform private.add_ticket(
       p_restaurant_id, p_session_id, null, v_row.station_id, 'moved', v_row.dishes,
-      v_row.quantities, p_from, p_to
+      v_row.quantities, v_row.copies, v_row.moved_from, p_to
     );
   end loop;
   update public.kitchen_tickets t
-  set updated_at = now()
-  where t.restaurant_id = p_restaurant_id and t.id = any (v_ids) and t.attempts = 0;
+  set status = case when t.kind = 'moved' and t.attempts = 0 then 'skipped' else t.status end
+  where t.restaurant_id = p_restaurant_id and t.id = any (v_ids);
 end;
 $$;
 
--- The one trigger function of all three tables. It runs as the transaction commits, as its owner: a
--- deferred trigger would otherwise run with the rights of whoever placed the order. Nothing in here
--- may stop or undo what that person did, so every failure is caught, a cancelled query included, and
--- no lock is waited for longer than 3 seconds, once for everything they changed.
+-- The one trigger function of all four tables; the triggers are in the files after this one. It runs as
+-- the transaction commits, as its owner: a deferred trigger would otherwise run with the rights of
+-- whoever placed the order. Nothing in here may stop or undo what that person did, so every failure is
+-- caught, a cancelled query included, and no lock is waited for longer than 3 seconds, once for
+-- everything they changed. The failure is logged at LOG level: production's log leaves out warnings.
 create function private.make_tickets()
 returns trigger
 language plpgsql
@@ -464,7 +579,16 @@ begin
         when 'orders' then
           perform private.add_order_tickets(new.restaurant_id, new.session_id, new.id);
         when 'order_items' then
-          perform private.settle_tickets(new.restaurant_id, new.session_id);
+          perform private.settle_tickets(
+            new.restaurant_id, new.session_id,
+            p_set_back => case when new.status in ('placed', 'preparing')
+              and old.status in ('ready', 'served') then new.id end
+          );
+        when 'bills' then
+          -- Not for an old order that nobody had marked handed over: its food is long gone.
+          perform private.settle_tickets(
+            new.restaurant_id, new.session_id, now() - interval '3 hours'
+          );
         else
           perform private.add_moved_tickets(
             new.restaurant_id, new.id, old.table_label_snapshot, new.table_label_snapshot
@@ -472,7 +596,7 @@ begin
       end case;
     end if;
   exception when query_canceled or others then
-    raise warning 'no kitchen ticket for % %: % %', tg_table_name, new.id, sqlstate, sqlerrm;
+    raise log 'no kitchen ticket for % %: % %', tg_table_name, new.id, sqlstate, sqlerrm;
     if sqlstate in ('55P03', '57014') then
       -- Out of time: the other dishes of this change don't wait as well.
       perform set_config('kitchen_tickets.gave_up', 'yes', true);
@@ -482,37 +606,12 @@ begin
 end;
 $$;
 
--- All at commit, when every dish of the order is in and the transaction has its other locks. What
--- doesn't concern a ticket, such as a dish marked ready, never gets as far as the function.
-create constraint trigger tickets_for_new_order
-  after insert on public.orders
-  deferrable initially deferred
-  for each row when (new.status = 'accepted')
-  execute function private.make_tickets();
-create constraint trigger tickets_for_approved_order
-  after update of status on public.orders
-  deferrable initially deferred
-  for each row when (old.status = 'pending_approval' and new.status = 'accepted')
-  execute function private.make_tickets();
-create constraint trigger tickets_for_dish_taken_off
-  after update of status, quantity on public.order_items
-  deferrable initially deferred
-  for each row when (
-    new.quantity < old.quantity
-    or (new.status in ('cancelled', 'removed') and old.status not in ('cancelled', 'removed'))
-  )
-  execute function private.make_tickets();
-create constraint trigger tickets_for_table_change
-  after update of dining_table_id on public.table_sessions
-  deferrable initially deferred
-  for each row when (new.status = 'open' and new.dining_table_id <> old.dining_table_id)
-  execute function private.make_tickets();
-
 -- ─── Reading tickets ────────────────────────────────────────────────────────
--- Is there still a reason to print it? An order's ticket while a dish on it is to be made; a cancelled
--- one always; a moved one while the table is open, a dish on it isn't served, and the guests are still
--- at the table it names: once they move on, the next ticket says it all. One that someone asked for
--- again prints as long as a dish is left on it, made or not.
+-- Is there a reason to print it now? This is asked each time and never written down: a tap on Ready can
+-- be undone, and then the ticket is back. A cancelled one always has a reason. An order's has one while
+-- a dish on it is to be made. A moved one has one while the guests are at the table it names and wait
+-- for a dish that the kitchen has under the old one: once they move on, the next ticket says it all.
+-- p_asked, or queued again later: a person wants another copy, made or not, as long as a dish is left.
 create function private.ticket_needed(
   p_ticket public.kitchen_tickets,
   p_asked boolean default null
@@ -524,18 +623,26 @@ set search_path = ''
 as $$
   select exists (
     select 1
-    from public.kitchen_ticket_items l
-    join public.order_items oi on oi.restaurant_id = l.restaurant_id and oi.id = l.order_item_id
-    join public.table_sessions s on s.restaurant_id = l.restaurant_id and s.id = p_ticket.session_id
-    where l.restaurant_id = p_ticket.restaurant_id and l.ticket_id = p_ticket.id
-      and case
-        when p_ticket.kind = 'cancelled' then true
-        when p_ticket.moved_to <> s.table_label_snapshot then false
-        when coalesce(p_asked, p_ticket.queued_at > p_ticket.created_at)
-          then oi.status not in ('cancelled', 'removed')
-        when p_ticket.kind = 'order' then oi.status in ('placed', 'preparing')
-        else s.status = 'open' and oi.status in ('placed', 'preparing', 'ready')
-      end
+    from private.ticket_dishes(p_ticket) as d
+    cross join (
+      select coalesce(p_asked, p_ticket.queued_at > p_ticket.created_at) as asked
+    ) as q
+    where case p_ticket.kind
+      when 'cancelled' then true
+      when 'order' then d.to_make or (d.wanted > 0 and q.asked and p_ticket.attempts > 0)
+      else p_ticket.moved_to = (
+          select s.table_label_snapshot
+          from public.table_sessions s
+          where s.restaurant_id = p_ticket.restaurant_id and s.id = p_ticket.session_id
+        )
+        and case when q.asked then d.wanted > 0 else d.awaited and exists (
+          select 1
+          from public.kitchen_ticket_items l
+          join public.kitchen_tickets t on t.restaurant_id = l.restaurant_id and t.id = l.ticket_id
+          where l.restaurant_id = p_ticket.restaurant_id and l.order_item_id = d.order_item_id
+            and t.kind = 'order' and t.attempts = d.at_copy
+        ) end
+    end
   );
 $$;
 
@@ -577,22 +684,9 @@ as $$
     'lines', coalesce((
       select jsonb_agg(
         jsonb_build_object(
-          'quantity', case
-            when p_ticket.kind = 'cancelled' then l.quantity
-            -- What is wanted now, and with it what a cancelled ticket that hasn't printed yet takes
-            -- off: it comes out after this one, and the kitchen would take that off twice. (No
-            -- join: that would read the whole queue for each dish.)
-            else oi.quantity + coalesce((
-              select sum(cl.quantity)
-              from public.kitchen_ticket_items cl
-              where cl.restaurant_id = l.restaurant_id and cl.order_item_id = l.order_item_id
-                and (
-                  select c.kind = 'cancelled' and c.status in ('waiting', 'printing')
-                  from public.kitchen_tickets c
-                  where c.restaurant_id = cl.restaurant_id and c.id = cl.ticket_id
-                )
-            ), 0)
-          end,
+          -- On an order's ticket, with what a cancelled one that isn't printed yet takes off: it comes
+          -- out after this one, and the kitchen would take that off twice.
+          'quantity', case p_ticket.kind when 'cancelled' then d.quantity else d.wanted + d.pending end,
           'name', oi.item_name_snapshot,
           'variant', oi.variant_name_snapshot,
           'addons', private.addon_names(oi.addons_snapshot),
@@ -601,14 +695,21 @@ as $$
         -- As on the board.
         order by r.round_number, oi.created_at, oi.item_name_snapshot, oi.id
       )
-      from public.kitchen_ticket_items l
-      join public.order_items oi on oi.restaurant_id = l.restaurant_id and oi.id = l.order_item_id
+      from private.ticket_dishes(p_ticket) as d
+      join public.order_items oi on oi.restaurant_id = p_ticket.restaurant_id and oi.id = d.order_item_id
       join public.orders r on r.restaurant_id = oi.restaurant_id and r.id = oi.order_id
-      where l.restaurant_id = p_ticket.restaurant_id and l.ticket_id = p_ticket.id
-        and case p_ticket.kind
-          when 'order' then oi.status not in ('cancelled', 'removed')
-          else p_ticket.kind = 'cancelled'
+      where case p_ticket.kind
+        when 'cancelled' then true
+        when 'order' then d.wanted > 0 and case
+          -- The first copy leaves out what is ready or served by now: nobody has to make it.
+          when p_ticket.attempts = 0 then d.to_make
+          -- What is on the last copy (private.put_on_paper).
+          when p_ticket.status in ('printing', 'printed') then d.at_copy is not null
+          -- A reprint stands in for paper that may be lost, so it has everything.
+          else true
         end
+        else false
+      end
     ), '[]'::jsonb),
     -- Sent to a printer before this time.
     'again', p_ticket.attempts
@@ -709,10 +810,30 @@ begin
 end;
 $$;
 
--- Gives this device the next ticket to print, for 2 minutes, and drops those no longer needed on the
--- way. Only what was queued in the last 15 minutes: older ones wait for a person. A device that asks
--- again while it has one gets that one again, since it prints one at a time. With p_ticket_id ("Print
--- here"): that ticket, however old, unless another device is printing it or it is done.
+-- Notes what the kitchen knows of an order's ticket from now on, as a copy is sent or someone told it:
+-- a dish taken off after this gets a cancelled ticket. p_all: also the dishes that are ready or served.
+-- The quantities are those of now, in case one was taken off while tickets were turned off.
+create function private.put_on_paper(p_ticket public.kitchen_tickets, p_all boolean)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  update public.kitchen_ticket_items l
+  set at_copy = coalesce(l.at_copy, p_ticket.attempts), quantity = d.wanted + d.cancelled
+  from private.ticket_dishes(p_ticket) as d
+  where p_ticket.kind = 'order'
+    and l.ticket_id = p_ticket.id and l.order_item_id = d.order_item_id
+    and case when p_all then d.wanted > 0 else d.to_make end;
+end;
+$$;
+
+-- Gives this device the next ticket to print, for 2 minutes, passing over those nobody needs now. Only
+-- what was queued in the last 15 minutes: older ones wait for a person. A device prints one at a time.
+-- If it has one and asks again, the answer that gave it got lost, and the same copy comes again: one that
+-- was cut off while it printed says so first (staff_finish_kitchen_ticket, 'unsure'). With p_ticket_id
+-- ("Print here"): that ticket, however old, unless another device is printing it or it is done. There
+-- nobody says what became of the first copy, so asking again makes it a reprint.
 create function public.staff_next_kitchen_ticket(
   p_device text,
   p_station_ids uuid[] default null,
@@ -726,6 +847,8 @@ as $$
 declare
   v_ctx private.member_context := private.current_member();
   v_ticket public.kitchen_tickets;
+  v_passed uuid[] := '{}';
+  v_json jsonb;
 begin
   perform private.refuse_in_support_session(v_ctx);
   if p_device is null or p_device !~ '^[A-Za-z0-9_-]{8,64}$' then
@@ -750,7 +873,10 @@ begin
         and t.queued_at > now() - interval '15 minutes'
         and (t.status = 'waiting' or t.lease_until <= now() or t.device = p_device)
         and (p_station_ids is null or t.station_id = any (p_station_ids))
-      order by t.queued_at, t.ticket_date, t.ticket_number
+        and t.id <> all (v_passed)
+        and private.ticket_needed(t)
+      -- The one it has already comes first.
+      order by coalesce(t.lease_until > now(), false) desc, t.queued_at, t.ticket_date, t.ticket_number
       limit 1
       for update skip locked;
     else
@@ -759,21 +885,31 @@ begin
       where t.restaurant_id = v_ctx.restaurant_id and t.id = p_ticket_id
         and t.status in ('waiting', 'printing')
         and (t.status = 'waiting' or t.lease_until <= now() or t.device = p_device)
+        and t.id <> all (v_passed)
       for update;
     end if;
     if not found then
       return jsonb_build_object('enabled', true, 'ticket', null);
     end if;
+    -- Asked again now that it is locked: a dish may have been cancelled just before.
     exit when private.ticket_needed(v_ticket);
-    update public.kitchen_tickets set status = 'skipped', lease_until = null where id = v_ticket.id;
+    v_passed := v_passed || v_ticket.id;
   end loop;
 
-  update public.kitchen_tickets
-  set status = 'printing', attempts = attempts + 1, device = p_device,
-      lease_until = now() + interval '2 minutes'
-  where id = v_ticket.id
+  update public.kitchen_tickets t
+  set status = 'printing', device = p_device, lease_until = now() + interval '2 minutes',
+      attempts = t.attempts + case when p_ticket_id is null and t.lease_until > now() then 0 else 1 end
+  where t.id = v_ticket.id
   returning * into v_ticket;
-  return jsonb_build_object('enabled', true, 'ticket', private.ticket_json(v_ticket));
+  perform private.put_on_paper(v_ticket, v_ticket.attempts > 1);
+  v_json := private.ticket_json(v_ticket);
+  -- The same copy again has the table the kitchen knows by now: a change it hasn't heard of comes next.
+  if v_ticket.kind = 'order' then
+    v_json := jsonb_set(
+      v_json, '{table}', to_jsonb(private.known_table(v_ticket, v_json ->> 'table'))
+    );
+  end if;
+  return jsonb_build_object('enabled', true, 'ticket', v_json);
 end;
 $$;
 
@@ -789,6 +925,7 @@ as $$
 declare
   v_ctx private.member_context := private.current_member();
   v_ticket public.kitchen_tickets;
+  v_dishes uuid[];
 begin
   perform private.refuse_in_support_session(v_ctx);
   if p_device is null or p_device !~ '^[A-Za-z0-9_-]{8,64}$' then
@@ -800,14 +937,12 @@ begin
   if p_result = 'not_sent' then
     -- What follows below changes other tickets of the session: the counter first, then all of them.
     perform private.lock_ticket_counter(v_ctx.restaurant_id);
-    perform 1
-    from public.kitchen_tickets t
-    where t.restaurant_id = v_ctx.restaurant_id and t.session_id = (
-      select x.session_id from public.kitchen_tickets x
+    perform private.lock_tickets(v_ctx.restaurant_id, array(
+      select t.id
+      from public.kitchen_tickets x
+      join public.kitchen_tickets t on t.restaurant_id = x.restaurant_id and t.session_id = x.session_id
       where x.restaurant_id = v_ctx.restaurant_id and x.id = p_ticket_id
-    )
-    order by t.id
-    for update;
+    ));
   end if;
   select * into v_ticket
   from public.kitchen_tickets t
@@ -829,22 +964,30 @@ begin
   where t.id = v_ticket.id
   returning * into v_ticket;
 
-  -- It never reached paper, so what happened while the device had it needs no cancelled or moved
-  -- ticket: its dishes leave those, the ones taken off leave it too, and it prints the table of now.
-  if p_result = 'not_sent' and v_ticket.attempts = 0 and v_ticket.kind = 'order' then
+  -- There is no such copy, so what happened while the device had it needs no ticket. The dishes that
+  -- were on no copy before leave the cancelled and moved ones made meanwhile, and those taken off leave
+  -- this one too. For the others a table change came after the copy before.
+  if p_result = 'not_sent' and v_ticket.kind = 'order' then
+    v_dishes := array(
+      select l.order_item_id from public.kitchen_ticket_items l
+      where l.ticket_id = v_ticket.id and l.at_copy > v_ticket.attempts
+    );
     delete from public.kitchen_ticket_items l
     using public.kitchen_tickets c
     where c.restaurant_id = v_ticket.restaurant_id and c.session_id = v_ticket.session_id
       and c.kind <> 'order' and c.status = 'waiting' and c.attempts = 0
-      and l.ticket_id = c.id
+      and l.ticket_id = c.id and l.order_item_id = any (v_dishes);
+    update public.kitchen_ticket_items l
+    set at_copy = nullif(v_ticket.attempts, 0)
+    from public.kitchen_tickets m
+    where m.restaurant_id = v_ticket.restaurant_id and m.session_id = v_ticket.session_id
+      and m.kind = 'moved' and l.ticket_id = m.id and l.at_copy > v_ticket.attempts
       and l.order_item_id in (
         select o.order_item_id from public.kitchen_ticket_items o where o.ticket_id = v_ticket.id
       );
-    update public.kitchen_tickets c
-    set status = 'skipped'
-    where c.restaurant_id = v_ticket.restaurant_id and c.session_id = v_ticket.session_id
-      and c.kind <> 'order' and c.status = 'waiting' and c.attempts = 0
-      and not exists (select 1 from public.kitchen_ticket_items l where l.ticket_id = c.id);
+    update public.kitchen_ticket_items l
+    set at_copy = null
+    where l.ticket_id = v_ticket.id and l.order_item_id = any (v_dishes);
     perform private.settle_tickets(v_ticket.restaurant_id, v_ticket.session_id);
     select * into v_ticket from public.kitchen_tickets t where t.id = v_ticket.id;
   end if;
@@ -853,8 +996,9 @@ end;
 $$;
 
 -- 'print' queues tickets again ("Print again", "Print all"), those of the last 24 hours with a dish
--- left on them. 'skip' drops waiting ones ("Clear", "Kitchen knows"). One that a device is printing
--- right now stays as it is. Returns how many changed.
+-- left on them. 'skip' drops waiting ones because the kitchen knows ("Clear", "Kitchen knows"): as good
+-- as a copy, so what changes after that still gets a ticket. One that a device is printing right now
+-- stays as it is. Returns how many changed.
 create function public.staff_set_kitchen_tickets(p_ticket_ids uuid[], p_action text)
 returns integer
 language plpgsql
@@ -863,7 +1007,8 @@ set search_path = ''
 as $$
 declare
   v_ctx private.member_context := private.current_member();
-  v_changed int;
+  v_ticket public.kitchen_tickets;
+  v_changed int := 0;
 begin
   perform private.refuse_in_support_session(v_ctx);
   if coalesce(cardinality(p_ticket_ids), 0) not between 1 and 50 then
@@ -875,11 +1020,7 @@ begin
   if not private.kitchen_tickets_on(v_ctx.restaurant_id) then
     return 0;
   end if;
-  perform 1
-  from public.kitchen_tickets t
-  where t.restaurant_id = v_ctx.restaurant_id and t.id = any (p_ticket_ids)
-  order by t.id
-  for update;
+  perform private.lock_tickets(v_ctx.restaurant_id, p_ticket_ids);
 
   if p_action = 'print' then
     update public.kitchen_tickets t
@@ -888,13 +1029,19 @@ begin
       and t.created_at > now() - interval '24 hours'
       and (t.status <> 'printing' or t.lease_until <= now())
       and private.ticket_needed(t, true);
+    get diagnostics v_changed = row_count;
   else
-    update public.kitchen_tickets t
-    set status = 'skipped', lease_until = null
-    where t.restaurant_id = v_ctx.restaurant_id and t.id = any (p_ticket_ids)
-      and (t.status = 'waiting' or (t.status = 'printing' and t.lease_until <= now()));
+    for v_ticket in
+      update public.kitchen_tickets t
+      set status = 'skipped', attempts = greatest(t.attempts, 1), lease_until = null
+      where t.restaurant_id = v_ctx.restaurant_id and t.id = any (p_ticket_ids)
+        and (t.status = 'waiting' or (t.status = 'printing' and t.lease_until <= now()))
+      returning *
+    loop
+      perform private.put_on_paper(v_ticket, true);
+      v_changed := v_changed + 1;
+    end loop;
   end if;
-  get diagnostics v_changed = row_count;
   return v_changed;
 end;
 $$;
@@ -903,7 +1050,8 @@ $$;
 -- Saves the whole tab. p_stations is every station in order, [{ key, id or null, name }]; those left
 -- out are removed, and their waiting tickets go to the first one. p_categories is [{ id, station_key
 -- or null, prints }], where null is the first station; categories left out stay as they are. Turning
--- tickets on needs the plan feature; later saves, and turning them off, don't.
+-- tickets on needs the plan feature; later saves, and turning them off, don't. Off, the waiting tickets
+-- stay as they are and nobody sees or takes them; on again, their age decides.
 create function public.admin_save_kitchen_tickets(
   p_enabled boolean,
   p_stations jsonb,
@@ -1041,15 +1189,14 @@ begin
   into v_before, v_categories;
 
   -- Stations out first, then renamed in one statement, then new ones: a name can go from one to
-  -- another.
+  -- another. A station that goes changes every ticket it had, so those are locked before, in the usual
+  -- order: someone may be asking for some of them again.
   v_orphans := array(
     select t.id
     from public.kitchen_tickets t
-    where t.restaurant_id = v_ctx.restaurant_id and t.status in ('waiting', 'printing')
-      and (not p_enabled or t.station_id <> all (v_ids))
-    order by t.id
-    for update
+    where t.restaurant_id = v_ctx.restaurant_id and t.station_id <> all (v_ids)
   );
+  perform private.lock_tickets(v_ctx.restaurant_id, v_orphans);
   delete from public.kitchen_stations s
   where s.restaurant_id = v_ctx.restaurant_id and s.id <> all (v_ids);
   update public.kitchen_stations s
@@ -1061,15 +1208,10 @@ begin
   select n.id, v_ctx.restaurant_id, n.name, n.place
   from unnest(v_ids, v_names) with ordinality as n(id, name, place)
   where n.id <> all (v_known);
-  if p_enabled then
-    update public.kitchen_tickets t
-    set station_id = v_ids[1], station_name = v_names[1]
-    where t.restaurant_id = v_ctx.restaurant_id and t.id = any (v_orphans);
-  else
-    update public.kitchen_tickets t
-    set status = 'skipped', lease_until = null
-    where t.restaurant_id = v_ctx.restaurant_id and t.id = any (v_orphans);
-  end if;
+  update public.kitchen_tickets t
+  set station_id = v_ids[1], station_name = v_names[1]
+  where t.restaurant_id = v_ctx.restaurant_id and t.id = any (v_orphans)
+    and t.status in ('waiting', 'printing');
 
   update public.menu_categories c
   set kitchen_station_id = n.station_id, prints_ticket = n.prints
@@ -1348,14 +1490,18 @@ revoke execute on function
   private.kitchen_tickets_on(uuid),
   private.first_station(uuid),
   private.lock_ticket_counter(uuid),
-  private.add_ticket(uuid, uuid, uuid, uuid, text, uuid[], int[], text, text),
+  private.lock_tickets(uuid, uuid[]),
+  private.ticket_dishes(public.kitchen_tickets),
+  private.add_ticket(uuid, uuid, uuid, uuid, text, uuid[], int[], int[], text, text),
   private.add_order_tickets(uuid, uuid, uuid),
-  private.settle_tickets(uuid, uuid),
+  private.settle_tickets(uuid, uuid, timestamptz, uuid),
+  private.known_table(public.kitchen_tickets, text),
   private.add_moved_tickets(uuid, uuid, text, text),
   private.make_tickets(),
   private.ticket_needed(public.kitchen_tickets, boolean),
   private.ticket_json(public.kitchen_tickets),
-  private.waiting_tickets(uuid, uuid[], interval, int)
+  private.waiting_tickets(uuid, uuid[], interval, int),
+  private.put_on_paper(public.kitchen_tickets, boolean)
 from public, anon, authenticated;
 
 revoke execute on function public.kitchen_tickets_cleanup() from public, anon, authenticated;

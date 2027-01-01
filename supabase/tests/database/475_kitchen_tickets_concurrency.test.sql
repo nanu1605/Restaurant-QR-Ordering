@@ -1,9 +1,9 @@
 -- Kitchen tickets with two people acting at once (docs/DECISIONS.md P11-24): an approval and a
 -- guest's cancel, two orders, two printers, a printer and someone changing the order, the Settings
--- tab and an order; that nothing ends in a deadlock; and that an order doesn't wait long for its
--- ticket. As in 250_billing_concurrency: two dblink connections against a committed restaurant with a
--- random code, deleted again at the end. Tickets are made as a transaction commits; where one has to
--- have made its tickets and not be done yet, its constraints are fired early.
+-- tab and an order or Print again; that nothing ends in a deadlock; and that an order doesn't wait
+-- long for its ticket. As in 250_billing_concurrency: two dblink connections against a committed
+-- restaurant with a random code, deleted again at the end. Tickets are made as a transaction commits;
+-- where one has to have made its tickets and not be done yet, its constraints are fired early.
 begin;
 
 create extension if not exists pgtap with schema extensions;
@@ -392,6 +392,22 @@ select is(
   array['22', '23', 'COMMIT', 'printing 1 Main kitchen T23: 1 Dal', 'waiting MOVED 2 Main kitchen T23 from 22 for [1]'],
   'and tells the kitchen, which has the old table on paper'
 );
+-- A manager sets a ready dish back while the printer takes the first copy, which leaves it out.
+select pg_temp.fresh();
+select pg_temp.order_at(22, '2 Paneer, 1 Chicken') as o22b \gset
+select extensions.dblink_exec('setup', format('update public.order_items set status = ''ready'' where id = %L', pg_temp.dish_in(:'o22b', 'Paneer')));
+select pg_temp.begin_as('race_a', :'kitchen');
+select pg_temp.run_on('race_a', 'select (public.staff_next_kitchen_ticket(''device-aaaa'') #> ''{ticket,lines}'')::text') as on_paper \gset
+select pg_temp.begin_as('race_b', :'manager');
+select pg_temp.run_on('race_b', format('select public.staff_revert_item_status(%L, ''ready'') ->> ''status''', pg_temp.dish_in(:'o22b', 'Paneer'))) as set_back \gset
+select pg_temp.send('race_b', 'commit', :'tag' || '-set-back-printing');
+select ok(pg_temp.waits(:'tag' || '-set-back-printing'), 'a dish set back waits for a printer that is taking its ticket');
+select extensions.dblink_exec('race_a', 'commit');
+select is(
+  array[(select string_agg(l ->> 'name', ', ') from jsonb_array_elements(:'on_paper'::jsonb) as l), :'set_back', pg_temp.result_of('race_b'), (pg_temp.last_ticket()).attempts::text] || pg_temp.tickets(),
+  array['Butter Chicken', 'preparing', 'COMMIT', '1', 'waiting 1 Tandoor T22: 1 Chicken, 2 Paneer'],
+  'and the ticket is in the queue again, as the dish isn''t on that copy'
+);
 -- Given back unprinted while a guest cancels.
 select pg_temp.fresh();
 select pg_temp.order_at(24, '2 Paneer, 1 Chicken') as o24 \gset
@@ -445,6 +461,47 @@ select is(
   'each dish is on one CANCELLED ticket'
 );
 
+-- Someone prints three old tickets again while a station that two of them are from is removed. Both lock
+-- them in the order of their ids. The removal changes them in another order, as they stand in the table:
+-- here the last one first. So it has to lock them before, or each would wait for the other.
+select pg_temp.fresh();
+select pg_temp.order_at(23, '1 Dal') as o23 \gset
+select pg_temp.setup(format('insert into public.kitchen_stations (restaurant_id, name, sort_order) values (%L, ''Grill'', 3) returning id::text', :'rest')) as grill \gset
+select array_agg(overlay(gen_random_uuid()::text placing n::text from 1 for 1)) as again from generate_series(1, 3) as n \gset
+select extensions.dblink_exec('setup', format($f$
+  insert into public.kitchen_tickets
+    (id, restaurant_id, session_id, order_id, station_id, station_name, kind, ticket_date, ticket_number, status, attempts, printed_at)
+  select i.id, t.restaurant_id, t.session_id, t.order_id, case when i.n = 2 then t.station_id else %2$L end, case when i.n = 2 then t.station_name else 'Grill' end,
+    'order', t.ticket_date, 10 + i.n, 'printed', 1, now()
+  from public.kitchen_tickets t, unnest(%3$L::uuid[]) with ordinality as i(id, n)
+  where t.restaurant_id = %1$L
+  order by i.n desc;
+  insert into public.kitchen_ticket_items (restaurant_id, ticket_id, order_item_id, quantity, at_copy)
+  select l.restaurant_id, i.id, l.order_item_id, l.quantity, 1
+  from public.kitchen_ticket_items l, unnest(%3$L::uuid[]) as i(id)
+  where l.restaurant_id = %1$L;
+$f$, :'rest', :'grill', :'again'));
+-- The second one is held for a moment, so the first two wait one after the other.
+select extensions.dblink_exec('setup', 'begin');
+select pg_temp.setup(format('select id::text from public.kitchen_tickets where id = (%L::uuid[])[2] for update', :'again')) as held \gset
+select pg_temp.begin_as('race_a', :'kitchen');
+select pg_temp.send('race_a', format('select public.staff_set_kitchen_tickets(%L, ''print'')::text', :'again'), :'tag' || '-print-again');
+select ok(pg_temp.waits(:'tag' || '-print-again'), 'Print again has the first ticket and waits for the second');
+select pg_temp.begin_as('race_b', :'manager');
+select pg_temp.send('race_b', format('select ''saved'' || public.admin_save_kitchen_tickets(true, %L, ''[]'')::text', jsonb_build_array(
+  jsonb_build_object('key', 'main', 'id', :'main', 'name', 'Main kitchen'), jsonb_build_object('key', 'tandoor', 'id', :'tandoor', 'name', 'Tandoor')
+)), :'tag' || '-remove-station');
+select ok(pg_temp.waits(:'tag' || '-remove-station'), 'removing the station waits for the first');
+select extensions.dblink_exec('setup', 'rollback');
+select pg_temp.result_of('race_a') as queued, extensions.dblink_exec('race_a', 'commit') as done_a,
+  pg_temp.result_of('race_b') as saved, extensions.dblink_exec('race_b', 'commit') as done_b \gset
+select is(
+  array[:'queued', :'done_a', :'saved', :'done_b']
+    || (select array_agg(status || ' ' || station_name || ' ' || (station_id = :'main')::text order by id) from public.kitchen_tickets where id = any (:'again')),
+  array['3', 'COMMIT', 'saved', 'COMMIT', 'waiting Main kitchen true', 'waiting Main kitchen true', 'waiting Main kitchen true'],
+  'both go through: the tickets are queued, and go to the first station'
+);
+
 -- ─── The Settings tab and an order ──────────────────────────────────────────
 -- The tandoor is being removed while an order for it comes in.
 select pg_temp.fresh();
@@ -472,7 +529,7 @@ select ok(pg_temp.waits(:'tag' || '-order-off'), 'the next order saw them on, an
 select extensions.dblink_exec('race_b', 'commit');
 select pg_temp.result_of('race_a') is not null as placed \gset
 select is(
-  pg_temp.tickets(), array['skipped 1 Main kitchen T26: 1 Paneer', 'skipped 2 Main kitchen T27: 1 Paneer'], 'every ticket made before is skipped, and none is made after'
+  pg_temp.tickets(), array['waiting 1 Main kitchen T26: 1 Paneer', 'waiting 2 Main kitchen T27: 1 Paneer'], 'every ticket made before stays, and none is made after'
 );
 
 -- ─── An order doesn't wait long ─────────────────────────────────────────────
