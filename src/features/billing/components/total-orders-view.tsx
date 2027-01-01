@@ -180,9 +180,17 @@ function BillsTable({
                 <BillStatusBadge
                   status={row.status}
                   paymentStatus={row.paymentStatus}
+                  receivedPaise={row.receivedPaise}
                   className="h-6 px-2 text-sm"
                 />
                 {row.modes.map((mode) => PAYMENT_MODE_LABELS[mode]).join(', ')}
+                {row.status === 'active' &&
+                  row.paymentStatus === 'unpaid' &&
+                  row.receivedPaise > 0 && (
+                    <span>
+                      <Money paise={row.grandTotalPaise - row.receivedPaise} /> due
+                    </span>
+                  )}
               </span>
             </td>
             <td className="px-3 py-2">{row.generatedByName ?? '—'}</td>

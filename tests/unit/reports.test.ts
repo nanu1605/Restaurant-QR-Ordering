@@ -303,7 +303,7 @@ describe('csv', () => {
     expect(toCsv({ headers: ['Reason'], rows: [['-1+2']] })).toContain("'-1+2");
   });
 
-  it('writes the sales day rows, takeaway in columns of its own at the end', () => {
+  it('writes the sales day rows, takeaway and what is still due at the end', () => {
     const table = salesCsv(
       parseSalesReport({
         ...salesJson,
@@ -318,11 +318,12 @@ describe('csv', () => {
       }),
     );
     expect(table.headers[0]).toBe('Date');
-    expect(table.headers.slice(-4)).toEqual([
+    expect(table.headers.slice(-5)).toEqual([
       'Unpaid bills',
       'Packing charge',
       'Takeaway bills',
       'Takeaway total',
+      'Unpaid amount',
     ]);
     expect(table.rows[0]).toEqual([
       '2026-09-17',
@@ -342,6 +343,7 @@ describe('csv', () => {
       1,
       '20.00',
       1,
+      '315.00',
       '315.00',
     ]);
   });

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { Money } from '@/components/shared/money';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useOffline } from '@/features/live/live-provider';
@@ -23,6 +24,8 @@ type VoidBillDialogProps = {
   orderType: OrderType;
   /** Set while the table or takeaway order can be reopened: the end of the reopen window. */
   reopenUntil: string | null;
+  /** What guests have paid on it: the money is still the restaurant's to give back or count again. */
+  receivedPaise?: number;
   timezone: string;
 };
 
@@ -37,6 +40,7 @@ export function VoidBillDialog({
   tableLabel,
   orderType,
   reopenUntil,
+  receivedPaise = 0,
   timezone,
 }: VoidBillDialogProps) {
   const router = useRouter();
@@ -93,6 +97,12 @@ export function VoidBillDialog({
           return true;
         }}
       >
+        {receivedPaise > 0 && (
+          <p className="rounded-lg border-2 border-attention p-3 text-base text-ink">
+            <Money paise={receivedPaise} fraction="auto" className="font-semibold" /> was received
+            on this bill. Give it back, or record it again on the new bill.
+          </p>
+        )}
         {reopenUntil && (
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-base text-ink">
             <Checkbox

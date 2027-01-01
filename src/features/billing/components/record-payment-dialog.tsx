@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus, Trash2 } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Money } from '@/components/shared/money';
@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { useOffline } from '@/features/live/live-provider';
 import { isUnrecognizedAction } from '@/features/new-version/stale';
 import { upgradeHint } from '@/features/plans/plan-features';
+import type { ActionResult } from '@/lib/action-result';
 import { paiseToDecimalString } from '@/lib/money';
 
 import { recordPayment } from '../actions';
@@ -33,29 +34,38 @@ import {
 
 const MODES: PaymentMode[] = ['cash', 'upi', 'card', 'other'];
 
+/** Moves the keyboard focus once a dialog has closed and given it back to its button. */
+export function focusSoon(id: string) {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(id)?.focus()));
+}
+
 /**
  * After a payment or a void the button that opened the dialog is gone, so
  * keyboard focus goes to the bill's status line instead of the page start.
  */
-export function focusBillStatus() {
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => document.getElementById('bill-status')?.focus()),
-  );
-}
+export const focusBillStatus = () => focusSoon('bill-status');
 
 type RecordPaymentDialogProps = {
   billId: string;
   invoiceNumber: string;
   grandTotalPaise: number;
+  /** What is still to come: all of it, or the rest of a part-paid bill. */
+  duePaise: number;
   splitPayments: boolean;
 };
 
 /**
- * Record payment (spec §13.3): mode buttons, the amount prefilled with the
- * total, an optional reference, split rows on plans with split payments, and
- * a change calculator for cash (not stored).
+ * Record payment (spec §13.3): mode buttons, the amount prefilled with what is
+ * due, an optional reference, split rows on plans with split payments, and a
+ * change calculator for cash (not stored).
  */
-export function RecordPaymentDialog(props: RecordPaymentDialogProps) {
+export function RecordPaymentDialog({
+  billId,
+  invoiceNumber,
+  grandTotalPaise,
+  duePaise,
+  splitPayments,
+}: RecordPaymentDialogProps) {
   const [open, setOpen] = useState(false);
   const offline = useOffline();
   return (
@@ -65,30 +75,82 @@ export function RecordPaymentDialog(props: RecordPaymentDialogProps) {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-          {open && <PaymentForm {...props} onDone={() => setOpen(false)} />}
+          {open && (
+            <PaymentForm
+              title="Record payment"
+              about={
+                duePaise === grandTotalPaise ? (
+                  <>
+                    {invoiceNumber} · Total{' '}
+                    <Money paise={grandTotalPaise} className="font-semibold" />
+                  </>
+                ) : (
+                  <>
+                    {invoiceNumber} · <Money paise={duePaise} className="font-semibold" /> due of{' '}
+                    <Money paise={grandTotalPaise} />
+                  </>
+                )
+              }
+              duePaise={duePaise}
+              splitPayments={splitPayments}
+              confirmLabel="Record payment"
+              onSubmit={(payments) => recordPayment({ billId, payments })}
+              onDone={() => {
+                toast.success(`Payment recorded for ${invoiceNumber}`);
+                setOpen(false);
+                focusBillStatus();
+              }}
+              onCancel={() => setOpen(false)}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function PaymentForm({
-  billId,
-  invoiceNumber,
-  grandTotalPaise,
-  splitPayments,
+type Payment = { mode: PaymentMode; amountPaise: number; reference: string };
+
+type PaymentFormProps = {
+  title: string;
+  /** Under the title: what is being paid, and how much. */
+  about: ReactNode;
+  /** What the payments have to come to. */
+  duePaise: number;
+  /** One share of the bill: a single payment of the full amount, usually by UPI. */
+  share?: boolean;
+  splitPayments?: boolean;
+  confirmLabel: string;
+  onSubmit: (payments: Payment[]) => Promise<ActionResult>;
+  onDone: () => void;
+  /** The database's word on a refusal; true once it is dealt with (the form then says nothing). */
+  onRefused?: (code: string | undefined, error: string) => boolean;
+  onCancel: () => void;
+};
+
+/** How money came in: for a whole bill, the rest of one, or one share (docs/DECISIONS.md P11-23). */
+export function PaymentForm({
+  title,
+  about,
+  duePaise,
+  share = false,
+  splitPayments = false,
+  confirmLabel,
+  onSubmit,
   onDone,
-}: RecordPaymentDialogProps & { onDone: () => void }) {
+  onRefused,
+  onCancel,
+}: PaymentFormProps) {
   const ids = useId();
   const [rows, setRows] = useState<PaymentFormRow[]>([
-    { mode: 'cash', amount: paiseToDecimalString(grandTotalPaise), reference: '' },
+    { mode: share ? 'upi' : 'cash', amount: paiseToDecimalString(duePaise), reference: '' },
   ]);
   const [received, setReceived] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const check = checkPayments(rows, grandTotalPaise);
-  const remaining = grandTotalPaise - check.paidPaise;
+  const check = checkPayments(rows, duePaise);
+  const remaining = duePaise - check.paidPaise;
   const cashRow = rows.length === 1 && rows[0]!.mode === 'cash' ? rows[0]! : null;
   const cashDue = cashRow ? rupeesInput(cashRow.amount) : null;
   const receivedPaise = rupeesInput(received);
@@ -101,8 +163,8 @@ function PaymentForm({
 
   function addRow() {
     setRows((current) => {
-      const paid = checkPayments(current, grandTotalPaise).paidPaise;
-      const left = Math.max(0, grandTotalPaise - paid);
+      const paid = checkPayments(current, duePaise).paidPaise;
+      const left = Math.max(0, duePaise - paid);
       return [...current, { mode: 'upi', amount: paiseToDecimalString(left), reference: '' }];
     });
   }
@@ -114,16 +176,15 @@ function PaymentForm({
       return;
     }
     setPending(true);
-    let result: Awaited<ReturnType<typeof recordPayment>>;
+    let result: ActionResult;
     try {
-      result = await recordPayment({
-        billId,
-        payments: rows.map((row) => ({
+      result = await onSubmit(
+        rows.map((row) => ({
           mode: row.mode,
           amountPaise: rupeesInput(row.amount)!,
           reference: row.reference,
         })),
-      });
+      );
     } catch (error) {
       setPending(false);
       // An older build: the refresh notice explains (docs/DECISIONS.md VPS-8).
@@ -134,21 +195,17 @@ function PaymentForm({
     }
     setPending(false);
     if (!result.ok) {
-      setError(result.error);
+      if (!onRefused?.(result.code, result.error)) setError(result.error);
       return;
     }
-    toast.success(`Payment recorded for ${invoiceNumber}`);
     onDone();
-    focusBillStatus();
   }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle className="text-lg font-semibold text-ink">Record payment</DialogTitle>
-        <DialogDescription>
-          {invoiceNumber} · Total <Money paise={grandTotalPaise} className="font-semibold" />
-        </DialogDescription>
+        <DialogTitle className="text-lg font-semibold text-ink">{title}</DialogTitle>
+        <DialogDescription>{about}</DialogDescription>
       </DialogHeader>
 
       {rows.map((row, index) => {
@@ -170,16 +227,18 @@ function PaymentForm({
                 </Button>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-                Amount (₹)
-                <Input
-                  inputMode="decimal"
-                  value={row.amount}
-                  onChange={(event) => update(index, { amount: event.target.value })}
-                  className="h-11 text-base tabular-nums"
-                />
-              </label>
+            <div className={share ? undefined : 'grid gap-3 sm:grid-cols-2'}>
+              {!share && (
+                <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+                  Amount (₹)
+                  <Input
+                    inputMode="decimal"
+                    value={row.amount}
+                    onChange={(event) => update(index, { amount: event.target.value })}
+                    className="h-11 text-base tabular-nums"
+                  />
+                </label>
+              )}
               <label className="flex flex-col gap-1 text-sm font-medium text-ink">
                 Reference (optional)
                 <Input
@@ -206,7 +265,7 @@ function PaymentForm({
         );
       })}
 
-      {splitPayments ? (
+      {share ? null : splitPayments ? (
         rows.length < MAX_PAYMENT_ROWS && (
           <Button
             type="button"
@@ -273,11 +332,11 @@ function PaymentForm({
       )}
 
       <DialogFooter>
-        <Button type="button" variant="outline" size="touch" onClick={onDone} disabled={pending}>
+        <Button type="button" variant="outline" size="touch" onClick={onCancel} disabled={pending}>
           Cancel
         </Button>
         <Button type="submit" size="touch" disabled={pending}>
-          Record payment
+          {confirmLabel}
         </Button>
       </DialogFooter>
     </form>

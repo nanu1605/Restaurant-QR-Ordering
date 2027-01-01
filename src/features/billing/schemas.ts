@@ -7,8 +7,12 @@ import { rupeesToPaise, type Paise } from '@/lib/money';
 import { Constants } from '@/types/database';
 
 import type { DiscountType, OrderType, PaymentMode, PaymentStatus } from './bill';
+import { MAX_PEOPLE, MAX_SHARES, MIN_PEOPLE } from './split-limits';
 
-/** Validation for billing actions and forms (spec §10.5, §13.3; docs/DECISIONS.md P5-8, P5-17). */
+/**
+ * Validation for billing actions and forms (spec §10.5, §13.3; docs/DECISIONS.md P5-8, P5-17,
+ * P11-23).
+ */
 
 export const MAX_PAYMENT_ROWS = 10;
 export const MAX_REFERENCE = 100;
@@ -101,6 +105,47 @@ export const recordPaymentSchema = z.object({
 });
 
 export type RecordPaymentInput = z.input<typeof recordPaymentSchema>;
+
+// ─── Shares (docs/DECISIONS.md P11-23) ────────────────────────────────────────
+
+const shareNumberSchema = z.number().int().min(1).max(MAX_SHARES);
+
+export const splitBillSchema = z.object({
+  billId: z.uuid(),
+  mode: z.enum(['dishes', 'equal', 'none']),
+  /** For 'equal' only. */
+  people: z.number().int().min(MIN_PEOPLE).max(MAX_PEOPLE).nullable().default(null),
+});
+
+export type SplitBillInput = z.input<typeof splitBillSchema>;
+
+export const moveDishesSchema = z.object({
+  billId: z.uuid(),
+  /** The dishes that change hands: to a share, a new one, or shared by all (null). */
+  dishes: z
+    .array(z.object({ id: z.uuid(), shareNumber: shareNumberSchema.nullable() }))
+    .min(1)
+    .max(500),
+});
+
+export type MoveDishesInput = z.input<typeof moveDishesSchema>;
+
+export const moveShareSchema = z.object({ billId: z.uuid(), shareNumber: shareNumberSchema });
+
+export type MoveShareInput = z.input<typeof moveShareSchema>;
+
+export const receiveShareSchema = paymentRowSchema.extend({
+  billId: z.uuid(),
+  shareNumber: shareNumberSchema,
+  /** The amount the screen showed: refused once the share is another one. */
+  amountPaise: z.number().int().min(1),
+});
+
+export type ReceiveShareInput = z.input<typeof receiveShareSchema>;
+
+export const undoPaymentSchema = z.object({ billId: z.uuid(), paymentId: z.uuid() });
+
+export type UndoPaymentInput = z.input<typeof undoPaymentSchema>;
 
 /** A payment row as typed in the dialog: the amount in rupees. */
 export type PaymentFormRow = { mode: PaymentMode; amount: string; reference: string };

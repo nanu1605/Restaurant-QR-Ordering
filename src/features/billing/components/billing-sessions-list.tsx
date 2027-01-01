@@ -11,9 +11,14 @@ import { tableHeading } from '@/features/ordering/format';
 import { formatElapsed, minutesSince } from '@/features/orders/board-view';
 import { useServerNow } from '@/features/orders/use-server-now';
 
+import type { BillingSession } from '../bill';
 import { useBillingSessions } from '../use-billing';
+import { UnpaidBills } from './unpaid-bills';
 
-/** Open tables and takeaway orders to bill (spec §13.3 Billing), oldest first. */
+/**
+ * Open tables and takeaway orders to bill (spec §13.3 Billing), oldest first, and below them
+ * today's bills still waiting for payment.
+ */
 export function BillingSessionsList() {
   const { data } = useBillingSessions();
   const nowMs = useServerNow(data);
@@ -29,20 +34,27 @@ export function BillingSessionsList() {
     );
   }
 
-  if (data.sessions.length === 0) {
-    return (
-      <EmptyState
-        icon={ReceiptIndianRupee}
-        title="Nothing to bill yet"
-        description="Open tables and takeaway orders will be listed here, ready to generate a bill."
-        className="flex-1"
-      />
-    );
-  }
+  return (
+    <>
+      {data.sessions.length === 0 ? (
+        <EmptyState
+          icon={ReceiptIndianRupee}
+          title="Nothing to bill yet"
+          description="Open tables and takeaway orders will be listed here, ready to generate a bill."
+          className={data.unpaid.length === 0 ? 'flex-1' : undefined}
+        />
+      ) : (
+        <OpenSessions sessions={data.sessions} nowMs={nowMs} />
+      )}
+      <UnpaidBills bills={data.unpaid} total={data.unpaidTotal} />
+    </>
+  );
+}
 
+function OpenSessions({ sessions, nowMs }: { sessions: BillingSession[]; nowMs: number }) {
   return (
     <ul aria-label="Open tables and takeaway orders" className="flex flex-col gap-2">
-      {data.sessions.map((session) => {
+      {sessions.map((session) => {
         const heading = tableHeading(session.tableLabel);
         const takeaway = session.orderType === 'takeaway';
         return (

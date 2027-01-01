@@ -409,6 +409,28 @@ html:has(.site) {
   }
 }
 
+/* A split bill (docs/DECISIONS.md P11-23): a share's amount fades over when the split changes, and
+   the tick of a share received while someone watches draws itself (small-motion.tsx). */
+@media (prefers-reduced-motion: no-preference) {
+  .amount-fade {
+    animation: amount-fade 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .tick-draw {
+    stroke-dasharray: 1;
+    animation: tick-draw 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@keyframes amount-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tick-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
 /* A page that keeps an older build's answer back (docs/DECISIONS.md VPS-8): notice.ts sets
    <html data-new-version="kept"> at the first one. Nothing a tap does reaches the server from then
    on, and a control that shows its change at once (dish availability, a waiter's on-duty switch,

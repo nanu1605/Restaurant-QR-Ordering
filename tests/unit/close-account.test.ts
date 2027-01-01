@@ -122,6 +122,8 @@ const data: ExportData = {
     }),
   ],
   billPayments: [row({ bill_id: 'b1', mode: 'upi', amount_paise: 58800, is_void: false })],
+  billShares: [],
+  billShareItems: [],
   subscriptionPayments: [row({ purpose: 'setup_fee', amount_paise: 58882, base_paise: null })],
   taxDocuments: [],
 };
@@ -145,6 +147,8 @@ describe('what an export holds (SA-93)', () => {
       'bills.csv',
       'bills.json',
       'bill_payments.csv',
+      'bill_shares.csv',
+      'bill_share_dishes.csv',
       'subscription_payments.csv',
       'invoices.csv',
       'credit_notes.csv',
@@ -197,6 +201,94 @@ describe('what an export holds (SA-93)', () => {
       { id: 'g1', name: 'Extras', dish_ids: ['i1'] },
     ]);
     expect(rest['README.txt']).toContain('Spice Cafe');
+  });
+
+  it('says how a bill was split, and what is still due on it (P11-23)', () => {
+    const lines = (text: string) => text.replace('\uFEFF', '').trimEnd().split('\r\n');
+    const dish = (id: string, name: string, quantity = 1) =>
+      row({ id, item_name_snapshot: name, unit_price_paise: 10000, quantity, addons_snapshot: [] });
+    const bill = (id: string, overrides: object) =>
+      row({
+        id,
+        invoice_number: `INV/${id}`,
+        grand_total_paise: 100000,
+        payment_status: 'unpaid',
+        status: 'active',
+        ...overrides,
+      });
+    const split: ExportData = {
+      ...data,
+      orderItems: [dish('i1', 'Dal Makhani'), dish('i2', 'Butter Naan', 2), dish('i3', 'Lassi')],
+      bills: [
+        bill('b1', { split_mode: 'dishes' }),
+        bill('b2', { split_mode: 'equal', payment_status: 'paid' }),
+        bill('b3', { split_mode: null }),
+      ],
+      billShares: [
+        row({
+          id: 's2',
+          bill_id: 'b1',
+          share_number: 2,
+          amount_paise: 60000,
+          claimed_paise: null,
+          claimed_at: null,
+        }),
+        row({
+          id: 's1',
+          bill_id: 'b1',
+          share_number: 1,
+          amount_paise: 40000,
+          claimed_paise: 40000,
+          claimed_at: '2026-10-31T18:30:00Z',
+        }),
+        row({
+          id: 's3',
+          bill_id: 'b2',
+          share_number: 1,
+          amount_paise: 100000,
+          claimed_paise: null,
+          claimed_at: null,
+        }),
+      ],
+      billShareItems: [
+        row({ bill_id: 'b1', order_item_id: 'i2', share_number: null }),
+        row({ bill_id: 'b1', order_item_id: 'i1', share_number: 1 }),
+        // From a time the bill was split by dishes: it says nothing now.
+        row({ bill_id: 'b2', order_item_id: 'i3', share_number: 1 }),
+      ],
+      billPayments: [
+        row({ bill_id: 'b1', share_id: 's1', mode: 'upi', amount_paise: 40000, is_void: false }),
+        row({ bill_id: 'b1', share_id: 's2', mode: 'card', amount_paise: 60000, is_void: true }),
+        row({ bill_id: 'b2', share_id: null, mode: 'cash', amount_paise: 100000, is_void: false }),
+      ],
+    };
+    const made = Object.fromEntries(
+      [...exportFiles(split, new Date('2026-11-01T00:00:00Z'))].map((f) => [f.name, f.text]),
+    );
+    const [headings, ...rows] = lines(made['bills.csv']!).map((line) => line.split(','));
+    const column = (heading: string) => rows.map((cells) => cells[headings!.indexOf(heading)]);
+    expect(headings!.slice(-3)).toEqual(['Received', 'Due', 'Split']);
+    expect(column('Payment')).toEqual(['part paid', 'paid', 'unpaid']);
+    expect(column('Received')).toEqual(['400.00', '1000.00', '0.00']);
+    expect(column('Due')).toEqual(['600.00', '0.00', '1000.00']);
+    expect(column('Split')).toEqual(['by dishes', 'equally', '']);
+    expect(lines(made['bill_payments.csv']!).map((line) => line.split(',').at(-1))).toEqual([
+      'Share',
+      '1',
+      '2',
+      '',
+    ]);
+    expect(lines(made['bill_shares.csv']!)).toEqual([
+      'Invoice,Share,Amount,Received,Guest said paid,Guest said so at',
+      'INV/b1,1,400.00,Yes,400.00,2026-11-01 00:00',
+      'INV/b1,2,600.00,No,,',
+      'INV/b2,1,1000.00,No,,',
+    ]);
+    expect(lines(made['bill_share_dishes.csv']!)).toEqual([
+      'Invoice,Share,Dish,Variant,Quantity',
+      'INV/b1,1,Dal Makhani,,1',
+      'INV/b1,All,Butter Naan,,2',
+    ]);
   });
 });
 
@@ -330,6 +422,8 @@ const NO_ROWS: ExportCounts = {
   order_items: 0,
   orders: 0,
   bill_payments: 0,
+  bill_shares: 0,
+  bill_share_items: 0,
   table_sessions: 0,
 };
 /** A restaurant of this many bills, at the usual mix of orders, dishes, payments and sessions. */
@@ -338,6 +432,9 @@ const usualMix = (bills: number): ExportCounts => ({
   orders: bills * 1.5,
   order_items: bills * 5,
   bill_payments: bills,
+  // One bill in five is split, between three.
+  bill_shares: bills * 0.6,
+  bill_share_items: bills,
   table_sessions: bills,
 });
 
@@ -355,8 +452,10 @@ describe('the export size guard (SA-93, VPS-6)', () => {
         orders: 4,
         bill_payments: 5,
         table_sessions: 6,
+        bill_shares: 7,
+        bill_share_items: 8,
       }),
-    ).toBe(2 * 10_000 + 3 * 600 + 4 * 400 + 5 * 400 + 6 * 200);
+    ).toBe(2 * 10_000 + 3 * 600 + 4 * 400 + 5 * 400 + 6 * 200 + 7 * 400 + 8 * 300);
   });
 
   it('brackets about 37,000 bills at the usual mix', () => {

@@ -15,8 +15,8 @@ type PrintControlsProps = {
   copy: BillCopy;
   backHref: string;
   backLabel: string;
-  /** Path of this page, for switching between customer and office copy. */
-  selfHref: string;
+  /** Path of this page, for switching between customer and office copy; left out, there is one copy. */
+  selfHref?: string;
 };
 
 /**
@@ -48,13 +48,15 @@ export function PrintControls({ billId, copy, backHref, backLabel, selfHref }: P
       <Link href={backHref} className={buttonVariants({ variant: 'outline', size: 'touch' })}>
         {backLabel}
       </Link>
-      <Link
-        href={copy === 'office' ? selfHref : `${selfHref}?copy=office`}
-        replace
-        className={buttonVariants({ variant: 'outline', size: 'touch' })}
-      >
-        {copy === 'office' ? 'Customer copy' : 'Office copy'}
-      </Link>
+      {selfHref && (
+        <Link
+          href={copy === 'office' ? selfHref : `${selfHref}?copy=office`}
+          replace
+          className={buttonVariants({ variant: 'outline', size: 'touch' })}
+        >
+          {copy === 'office' ? 'Customer copy' : 'Office copy'}
+        </Link>
+      )}
       <Button size="touch" onClick={printNow}>
         <Printer aria-hidden /> Print
       </Button>

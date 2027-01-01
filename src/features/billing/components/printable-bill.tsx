@@ -1,18 +1,22 @@
 import { getPublicEnv } from '@/lib/env';
 import { publicImageUrl } from '@/features/menu/images';
 
-import type { PrintableBill } from '../bill';
-import { billUpiQr } from '../upi-qr';
+import type { BillSplit, PrintableBill } from '../bill';
+import { billUpiQr, shareUpiQrs } from '../upi-qr';
 import { BillDocument, type BillCopy } from './bill-document';
 import { PrintControls } from './print-controls';
+import { PrintedShares } from './printed-shares';
 
 const PRINTABLE_WIDTH = { '80mm': '72mm', '58mm': '48mm' } as const;
 
 type PrintableBillPageProps = PrintableBill & {
   copy: BillCopy;
+  /** Prints its shares, each with its own QR, in place of the bill's one. */
+  split?: BillSplit | null;
   backHref: string;
   backLabel: string;
-  selfHref: string;
+  /** Without one there is no other copy to switch to. */
+  selfHref?: string;
 };
 
 /**
@@ -25,11 +29,13 @@ export async function PrintableBillPage({
   bill,
   print,
   copy,
+  split = null,
   backHref,
   backLabel,
   selfHref,
 }: PrintableBillPageProps) {
-  const upi = await billUpiQr(bill, print);
+  const upi = split ? null : await billUpiQr(bill, print);
+  const qrs = await shareUpiQrs(bill, print, split);
   const logoUrl = bill.restaurant.logoPath
     ? publicImageUrl(getPublicEnv().NEXT_PUBLIC_SUPABASE_URL, 'logos', bill.restaurant.logoPath)
     : null;
@@ -59,6 +65,11 @@ export async function PrintableBillPage({
           copy={copy}
           logoUrl={logoUrl}
           upi={upi}
+          shares={
+            split && (
+              <PrintedShares split={split} qrs={qrs} payeeName={print.upi?.payeeName ?? null} />
+            )
+          }
           className="[font-family:system-ui,sans-serif] text-[12px] leading-snug"
           style={{ width }}
         />

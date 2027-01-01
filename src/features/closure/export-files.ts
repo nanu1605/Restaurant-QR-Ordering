@@ -161,8 +161,28 @@ export const COLUMNS = {
     'paid_at',
     'void_reason',
     'voided_at',
+    'split_mode',
   ],
-  bill_payments: ['id', 'bill_id', 'mode', 'amount_paise', 'reference', 'is_void', 'created_at'],
+  bill_payments: [
+    'id',
+    'bill_id',
+    'share_id',
+    'mode',
+    'amount_paise',
+    'reference',
+    'is_void',
+    'created_at',
+  ],
+  bill_shares: [
+    'id',
+    'bill_id',
+    'share_number',
+    'amount_paise',
+    'claimed_at',
+    'claimed_paise',
+    'created_at',
+  ],
+  bill_share_items: ['id', 'bill_id', 'order_item_id', 'share_number'],
   subscription_payments: [
     'id',
     'purpose',
@@ -190,6 +210,8 @@ export const EXPORT_ROW_BYTES = {
   order_items: 600,
   orders: 400,
   bill_payments: 400,
+  bill_shares: 400,
+  bill_share_items: 300,
   table_sessions: 200,
 } as const satisfies Partial<Record<keyof typeof COLUMNS, number>>;
 
@@ -291,6 +313,9 @@ export type ExportData = {
   orderItems: RowOf<'order_items'>[];
   bills: RowOf<'bills'>[];
   billPayments: RowOf<'bill_payments'>[];
+  /** How split bills were shared out (docs/DECISIONS.md P11-23). */
+  billShares: RowOf<'bill_shares'>[];
+  billShareItems: RowOf<'bill_share_items'>[];
   subscriptionPayments: RowOf<'subscription_payments'>[];
   /** MenuMesh's tax invoices and credit notes to the restaurant, invoices first, by number. */
   taxDocuments: RegisterDocument[];
@@ -338,6 +363,8 @@ export function* exportFiles(
       'bills.csv             Bills and invoices',
       'bills.json            The same, each with its lines and the details printed on it',
       'bill_payments.csv     Payments recorded against bills',
+      'bill_shares.csv       The shares of bills that were split',
+      'bill_share_dishes.csv  Whose share each dish was on, for bills split by dishes',
       `subscription_payments.csv  What was paid to ${APP_NAME}`,
       `invoices.csv          ${APP_NAME}'s GST tax invoices for those payments`,
       'credit_notes.csv      Their credit notes, for refunds and corrections',
@@ -457,6 +484,11 @@ export function* exportFiles(
       i.removed_reason,
     ]),
   );
+  const invoiceOf = new Map(data.bills.map((b) => [b.id, b.invoice_number]));
+  const receivedOn = new Map<string, number>();
+  for (const p of data.billPayments) {
+    if (!p.is_void) receivedOn.set(p.bill_id, (receivedOn.get(p.bill_id) ?? 0) + p.amount_paise);
+  }
   yield csv(
     'bills.csv',
     [
@@ -484,39 +516,50 @@ export function* exportFiles(
       'Paid at',
       'Voided at',
       'Void reason',
+      // Last, so a spreadsheet set up before bills were split still finds its columns.
+      'Received',
+      'Due',
+      'Split',
     ],
-    data.bills.map((b) => [
-      b.invoice_number,
-      b.document_type,
-      b.financial_year,
-      b.order_type,
-      b.token_number,
-      b.table_label_snapshot,
-      b.waiter_name_snapshot,
-      rupees(b.subtotal_paise),
-      rupees(b.discount_paise),
-      b.discount_reason,
-      rupees(b.service_charge_paise),
-      rupees(b.packing_charge_paise),
-      rupees(b.taxable_paise),
-      rupees(b.cgst_paise),
-      rupees(b.sgst_paise),
-      rupees(b.total_tax_paise),
-      rupees(b.round_off_paise),
-      rupees(b.grand_total_paise),
-      b.payment_status,
-      b.status,
-      when(b.generated_at),
-      when(b.paid_at),
-      when(b.voided_at),
-      b.void_reason,
-    ]),
+    data.bills.map((b) => {
+      const received = receivedOn.get(b.id) ?? 0;
+      const unpaid = b.payment_status === 'unpaid' && b.status === 'active';
+      return [
+        b.invoice_number,
+        b.document_type,
+        b.financial_year,
+        b.order_type,
+        b.token_number,
+        b.table_label_snapshot,
+        b.waiter_name_snapshot,
+        rupees(b.subtotal_paise),
+        rupees(b.discount_paise),
+        b.discount_reason,
+        rupees(b.service_charge_paise),
+        rupees(b.packing_charge_paise),
+        rupees(b.taxable_paise),
+        rupees(b.cgst_paise),
+        rupees(b.sgst_paise),
+        rupees(b.total_tax_paise),
+        rupees(b.round_off_paise),
+        rupees(b.grand_total_paise),
+        unpaid && received > 0 ? 'part paid' : b.payment_status,
+        b.status,
+        when(b.generated_at),
+        when(b.paid_at),
+        when(b.voided_at),
+        b.void_reason,
+        rupees(received),
+        rupees(unpaid ? b.grand_total_paise - received : 0),
+        b.split_mode === 'dishes' ? 'by dishes' : b.split_mode === 'equal' ? 'equally' : null,
+      ];
+    }),
   );
   yield { name: 'bills.json', text: json(data.bills) };
-  const invoiceOf = new Map(data.bills.map((b) => [b.id, b.invoice_number]));
+  const shareOf = new Map(data.billShares.map((s) => [s.id, s.share_number]));
   yield csv(
     'bill_payments.csv',
-    ['Invoice', 'Mode', 'Amount', 'Reference', 'Voided', 'Recorded at'],
+    ['Invoice', 'Mode', 'Amount', 'Reference', 'Voided', 'Recorded at', 'Share'],
     data.billPayments.map((p) => [
       invoiceOf.get(p.bill_id),
       p.mode,
@@ -524,7 +567,51 @@ export function* exportFiles(
       p.reference,
       yesNo(p.is_void),
       when(p.created_at),
+      p.share_id && shareOf.get(p.share_id),
     ]),
+  );
+  // By invoice, then by share; the dishes shared by all (no number) last.
+  const byInvoiceAndShare = (
+    a: { bill_id: string; share_number: number | null },
+    b: { bill_id: string; share_number: number | null },
+  ) =>
+    (invoiceOf.get(a.bill_id) ?? '').localeCompare(invoiceOf.get(b.bill_id) ?? '') ||
+    (a.share_number ?? Infinity) - (b.share_number ?? Infinity) ||
+    0;
+  const receivedShares = new Set(data.billPayments.map((p) => (p.is_void ? null : p.share_id)));
+  yield csv(
+    'bill_shares.csv',
+    ['Invoice', 'Share', 'Amount', 'Received', 'Guest said paid', 'Guest said so at'],
+    data.billShares
+      .toSorted(byInvoiceAndShare)
+      .map((s) => [
+        invoiceOf.get(s.bill_id),
+        s.share_number,
+        rupees(s.amount_paise),
+        yesNo(receivedShares.has(s.id)),
+        rupees(s.claimed_paise),
+        when(s.claimed_at),
+      ]),
+  );
+  // The marks outlive a change to equal shares, where they say nothing.
+  const byDishes = new Set(data.bills.filter((b) => b.split_mode === 'dishes').map((b) => b.id));
+  const dishOf = new Map(data.orderItems.map((i) => [i.id, i]));
+  yield csv(
+    'bill_share_dishes.csv',
+    ['Invoice', 'Share', 'Dish', 'Variant', 'Quantity'],
+    data.billShareItems
+      .filter((i) => byDishes.has(i.bill_id))
+      .toSorted(byInvoiceAndShare)
+      .map((i) => {
+        const dish = dishOf.get(i.order_item_id);
+        return [
+          invoiceOf.get(i.bill_id),
+          i.share_number ?? 'All',
+          dish?.item_name_snapshot,
+          dish?.variant_name_snapshot,
+          dish?.quantity,
+        ];
+      }),
   );
   yield csv(
     'subscription_payments.csv',

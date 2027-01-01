@@ -12,7 +12,10 @@ export const metadata: Metadata = {
   title: 'Billing',
 };
 
-/** Billing (spec §13.3): open tables and takeaway orders, each with its running total, to bill. */
+/**
+ * Billing (spec §13.3): open tables and takeaway orders, each with its running total, to bill, and
+ * today's bills still waiting for payment.
+ */
 export default async function BillingPage() {
   const membership = await requireMember(ADMIN_PANEL_ROLES);
   const queryClient = getQueryClient();

@@ -155,6 +155,8 @@ async function readExportData(
       orderItems: read<ExportData['orderItems'][number]>('order_items'),
       bills: read<ExportData['bills'][number]>('bills'),
       billPayments: read<ExportData['billPayments'][number]>('bill_payments'),
+      billShares: read<ExportData['billShares'][number]>('bill_shares'),
+      billShareItems: read<ExportData['billShareItems'][number]>('bill_share_items'),
       subscriptionPayments:
         read<ExportData['subscriptionPayments'][number]>('subscription_payments'),
       // MenuMesh's tax invoices and credit notes to it, with which PDFs are stored (SA-103).

@@ -90,6 +90,8 @@ export function salesCsv(report: SalesReport): CsvTable {
       'Packing charge',
       'Takeaway bills',
       'Takeaway total',
+      // What is still due: a part-paid bill counts for the rest of it (docs/DECISIONS.md P11-23).
+      'Unpaid amount',
     ],
     rows: (report.days ?? []).map((d) => [
       d.date,
@@ -110,6 +112,7 @@ export function salesCsv(report: SalesReport): CsvTable {
       paiseToRupees(d.packingChargePaise),
       d.takeawayBills,
       paiseToRupees(d.takeawayPaise),
+      paiseToRupees(d.unpaidPaise),
     ]),
   };
 }
