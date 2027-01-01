@@ -15,6 +15,14 @@ insert into public.subscription_refunds (source, payment_id, amount_paise, refun
   reason, client_request_id)
 select 'manual', p.id, 100, now(), 'upi', 'Fixture refund', gen_random_uuid()
 from public.subscription_payments p where p.restaurant_id in (:'rest_a', :'rest_b');
+-- Each one's bill split, with its dish in the share (docs/DECISIONS.md P11-23).
+insert into public.bill_shares (restaurant_id, bill_id, share_number, amount_paise)
+select b.restaurant_id, b.id, 1, b.grand_total_paise
+from public.bills b where b.restaurant_id in (:'rest_a', :'rest_b');
+insert into public.bill_share_items (restaurant_id, bill_id, order_item_id, share_number)
+select b.restaurant_id, b.id, i.id, 1
+from public.bills b join public.order_items i on i.session_id = b.session_id
+where b.restaurant_id in (:'rest_a', :'rest_b');
 -- An email waiting for each one's tax invoice (docs/DECISIONS.md SA-109).
 insert into public.tax_document_emails (restaurant_id, invoice_id, next_attempt_at)
 select i.restaurant_id, i.id, now()
@@ -41,6 +49,7 @@ from unnest(array[
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.session_waiter_assignments', 'public.orders',
   'public.order_items', 'public.invoice_counters', 'public.bills', 'public.bill_payments',
+  'public.bill_shares', 'public.bill_share_items',
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
   'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
@@ -55,6 +64,7 @@ from unnest(array[
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.session_waiter_assignments', 'public.orders',
   'public.order_items', 'public.invoice_counters', 'public.bills', 'public.bill_payments',
+  'public.bill_shares', 'public.bill_share_items',
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
   'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
@@ -68,6 +78,7 @@ from unnest(array[
   'public.restaurants', 'public.restaurant_members', 'public.waiters', 'public.dining_tables',
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.orders', 'public.order_items', 'public.bills',
+  'public.bill_shares', 'public.bill_share_items',
   'public.service_requests', 'public.menu_addon_groups', 'public.menu_addons',
   'public.menu_item_addon_groups'
 ]) as t;
@@ -78,6 +89,10 @@ select tests.authenticate_as(:'a_manager');
 select is((select count(*) from public.restaurants), 1::bigint, 'manager sees only their restaurant');
 select is((select count(*) from public.orders), 1::bigint, 'manager reads their orders');
 select is((select count(*) from public.bills), 1::bigint, 'manager reads their bills');
+select is(
+  (select array[(select count(*) from public.bill_shares), count(*)] from public.bill_share_items),
+  array[1, 1]::bigint[], 'and how theirs is split'
+);
 select is((select count(*) from public.audit_logs), 1::bigint, 'manager reads their audit log');
 select is(
   (select count(*) from public.restaurant_subscriptions), 0::bigint,
@@ -266,7 +281,8 @@ from unnest(array[
   'public.restaurants', 'public.restaurant_members', 'public.waiters', 'public.dining_tables',
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.orders', 'public.order_items', 'public.bills',
-  'public.bill_payments', 'public.audit_logs', 'public.plans', 'public.restaurant_subscriptions',
+  'public.bill_payments', 'public.bill_shares', 'public.bill_share_items',
+  'public.audit_logs', 'public.plans', 'public.restaurant_subscriptions',
   'public.platform_admins', 'public.webhook_events', 'public.menu_imports',
   'public.subscription_reminders', 'public.service_requests', 'public.menu_addon_groups',
   'public.menu_addons', 'public.menu_item_addon_groups'
