@@ -97,6 +97,8 @@ Payment for food is collected **directly by the restaurant** (cash, their own UP
 | Bill | The invoice generated for a session. Has a sequential invoice number per restaurant per financial year. |
 | Share | One person's part of a split bill: a number and an amount, received as one payment. The bill stays one invoice (docs/DECISIONS.md P11-23). |
 | Part paid | What screens call a bill with something received and some still due. It is worked out, never stored: `payment_status` stays `unpaid`. |
+| Kitchen ticket (KOT) | The paper slip a kitchen station cooks from: table or token, dishes, notes, no prices (docs/DECISIONS.md P11-24). The kitchen view's cards on the screen are called tickets too. |
+| Kitchen station | Where food is made and its tickets print: Main kitchen, Tandoor, Juice counter. |
 | Business day | The day used for reports. Starts at a configurable hour (default 04:00) so late-night orders count toward the previous day. |
 | Waiter profile | A waiter's details (name, phone, etc.) kept by the manager in the Waiters section. A waiter profile does not need a login. |
 | Waiter assignment | The waiter responsible for a table session. One waiter per session; a waiter can hold up to `max_tables_per_waiter` open sessions (default 1). |
@@ -110,7 +112,7 @@ Payment for food is collected **directly by the restaurant** (cash, their own UP
 | Role | Panel | Route prefix | Can do |
 |---|---|---|---|
 | Customer (anonymous) | Customer panel | `/t/[qrToken]` | View menu, place orders, view table's order status, cancel own items within window, call waiter / request bill (Phase 9) |
-| `kitchen` | Worker panel | `/staff` | View accepted orders, move items to Preparing / Ready / Served, add dishes to a table, remove dishes that aren't served yet (§10.8), toggle item availability |
+| `kitchen` | Worker panel | `/staff` | View accepted orders, move items to Preparing / Ready / Served, add dishes to a table, remove dishes that aren't served yet (§10.8), toggle item availability, run the kitchen printer (§13.2) |
 | `waiter` | Worker panel | `/staff` | Everything kitchen can do + approve/reject pending orders, place full orders for a table, "My tables" view when linked to a waiter profile |
 | `manager` | Admin panel (+ worker panel) | `/admin` | Everything waiter can do + assign/reassign waiters to tables, add or delete whole orders, remove any dish (including served), billing, payments, voids, menu, tables, waiter profiles, staff logins (waiter/kitchen only), settings, reports |
 | `owner` | Admin panel | `/admin` | Everything manager can do + manage managers, subscription & plan |
@@ -214,7 +216,7 @@ tableorder/
 │  │  │  ├─ cart/             # review & place order
 │  │  │  ├─ orders/           # table's orders & statuses
 │  │  │  └─ bill/             # a bill by its own link (§13.1)
-│  │  ├─ staff/               # worker panel (board, kitchen view, availability)
+│  │  ├─ staff/               # worker panel (board, kitchen view, availability, kitchen printer)
 │  │  ├─ admin/               # admin panel
 │  │  │  ├─ page.tsx          # dashboard
 │  │  │  ├─ live/             # live orders (+ remove item)
@@ -236,7 +238,7 @@ tableorder/
 │  ├─ components/
 │  │  ├─ ui/                  # shadcn components
 │  │  └─ shared/              # app-wide components (status chip, money, veg mark…)
-│  ├─ features/               # feature modules: menu, orders, sessions, billing,
+│  ├─ features/               # feature modules: menu, orders, sessions, billing, kitchen-tickets,
 │  │                          # tables, staff, reports, settings, subscriptions, platform
 │  │                          # each with server actions, queries, components, schemas
 │  ├─ lib/
@@ -453,6 +455,7 @@ Primary key (kind, value): a value is claimed once.
 | reopen_window_minutes | int | default 30 |
 | business_day_start_hour | int | default 4 (0–23) |
 | timezone | text | default `Asia/Kolkata` |
+| kitchen_tickets_enabled | bool | default false; accepted orders print kitchen tickets (docs/DECISIONS.md P11-24). Written by `admin_save_kitchen_tickets` only |
 | status | enum `active` \| `suspended` \| `closed` | default `active`; closed: docs/DECISIONS.md SA-94 |
 | suspended_reason | text null | |
 
@@ -499,9 +502,11 @@ QR encodes `${NEXT_PUBLIC_APP_URL}/t/${qr_token}`.
 
 ### 8.4 Menu
 
-**`menu_categories`**: `name`, `name_hi` (optional Hindi name, ≤ 60 chars), `name_hi_auto` (written by the app, ≤ 60 chars), `name_hi_auto_tried_at` and `name_hi_auto_lease_until` (as on `menu_items`), `sort_order`, `is_active`, `source` enum `default` | `manual` | `import` (default `manual`).
+**`menu_categories`**: `name`, `name_hi` (optional Hindi name, ≤ 60 chars), `name_hi_auto` (written by the app, ≤ 60 chars), `name_hi_auto_tried_at` and `name_hi_auto_lease_until` (as on `menu_items`), `sort_order`, `is_active`, `source` enum `default` | `manual` | `import` (default `manual`), `kitchen_station_id` (null → kitchen_stations: where its dishes' tickets print; null is the first station) and `prints_ticket` (default true; false: on no ticket), both written by `admin_save_kitchen_tickets` only (docs/DECISIONS.md P11-24).
 
 Every new restaurant is created with a set of **default categories** so the menu is never an empty screen (§13.3 Menu). They are ordinary rows — the owner can rename, reorder, hide or delete any of them, and add their own at any time. Deleting a category with items asks where to move the items (another category) or hides them.
+
+**`kitchen_stations`** (docs/DECISIONS.md P11-24): `name` (1 to 30 characters, unique per restaurant ignoring case), `sort_order`. At most 10 a restaurant. The first one (by `sort_order`, `created_at`, `id`) makes the categories without a station.
 
 **Default category sets** (`src/features/menu/default-categories.ts`, picked during onboarding by cuisine type):
 
@@ -609,6 +614,22 @@ Every new restaurant is created with a set of **default categories** so the menu
 | served_at, served_by | | |
 | cancelled_at | | customer cancellation |
 | removed_at, removed_by, removed_reason | | removal by staff or manager (§10.8) |
+
+**`kitchen_tickets`** (docs/DECISIONS.md P11-24; rules in §10.9): the tickets, and the print queue. They have no keys to sessions, orders or dishes, because a key's check would make two people who change one order wait for each other.
+| Column | Type | Notes |
+|---|---|---|
+| session_id | uuid | the table a ticket names is its session's, read when it prints |
+| order_id | uuid null | null on a moved ticket, and on a cancelled one with dishes of several orders |
+| station_id, station_name | uuid null → kitchen_stations, text | null once the station is gone; the name it had stays |
+| kind | text `order` \| `cancelled` \| `moved` | |
+| ticket_date, ticket_number | date, int | counts from 1 each business day over all kinds, unique together per restaurant |
+| moved_from, moved_to | text null | both on a moved ticket, and only there |
+| status | text `waiting` \| `printing` \| `printed` \| `skipped` | |
+| attempts | int | how often it was sent to a printer; above 0 the next copy says REPRINT |
+| device, lease_until | text null, timestamptz null | which device has it, and until when |
+| queued_at, printed_at | timestamptz | when it last joined the queue; when it was printed |
+
+**`kitchen_ticket_items`**: `ticket_id`, `order_item_id` (together the key), `quantity` (to make, or taken off on a cancelled ticket). **`kitchen_ticket_counters`**: one row a restaurant with the last `ticket_date` and `last_number`, read by no role; whoever makes or changes a restaurant's tickets locks it first.
 
 ### 8.6 Bills and payments
 
@@ -751,11 +772,12 @@ Must log at least: dish removal (who, role, reason), whole-order deletion, waite
 - `bills (restaurant_id, waiter_id, generated_at)`
 - `bills (restaurant_id, generated_at)`, `bills (restaurant_id, invoice_number)` unique
 - `bill_payments (share_id)` unique where it isn't void, `bill_share_items (restaurant_id, bill_id)`
+- `kitchen_tickets (restaurant_id, queued_at)` where status in ('waiting','printing'), `kitchen_tickets (restaurant_id, printed_at)` where printed, `kitchen_tickets (restaurant_id, session_id)`, `kitchen_ticket_items (restaurant_id, order_item_id)`
 - `audit_logs (restaurant_id, created_at desc)`
 
 ### 8.11 Realtime publication
 
-Add `orders`, `order_items`, `table_sessions`, `bills`, `service_requests`, `menu_items`, `waiters` to the `supabase_realtime` publication. Payments and shares aren't in it: every change to them also writes the bill (§12).
+Add `orders`, `order_items`, `table_sessions`, `bills`, `service_requests`, `menu_items`, `waiters` to the `supabase_realtime` publication. Payments and shares aren't in it: every change to them also writes the bill (§12). `kitchen_tickets` is in it too, but only the printer page listens to it (docs/DECISIONS.md P11-24).
 
 ### 8.12 Seed data (local only — `supabase/seed.sql` or a seed script)
 
@@ -789,6 +811,7 @@ Policies (authenticated role):
 | restaurant_members | members of same restaurant | only via functions |
 | dining_tables, menu_* | members | manager/owner (direct CRUD allowed for menu/tables via RLS; these are not state machines) |
 | waiters | members | functions only (manager/owner) |
+| kitchen_stations, kitchen_tickets, kitchen_ticket_items | members | functions only; `kitchen_ticket_counters` nobody reads |
 | table_sessions, session_waiter_assignments, orders, order_items, bills, bill_payments, bill_shares, bill_share_items | members | **no direct writes** — functions only |
 | audit_logs | owner/manager of that restaurant; platform admins | functions only |
 | plans | everyone authenticated (read) | platform admins |
@@ -843,6 +866,10 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 | `staff_set_item_availability(p_menu_item_id, p_available)` | kitchen+ | Toggles `is_available` |
 | `staff_close_session_unbilled(p_session_id, p_reason)` | waiter+ for sessions with no accepted items; manager+ otherwise | Session → `closed_unbilled`; open items → `cancelled`; waiter assignment ends |
 | `staff_move_session(p_session_id, p_target_table_id)` | waiter+ | Phase 9: target must be free. Not for takeaway |
+| `staff_get_kitchen_tickets(p_station_ids)` | kitchen+ | What the printer page shows (docs/DECISIONS.md P11-24): whether tickets are on, the timezone and paper, the stations, the tickets still waiting (at most 50, oldest first) and the last 20 printed in 12 hours. Without ids: every station. Like the three below it also works while the restaurant is read-only, and not in a support session. The browser calls all four itself |
+| `staff_next_kitchen_ticket(p_device, p_station_ids, p_ticket_id)` | kitchen+ | Gives a device the next ticket to print, for 2 minutes, and passes over those with nothing left to make. Only what was queued in the last 15 minutes; with `p_ticket_id` that one, however old. Null: nothing to print, or another device has it |
+| `staff_finish_kitchen_ticket(p_ticket_id, p_device, p_result)` | kitchen+ | How it ended: `printed`, `unsure` (some of it may have been printed, so it waits again and will say REPRINT) or `not_sent` (it waits again as if never taken). Only from the device that has it |
+| `staff_set_kitchen_tickets(p_ticket_ids, p_action)` | kitchen+ | `print` puts tickets of the last 24 hours back in the queue, `skip` takes waiting ones out of it. Returns how many changed: one that is printing stays |
 
 **Admin functions** (manager/owner):
 
@@ -867,8 +894,11 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 | `member_set_ui_lang(p_lang)` | Any signed-in member sets their own login's worker panel language (`en` / `hi`); works while read-only; not audited (docs/DECISIONS.md P11-15) |
 | `admin_create_tables(p_labels text[])`, `admin_regenerate_qr(p_table_id)` | Enforces `max_tables` |
 | `admin_update_settings(p_patch jsonb)` | Whitelisted columns only; tax/bill changes audit logged |
+| `admin_save_kitchen_tickets(p_enabled, p_stations, p_categories)` | Settings → Kitchen tickets in one save (docs/DECISIONS.md P11-24): every station in order, those left out are removed and their waiting tickets go to the first; the categories whose station changed. Turning tickets on needs plan feature `kot_printing`; turned off, those that wait are kept (§10.9). Two stations of one name: `STATION_NAME_TAKEN`. Audit logged, and allowed in a support session |
 
 **Access function:** `restaurant_access(p_restaurant_id) returns table(state text, reason text, restriction_at timestamptz, warning text)` — see §10.6.
+
+`staff_get_board` also has `kitchen_tickets`: null while the restaurant has none, else the tickets the warning shows (§10.9). `kitchen_tickets_cleanup()` (service role) deletes tickets after 30 days.
 
 **Platform functions** (platform admin): `platform_create_restaurant`, `platform_set_restaurant_status`, `platform_extend_trial`, `platform_change_plan`, `platform_record_manual_payment`. Server actions call them after verifying `is_platform_admin()`.
 
@@ -1037,6 +1067,23 @@ Effects of `read_only`:
 
 Removals are never hard deletes: removed dishes stay visible struck through, with who removed them and why, and they appear in the Removed items report so the owner can spot misuse. Customer self-cancellation within the window (§10.3) is unchanged.
 
+### 10.9 Kitchen tickets
+
+Plan feature `kot_printing`, off until an owner or manager turns it on (docs/DECISIONS.md P11-24).
+
+- **One ticket per station for every accepted order,** whichever screen accepted it. A dish goes to its category's station, and a category without one to the first station. A category set to No ticket prints nowhere. Triggers make the tickets as the order is saved; that step never stops or undoes an order, a cancellation or a move: if it fails, the reason goes to the database log (LOG level).
+- **Numbers** count 1, 2, 3… per restaurant and business day, over all kinds, and never go back to an earlier day.
+- **A dish taken off** before its ticket was ever sent just leaves it, and a ticket without dishes isn't printed. Once it was sent, one CANCELLED ticket per station says how many were taken off and from which ticket. Not for a dish already served. A takeaway order cancelled by voiding its bill without reopening it, and not handed over, counts as its dishes being taken off.
+- **A table change** prints one TABLE CHANGED ticket for each station that has sent tickets with dishes not served yet. Tickets not sent yet simply print the new table. Changed twice before the slip printed, there is one slip, from the first table to the last.
+- **What a ticket lists:** its first copy leaves out dishes already ready or served. A ticket sent before says REPRINT, with everything still wanted now.
+- **The queue:** one device takes one ticket at a time, oldest first, and has it for 2 minutes. Only tickets queued in the last 15 minutes print by themselves; older ones wait for a person, who prints them all or clears them. Print again queues a ticket anew.
+- **Nothing left to make** hides a ticket: it neither prints nor warns, and is back when the tap that made the last dish ready or served is undone. A bill drops no ticket, a table change's included.
+- **Kitchen knows and Clear** take a ticket out of the queue. The kitchen then knows the order, so its later cancellations and table changes still print.
+- **The warning:** a ticket not printed 60 seconds after it was queued, and still needed, shows on the worker panel and on Live orders until it is printed, skipped or 3 hours old.
+- **Turned off,** tickets wait: nothing prints and nothing warns. Once on again, those younger than 15 minutes print by themselves and older ones wait for a person.
+- **One device for each station:** two that print for the same one can get a reprint's quantity wrong.
+- A removed station's waiting tickets go to the first station. Tickets are deleted after 30 days.
+
 ---
 
 ## 11. Billing and tax calculation
@@ -1134,6 +1181,7 @@ Discount, service charge, tax and round-off follow in proportion, because only t
 - New order alert: on INSERT into `orders` → toast, highlight table, play a short chime. Browsers block autoplay, so show an "Enable sound" button once per device; remember the choice in `localStorage`.
 - Customers do **not** use Realtime: the orders page polls `customer_get_session` every 10 s while the tab is visible.
 - Shares and payments have no events of their own. Every change to them writes the bill, and an open bill page is drawn again once `bills.updated_at` is no longer the one it shows (docs/DECISIONS.md P11-23).
+- The kitchen printer's page has a channel of its own for `kitchen_tickets` and doesn't read the board (docs/DECISIONS.md P11-24). Every event wakes its printing, and the lists are read again. It also reads them every 30 s, in a covered window too.
 - If Postgres Changes becomes a scaling bottleneck later, switch to Realtime Broadcast from DB triggers (log as future work).
 
 Target: a customer order appears on staff screens within 2 seconds under normal conditions.
@@ -1207,6 +1255,13 @@ Performance budget: server-rendered, minimal client JS, images lazy-loaded, firs
 **Availability** (`/staff/availability`)
 - Searchable list of menu items with an in-stock switch.
 
+**Kitchen printer** (`/staff/printer`, "Printer" in the navigation while the restaurant has kitchen tickets; any worker panel login, plan feature `kot_printing`; docs/DECISIONS.md P11-24), for the device beside the printer:
+- **Set up once, a step at a time:** which stations (asked only when there are several; all of them unless changed; "Use one device for each station."), how the printer is connected, what that needs, the paper's width (the restaurant's first), a test ticket with "Did it print by itself?", then **Start**. Only what this browser can do is offered: in Chrome on a Windows PC a printer installed there (USB or network) or a Bluetooth one, on Android Bluetooth only. Elsewhere it says to use one of those. For the PC it gives the line for a desktop shortcut, with Copy, and how to choose another printer. The set-up belongs to the device, not to the login.
+- **Running:** it starts by itself whenever the page opens. At the top, large, how it is doing and what to do about it: Ready, Printing KOT 48, Printer problem (a Bluetooth printer that is off or out of reach, with **Try now**; Windows takes a ticket for a printer that is off and prints it later), Offline, Logged out, Already open in another window, Chrome asks before it prints. Then **Test ticket**, **Change** and **Stop**. The screen stays on.
+- **Tickets:** Waiting; Older tickets, which waited longer than 15 minutes, with **Print all** and **Clear**; Last printed, each with **Print again**. One line of dishes each.
+
+**Tickets that didn't print** (§10.9) show above every other worker panel page and on Live orders: how many, and the oldest one's table, station and minutes. **See tickets** lists them with their dishes and notes, each with **Print here** (on this device, through the browser) and **Kitchen knows**. A new one chimes once.
+
 **Header**: restaurant name, connection indicator, sound toggle, user name, log out. Managers see a link to the Admin panel. Inside the worker panel the account menu also offers English / हिन्दी.
 
 **Language**: English or हिन्दी per login (`restaurant_members.ui_lang`). Every worker panel screen follows it: its words, toasts and the database's refusals, and dishes and categories by their Hindi name (the owner's, else the automatic one), searchable in either script. An owner or manager sets it on Staff logins; the login can change it from its account menu. Bills, variant and add-on names, and the admin and platform panels stay English; `/admin/live` reuses these screens in English (docs/DECISIONS.md P11-15 to P11-18).
@@ -1223,6 +1278,7 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 - **Delete order** on each round (reason required) and **Remove dish** without the served-dish restriction (§10.8).
 - "Add dishes" / "Add order" for any table, and "Revert status".
 - Takeaway as on the worker panel, plus **Make bill** (also right after the order is placed) and **Open bill**.
+- The warning about kitchen tickets that didn't print, as on the worker panel (§13.2).
 
 **Billing**
 - List of open sessions, tables and takeaway orders (table or token, opened at, items, running subtotal, unserved count, pending approvals).
@@ -1272,10 +1328,11 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 - Tax & charges: GST mode, rate, prices include tax, service charge (enabled, %), the usual packing charge for takeaway, GSTIN, FSSAI. Note to confirm with accountant.
 - Bill: invoice prefix (changes apply to new bills), paper width, footer text, print waiter name on bill, UPI QR (toggle, VPA, payee name) with test preview.
 - Ordering: require first-order approval, customer cancel window (0–600 s), reopen window (0–120 min), business day start hour, max tables per waiter (1–20), allow worker panel staff to remove served dishes.
+- Kitchen tickets (`/admin/settings?tab=kitchen`, docs/DECISIONS.md P11-24): the switch (locked without `kot_printing`), the stations (add, rename, remove; the first also gets new categories), one list with a station or No ticket for every menu category, hidden ones last, and one Save for all of it. A removed station's categories go to the first one, shown before saving. Once it is on, a link to Kitchen printer for the device beside the printer.
 - **MenuMesh support access** (owner only, below the tabs): allow the MenuMesh team in for 1, 4 or 24 hours, see who is working and until when, end it now, and read "Changes made by MenuMesh support" for the last 10 sessions (docs/DECISIONS.md SA-47, SA-52).
 - **Download my data** (owner only, below the tabs): a ZIP of the restaurant's data with a 24-hour link. To close the account, ask through Get help (docs/DECISIONS.md SA-93, SA-94).
 
-**Support session** (a MenuMesh team member, docs/DECISIONS.md SA-46 to SA-50): the admin panel as a manager of the restaurant that allowed it, with a banner on every page (restaurant, end time, Back to MenuMesh admin, End session). Allowed: menu, menu import, tables and QR codes, waiters, waiter and kitchen logins, restaurant details, ordering settings and the bill layout. Refused ("MenuMesh support can't do this. Ask the restaurant owner."): bills and payments, live service, Get help, the subscription, and the settings that move money (tax, legal name, invoice prefix, UPI, reopen window, removing served dishes, business-day start). The worker panel is closed to it.
+**Support session** (a MenuMesh team member, docs/DECISIONS.md SA-46 to SA-50): the admin panel as a manager of the restaurant that allowed it, with a banner on every page (restaurant, end time, Back to MenuMesh admin, End session). Allowed: menu, menu import, tables and QR codes, waiters, waiter and kitchen logins, restaurant details, ordering settings, kitchen tickets' settings and the bill layout. Refused ("MenuMesh support can't do this. Ask the restaurant owner."): bills and payments, live service, Get help, the subscription, and the settings that move money (tax, legal name, invoice prefix, UPI, reopen window, removing served dishes, business-day start). The worker panel is closed to it.
 
 **Subscription** (owner only): Phase 8 (§14.3). **Billing details**, what MenuMesh's tax invoices are made out to: legal name, trade name, GSTIN or not registered, SEZ unit or developer, address and state; the first time the form is open, filled in from the restaurant's profile and not saved yet, and a valid GSTIN fills in and locks the state. Until they are saved every Subscribe button is off, with "Add billing details first" linking to them (docs/DECISIONS.md SA-105). **Payments** (Paid on, Invoice, Amount, Method, Covers; newest first by the day the money came): each invoice number downloads its PDF (`/admin/subscription/documents/[id]`), or shows "Being signed" until MenuMesh has signed it, usually within 2 days; "Credited", "Partly credited" and "Replaced by" mark the rest, and a payment from before GST invoices began shows a dash, its invoice sent separately. **Credit notes**, once there is one: number (download), date, the invoice it credits, the reason and the amount (SA-107).
 
@@ -1328,14 +1385,14 @@ Razorpay is used **only** to collect subscription fees from restaurants. Verify 
 | Plan | Monthly | Yearly | Tables | Staff | Highlights |
 |---|---|---|---|---|---|
 | Starter | ₹399 | ₹3,990 | 8 | 3 | QR ordering, worker & admin panels, billing & printing, Total Orders, basic daily report |
-| Growth | ₹899 | ₹8,990 | Unlimited | 15 | + Kitchen view, discounts, split payments, UPI QR on bill, advanced reports, **waiter report**, CSV export |
+| Growth | ₹899 | ₹8,990 | Unlimited | 15 | + Kitchen view, kitchen tickets, discounts, split payments, UPI QR on bill, advanced reports, **waiter report**, CSV export |
 | Pro | ₹1,799 | ₹17,990 | Unlimited | Unlimited | + remove "Powered by" branding, priority support; multi-outlet later |
 
 A one-time **setup fee** (₹999, with a ₹500 launch discount for now: `platform_settings.setup_fee_paise` and `setup_fee_discount_paise`, edited in `/super` → Platform settings, where the offer can also be given a last day; covers onboarding, given online on a Google Meet call, while the restaurant prints its own QR codes and buys its own QR stands: docs/DECISIONS.md W-21, W-23) is charged only when the team sets a restaurant up, by a Razorpay Payment Link or recorded by hand (§14.5); self-serve signups pay none (docs/DECISIONS.md W-10). Trials default to the Growth plan so restaurants experience the full product.
 
 ### 14.2 Feature keys (`plans.features` jsonb)
 
-`kds`, `discounts`, `split_payments`, `upi_qr_on_bill`, `advanced_reports`, `waiter_reports`, `csv_export`, `remove_branding`. (`waiter_reports` is on for Growth and Pro.) A restaurant's overrides add features and raise limits on top of its plan, and a feature key in no plan is a beta flag (docs/DECISIONS.md SA-81).
+`kds`, `kot_printing`, `discounts`, `split_payments`, `upi_qr_on_bill`, `advanced_reports`, `waiter_reports`, `csv_export`, `remove_branding`. (`waiter_reports` is on for Growth and Pro.) A restaurant's overrides add features and raise limits on top of its plan, and a feature key in no plan is a beta flag (docs/DECISIONS.md SA-81).
 
 Gate features in **both** UI (hide/disable with a short "Available on Growth" hint for owners) and DB functions (reject with `FEATURE_NOT_IN_PLAN`). Limits (`max_tables`, `max_staff`) block creating new tables/staff only; never deactivate existing ones on downgrade.
 
@@ -1378,7 +1435,7 @@ Platform admin records a manual payment (bank transfer/cash/UPI/cheque): amount,
 
 ### 14.6 Reminders and banners
 
-- Daily cron (`/api/cron/daily`, called by the server's scheduler, protected by `CRON_SECRET`): email owners for trial ending in 3 days / 1 day, payment failed (daily during grace), access restricted. It first takes the super-admin snapshots (§8.9 metrics), before signups are deleted, and records every step in `cron_runs`. The same cron writes automatic Hindi names that menu edits left missing, deletes website signups older than a week (§8.1 `site_signups`), clears the details the ad form log keeps of leads not added, and of tests, after 30 days (§8.1 `lead_intake`), deletes password reset requests older than a day (§8.1 `password_resets`), and deletes storefront photos of signups that never finished, after a week (§8.2 `storefront_photo_path`). After the reminders, it emails the owners for announcements whose first day it is (docs/DECISIONS.md SA-83), it deletes email log rows older than 30 days (SA-87), it removes the personal data of accounts closed for 30 days (SA-97), and then it deletes data export files past their link's 24 hours or made before that removal (SA-93). Its `razorpay check` step looks in Razorpay for payments and refunds no webhook reported, and flags them for Record from Razorpay (SA-111). The scheduler also calls `/api/cron/jobs` every minute, with the same bearer (docs/DECISIONS.md VPS-25, VPS-29): it builds data exports that wait, writes the Hindi names that still wait, sends the emails of announcements that have started or whose emails have begun, and, as `tax_documents`, issues again the tax invoices and credit notes whose issuing failed, draws their PDFs and sends their emails (SA-109), so that work a restart cut off carries on within minutes. It writes no `cron_runs` rows.
+- Daily cron (`/api/cron/daily`, called by the server's scheduler, protected by `CRON_SECRET`): email owners for trial ending in 3 days / 1 day, payment failed (daily during grace), access restricted. It first takes the super-admin snapshots (§8.9 metrics), before signups are deleted, and records every step in `cron_runs`. The same cron writes automatic Hindi names that menu edits left missing, deletes website signups older than a week (§8.1 `site_signups`), clears the details the ad form log keeps of leads not added, and of tests, after 30 days (§8.1 `lead_intake`), deletes password reset requests older than a day (§8.1 `password_resets`), and deletes storefront photos of signups that never finished, after a week (§8.2 `storefront_photo_path`). After the reminders, it emails the owners for announcements whose first day it is (docs/DECISIONS.md SA-83), it deletes email log rows older than 30 days (SA-87) and kitchen tickets older than 30 days (P11-24), it removes the personal data of accounts closed for 30 days (SA-97), and then it deletes data export files past their link's 24 hours or made before that removal (SA-93). Its `razorpay check` step looks in Razorpay for payments and refunds no webhook reported, and flags them for Record from Razorpay (SA-111). The scheduler also calls `/api/cron/jobs` every minute, with the same bearer (docs/DECISIONS.md VPS-25, VPS-29): it builds data exports that wait, writes the Hindi names that still wait, sends the emails of announcements that have started or whose emails have begun, and, as `tax_documents`, issues again the tax invoices and credit notes whose issuing failed, draws their PDFs and sends their emails (SA-109), so that work a restart cut off carries on within minutes. It writes no `cron_runs` rows.
 - Admin banners based on `restaurant_access().warning`: "Your trial ends in 3 days — Choose a plan", "Payment failed. Update payment by 18 Sep to keep ordering active", "Ordering is paused because the subscription has lapsed".
 - All data is retained when access is read-only; paying restores full access immediately.
 
@@ -1403,7 +1460,9 @@ Plan prices and the setup fee are before GST, in whole rupees; every payment to 
 - **Print shares** (`?shares=1`, from the bill's Shares section, which first closes the split for guests): the customer copy with the shares in place of its one QR, each with its number, dishes, amount and its own QR; one already received says so. Only while the bill waits for money, otherwise it goes back to the bill. The ordinary print stays as it is, but on a part-paid bill its QR, like the one on the bill's page, asks for "the remaining ₹820" (docs/DECISIONS.md P11-23).
 - Must render correctly on common 80 mm and 58 mm thermal printers installed as system printers on Windows (user sets paper size in driver). Add a "Test print" button in Bill settings that prints a sample bill.
 - Also printable on A4 (fallback layout via `@media print` when paper setting is A4 — optional, log if skipped).
-- **Kitchen order tickets (KOT)**: out of scope for the web MVP; planned with the Capacitor staff app and Bluetooth ESC/POS printing (§22).
+- **Kitchen tickets (KOT)**, 80 mm or 58 mm wide, printed by the page beside the printer (§13.2; docs/DECISIONS.md P11-24). Big and clear, to read from two metres, and never a price: the station, what is special (CANCELLED, TABLE CHANGED, REPRINT, TEST; white on black), the table or token very large, the ticket's number, round and time, then each dish with its quantity, option, add-ons and note, and the order's note. In English and capitals; names and notes print as typed, in any script. One description (`src/features/kitchen-tickets/paper.ts`) is drawn two ways:
+  - **A printer installed in Windows:** as a page for `window.print()`, without margins and with the page size left to the driver, as bills are. Chrome prints it without asking when it was started with `--kiosk-printing`, which the shortcut of §13.2 does in a Chrome profile of its own.
+  - **A Bluetooth printer:** as ESC/POS bytes over Web Serial. Letters the printer lacks, Hindi above all, go as a picture.
 - **QR cards sheet**: A4 print layout from Tables & QR.
 
 ---
@@ -1416,7 +1475,7 @@ Two faces of one product:
 - **Customer menu**: calm, appetising, quick to scan; the restaurant's accent colour and logo lead, the platform stays in the background.
 - **Worker/Admin panels**: a working tool used under pressure in noisy kitchens and busy floors. High contrast, large touch targets, and the **status colours are the one memorable element** — everything around them stays quiet.
 
-Avoid generic SaaS styling: no gradient washes, no identical soft-shadow cards everywhere, no all-caps eyebrow labels, no decorative motion (two exceptions: the installed app's launch screen, §19 Phase 9 task 2, docs/DECISIONS.md P11-4; and a bill sliding in on its own link, P11-20). Radius and elevation should encode hierarchy (e.g. drawers and dialogs elevated; table cards flat with a thick status edge).
+Avoid generic SaaS styling: no gradient washes, no identical soft-shadow cards everywhere, no all-caps eyebrow labels, no decorative motion (the exceptions: the installed app's launch screen, §19 Phase 9 task 2, docs/DECISIONS.md P11-4; a bill sliding in on its own link, P11-20; and the small ones listed under Motion in §16.2). Radius and elevation should encode hierarchy (e.g. drawers and dialogs elevated; table cards flat with a thick status edge).
 
 ### 16.2 Tokens
 
@@ -1445,7 +1504,7 @@ Typography: **Noto Sans** (with Noto Sans Devanagari for Hindi in Phase 9) via `
 
 Layout: customer — single column, max width 560 px, left-aligned text; staff board — responsive grid of table cards (min 160 px wide); kitchen view — three columns from 768 px, one swipeable column at a time on phones; admin and platform — left sidebar navigation from 1024 px (a menu sheet below) + content area, tables for data that scroll sideways in a focusable region on narrow screens (docs/DECISIONS.md B-6). Touch targets in the panel headers, the worker panel and the customer menu are at least 44 px. In the admin forms what is typed starts at the left, numbers too; a box for a short value (an amount, a rate, a licence number) is short, and the Settings forms are at most 768 px wide, so no box crosses a wide screen.
 
-Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), the bill sliding up once on its own link (P11-20), for takeaway the token popping in once after ordering and a new card sliding in (P11-22), and on a split bill an amount fading over when the split changes and a tick drawing itself when a share is received (P11-23). Respect `prefers-reduced-motion`.
+Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), the bill sliding up once on its own link (P11-20), for takeaway the token popping in once after ordering and a new card sliding in (P11-22), and on a split bill an amount fading over when the split changes and a tick drawing itself when a share is received (P11-23), and a new kitchen ticket sliding out once, like paper, on the printer page (P11-24). Respect `prefers-reduced-motion`.
 
 ### 16.3 Quality floor
 
@@ -1490,6 +1549,7 @@ Keyboard accessible with visible focus, screen-reader labels on icon buttons, wo
 - Waiter assignment: busy waiter rejected without force, reassignment history, off-duty/deleted waiters rejected, bill and close-unbilled end the assignment, void + reopen restores the waiter, delete blocked with open tables, auto-assign for linked waiter logins, billing blocked without waiter
 - Waiter report function against fixtures (reassigned sessions count for the waiter at billing)
 - `calc_bill_totals`: all cases in §11.1
+- Kitchen tickets: every rule of §10.9, each way an order is accepted, and an order that goes through although its ticket fails; with two connections, an approval against a guest's cancel, two orders at once, and two devices at one queue
 - `admin_generate_bill`: invoice sequence, FY rollover, table freed, pending approval blocks, snapshot stored
 - `admin_void_bill`: reopen window, table busy case, number not reused
 - `restaurant_access`: every branch in §10.6 including next business-day restriction
@@ -1502,6 +1562,7 @@ Keyboard accessible with visible focus, screen-reader labels on icon buttons, wo
 - Plan limit: Starter cannot create a 9th table
 - Read-only state: ordering disabled but billing of an open session works
 - Super-admin: onboard restaurant, record manual payment, suspend → customer ordering disabled
+- Kitchen tickets: two stations set up in Settings, a printer page that prints each one's ticket by itself (with `window.print` and a Bluetooth port replaced by stand-ins), a cancelled dish, a moved table, Print again, and the warning where no printer is open
 
 **CI**: GitHub Actions on every push/PR: install → lint → typecheck → unit → start Supabase locally → db tests → build → Playwright (against local Supabase + `next start`).
 
@@ -1816,7 +1877,8 @@ Clean, printed, flat menus photographed straight on read well; the usual failure
 ## 22. Out of scope (future roadmap)
 
 - Online payment for customers' food bills (restaurants collect payment directly)
-- Capacitor-wrapped Android staff app with Bluetooth ESC/POS printing and automatic KOT printing
+- Capacitor-wrapped Android staff app that prints with the screen off or the page closed, on network printers and on several printers at once (kitchen tickets print today from a page that stays open, §13.2)
+- Kitchen tickets in Hindi, a station for a single dish, knowing that the paper ran out, a report of tickets (docs/DECISIONS.md P11-24)
 - Inventory and recipe management
 - Zomato/Swiggy order integration
 - Bills sent on WhatsApp automatically, and marketing (WhatsApp Business API). Staff and guests send a bill's link from their own WhatsApp today (§13.1, §13.3)
@@ -1842,6 +1904,7 @@ Clean, printed, flat menus photographed straight on read well; the usual failure
 | Payment for split bills | One bill, paid by several payment modes or in shares, by dishes or equally (§10.5); splitting one table into separate bills is future work |
 | Staff login | Restaurant code + username + password |
 | Languages | English first; Hindi customer UI in Phase 9 |
+| Kitchen tickets | Off until an owner or manager turns them on; one station, Main kitchen, to start with |
 | "Add or delete dishes" (worker panel) | Means dishes within a table's orders; editing the menu stays with manager/owner |
 | Worker panel staff removing served dishes | Off by default (manager only), switchable in settings |
 | Waiter assignment | Per table session; one waiter per table; waiter serves 1 table at a time by default (`max_tables_per_waiter`) |

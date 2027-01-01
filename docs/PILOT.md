@@ -14,7 +14,8 @@ day goes.
   The first order of a session waits for approval when that setting is on.
 - **Waiters and kitchen** work from `/staff`: the table board, the kitchen view (Growth), marking
   dishes served (also through a Wi-Fi drop), adding or removing dishes, guests' calls and bill
-  requests, moving guests to another table, and the in-stock switches for dishes and add-ons.
+  requests, moving guests to another table, and the in-stock switches for dishes and add-ons. On
+  Growth and Pro every order can also print a paper ticket (KOT) for each kitchen station by itself.
 - **Managers and owners** work from `/admin`: live orders with waiter assignment and approvals,
   billing with discounts and service charge, printing on 80 mm or 58 mm, payments (split on
   Growth), voids with an optional table reopen, Total orders, the dashboard and the reports.
@@ -138,14 +139,33 @@ Before charging anyone (Phase 8):
    to Home screen) and sign in. It opens on the right panel and keeps the screen on.
 5. Print a test bill from Settings → Bill on the restaurant's own printer, with the paper size set
    in the printer driver and headers and footers turned off.
-6. Walk one table through the whole flow before service: scan, order, approve, serve, bill, print,
+6. If the kitchen wants paper tickets (Growth and Pro), set up its printer:
+   - In Settings → Kitchen tickets, switch them on, add a station for each place that cooks (one is
+     enough for a small kitchen), choose each menu category's station, and Save. Choose No ticket for
+     what the kitchen doesn't make.
+   - On the device beside the printer, log in with a kitchen login and open **Printer**. It asks one
+     thing at a time and ends with a test ticket. With a USB or network printer that device is a
+     Windows PC with Chrome, and the page shows how to make the desktop shortcut that prints without
+     asking. With a Bluetooth printer it is an Android phone or tablet, or a PC, already paired.
+   - Check the test ticket: nothing cut off at the sides, the note in Hindi readable, and that it
+     came without a print window. Then press **Start** and leave the page open.
+   - Order from a phone and see the ticket come by itself, then cancel a dish: CANCELLED comes out.
+   - Press **Stop**, order once more and wait a minute: the board and Live orders must say that a ticket
+     hasn't printed. Press **Start**, and it comes. With a Bluetooth printer also switch the printer off
+     once: the page must say Printer problem, and print when it is on again. A printer installed in
+     Windows gives no such sign. Windows keeps the tickets and prints them once it is on.
+   - On a PC, restart it once and check that the page opens by itself and prints on.
+   - Two kitchens need two devices: one page prints on one printer. Use only one device for each
+     station, or a reprint can show a wrong quantity.
+7. Walk one table through the whole flow before service: scan, order, approve, serve, bill, print,
    record payment. Send that bill to your own phone too, with **WhatsApp** on the bill page, and
    open its link.
 
 ## A pilot day
 
 - **Before service:** switch the waiters on duty, check the in-stock switches, open the kitchen
-  view on the kitchen tablet and Live orders at the counter.
+  view on the kitchen tablet and Live orders at the counter, and see that the kitchen printer's page
+  says Ready.
 - **During service:** approve first orders, assign waiters to tables, keep an eye on the dishes
   waiting, bill and print at the table's request.
 - **After service:** check Total orders against the cash and UPI collected, then look at the
@@ -158,4 +178,5 @@ Before charging anyone (Phase 8):
 - Did any guest struggle with the QR, the menu or the cancel window?
 - Did the kitchen see orders in time, and did the waiters mark dishes served?
 - Did the bill match what the staff expected, and did the printer behave?
+- Did every kitchen ticket come, and could the cooks read it from where they stand?
 - What did the owner look at the next morning?

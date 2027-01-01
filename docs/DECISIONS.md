@@ -3789,6 +3789,85 @@ sliding in like paper.
     themselves.
   - **In production** since v1.7.0, live 2027-01-01 19:45:39Z.
 
+### Kitchen tickets (2027-01-02)
+
+- **P11-24 · The database makes a kitchen ticket, and a page beside the printer prints it:**
+  - **From triggers, as the order is saved.** An order is accepted in six ways: by a guest without approval,
+    by Approve, with Assign waiter, by staff, as takeaway and as an added round. Triggers on the order, its
+    dishes and the table make the tickets, so the functions that take, change and cancel orders stay as they
+    are, and a seventh way would print too. They run at commit, when every dish is in and the transaction has
+    all its other locks. Their first step locks the restaurant's ticket counter, and only then do they read the
+    order: of an approval and a guest's cancel at the same moment, the second always sees what the first did,
+    and nobody waits in a circle. Should making a ticket fail, the order goes through without it and the
+    database writes why to its log (at LOG level).
+  - **No keys to orders, dishes or tables.** The check of a key takes a share lock on the row it points at. A
+    guest's cancel holds the dish and would want the table, a waiter's removal holds the table and wants the
+    dish, and each would wait for the other. Those rows are never deleted, so a comment says why the keys are
+    missing.
+  - **The tickets are the print queue.** A device takes one at a time and has it for two minutes. One that
+    comes back after that, or that failed half way, says REPRINT. A ticket names the table of now. Its first
+    copy leaves out dishes that are ready or served already, since nobody has to make them. A REPRINT shows
+    everything still wanted, because it stands in for paper that may be lost.
+  - **Nothing left to make hides a ticket, it doesn't drop it.** A tap on Ready can be undone, and then the
+    ticket is back. A bill doesn't drop a ticket either, a table change's included: guests may pay before the
+    food comes.
+  - **What changes later prints too.** A dish taken off before its ticket was sent just leaves it; after that a
+    CANCELLED ticket follows. So it does for the dishes not served yet of a takeaway order that is cancelled by
+    voiding its bill without reopening it, unless it was handed over. A change of table prints TABLE CHANGED,
+    and two of them before the slip printed give one slip, from the first table to the last. After **Kitchen
+    knows** or **Clear** these still print: the kitchen knows the order, so it has to hear what changes.
+  - **Fifteen minutes, then a person decides.** A printer switched on in the evening must not print the
+    afternoon: the dishes are long cooked. So only what was queued in the last 15 minutes prints by itself.
+    Older tickets stand apart on the page, with Print all and Clear, which can be undone. Turning tickets off
+    drops none: until they are on again nothing prints and nothing warns, and then the same 15 minutes decide.
+  - **One device for each station.** Two that print for the same station can get a reprint's quantity wrong, so
+    the set-up asks for one where the stations are chosen.
+  - **A ticket that isn't on paper after a minute is a warning** on the worker panel and on Live orders, until
+    it is printed, the kitchen knows, or it is three hours old. It comes with the board, which those screens
+    read anyway. It chimes once, with no toast: the warning stays where it is.
+  - **Two ways to print, neither needs an app.** Chrome on a Windows PC prints without asking when it is
+    started with `--kiosk-printing`, on any printer installed in Windows, so a USB or a network one. Chrome on
+    Android (since about version 137) and on computers reaches paired Bluetooth printers through Web Serial.
+    Checked on 2 January 2027 with Chrome 159 on Windows; not yet on real receipt printers.
+  - **A shortcut with a Chrome profile of its own.** Chrome takes that switch only as a profile's first window
+    opens, so beside a normal Chrome it would do nothing. The page gives the whole line to copy. In the
+    shortcut's window, which has no address bar, the set-up leaves the shortcut out. A second line, without the
+    switch, is for choosing another printer once: the profile remembers it.
+  - **A test ticket before it starts,** and the person says whether it printed by itself. The page can't know:
+    `print()` comes back the same way after Print and after Cancel. A print that took over ten seconds while it
+    runs means Chrome probably asked first, and the page then says so. **Print here,** on the warning, offers
+    "It didn't print" afterwards for the same reason.
+  - **The page calls the database itself,** as the board reads it, and no server action. It stays open for
+    days, and a page from an older build has no server actions any more (VPS-8), but these calls go on. So the
+    ticket functions stay as they are for one release, like the board's tables (RUNBOOK, Deploying).
+  - **It finds a newer build by itself.** Only the answer to a server action tells a page that it is old, and
+    nobody taps this one, so while it isn't printing it calls an empty one every 15 minutes. It then refreshes
+    and prints on. What it was printing is noted on the device first, so a reload neither loses a ticket nor
+    prints it a second time without saying so. An error page refreshes by itself after half a minute, only
+    there.
+  - **Covered by another window it prints on,** as on a counter's only computer. The query library stops
+    polling in a hidden window, and puts a second try off until the window shows, so the page tells it to go on
+    and makes that second try itself.
+  - **Light on the server.** The page has a live channel of its own for `kitchen_tickets` and reads one small
+    answer every 30 seconds. It doesn't read the board at all, so it has no order chimes either. On the board's
+    channel, each ticket would have made every open screen read the whole board three times.
+  - **Settings save the whole tab at once,** so a category never points at a station that is gone: the form
+    moves a removed station's categories to the first one, and shows it before anything is saved. Only the
+    categories that changed are sent. They have the browser's own select boxes, because the component library's
+    forgets its choice when the options change.
+  - **The plan** (`kot_printing`, Growth and Pro) is asked for when tickets are turned on. Without it they can
+    only be turned off. Tickets are deleted after 30 days and aren't in the data export, since they only repeat
+    the orders; the stations and each category's station are in it.
+  - **What can't be known:** whether there is paper, and whether someone pressed Cancel in a print window.
+    Nor whether a printer installed in Windows is on: Windows takes the ticket and prints it once the printer
+    is back. Only a Bluetooth printer that is off or out of reach shows as a printer problem. So the page says
+    what to check when nothing comes out.
+  - **Motion,** chosen by the owner: a new ticket slides out once, like paper. CSS only, and not under reduced
+    motion.
+  - **Left out on purpose:** tickets in Hindi (names and notes print as typed), a station for a single dish,
+    several printers on one device, printing with the screen off or the page closed (the Android app, later),
+    and a report of tickets.
+
 ## Super-admin redesign (Phases 12 to 14)
 
 The owner asked (2026-10-14) for a super-admin panel that answers the team's daily questions:
