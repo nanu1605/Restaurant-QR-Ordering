@@ -372,7 +372,7 @@ function QuickPrice({ item, disabled }: { item: AdminMenuItem; disabled: boolean
       inputMode="decimal"
       autoFocus
       disabled={pending}
-      className="ml-auto h-8 w-24 text-right tabular-nums"
+      className="ml-auto h-8 w-24 tabular-nums"
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault();

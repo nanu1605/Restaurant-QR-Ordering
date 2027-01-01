@@ -376,7 +376,7 @@ function ItemForm({
                       aria-label={`Option ${index + 1} price in rupees`}
                       inputMode="decimal"
                       aria-invalid={errors.variants?.[index]?.price ? true : undefined}
-                      className="h-9 pl-6 text-right tabular-nums"
+                      className="h-9 pl-6 tabular-nums"
                       {...register(`variants.${index}.price`)}
                     />
                   </div>
@@ -439,7 +439,7 @@ function ItemForm({
                 inputMode="decimal"
                 placeholder="0"
                 aria-invalid={errors.price ? true : undefined}
-                className="h-9 pl-6 text-right tabular-nums"
+                className="h-9 pl-6 tabular-nums"
                 {...register('price')}
               />
             </div>

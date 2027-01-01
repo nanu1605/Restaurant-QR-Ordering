@@ -483,7 +483,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
               <Input
                 id={`${ids}-service-rate`}
                 inputMode="decimal"
-                className="h-9 w-28 text-right tabular-nums"
+                className="h-9 w-28 tabular-nums"
                 disabled={readOnly}
                 {...register('serviceChargePercent')}
               />
@@ -497,7 +497,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
           <Input
             id={`${ids}-packing`}
             inputMode="decimal"
-            className="h-9 w-28 text-right tabular-nums"
+            className="h-9 w-28 tabular-nums"
             disabled={readOnly}
             {...register('packingCharge')}
           />
@@ -783,7 +783,7 @@ export function OrderingForm({ settings, readOnly }: FormProps) {
           id={`${ids}-${name}`}
           type="number"
           inputMode="numeric"
-          className="h-9 w-24 text-right tabular-nums"
+          className="h-9 w-24 tabular-nums"
           disabled={readOnly}
           {...register(name, { valueAsNumber: true })}
         />

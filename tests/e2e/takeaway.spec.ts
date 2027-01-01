@@ -62,7 +62,12 @@ test('a takeaway order is paid for, cooked and handed over by its token', async 
   // The usual packing charge.
   await page.getByRole('tab', { name: 'Tax & charges' }).click();
   const tax = page.getByRole('tabpanel', { name: 'Tax & charges' });
-  await tax.getByRole('textbox', { name: 'Packing charge for takeaway (₹)' }).fill('20');
+  const usualPacking = tax.getByRole('textbox', {
+    name: 'Packing charge for takeaway (₹)',
+  });
+  await usualPacking.fill('20');
+  // At the left, near its label: the box is as wide as the form.
+  await expect(usualPacking).toHaveCSS('text-align', 'start');
   await tax.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
 

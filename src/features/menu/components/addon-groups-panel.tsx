@@ -263,7 +263,7 @@ function AddonGroupForm({ group, onDone }: { group: AdminAddonGroup | null; onDo
                     inputMode="decimal"
                     placeholder="0"
                     aria-invalid={errors.addons?.[index]?.price ? true : undefined}
-                    className="h-9 pl-6 text-right tabular-nums"
+                    className="h-9 pl-6 tabular-nums"
                     {...register(`addons.${index}.price`)}
                   />
                 </div>
