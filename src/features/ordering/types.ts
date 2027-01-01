@@ -91,6 +91,54 @@ export type CustomerRound = {
   items: CustomerOrderItem[];
 };
 
+/** How far a share of the bill is: nothing yet, its guest says it is paid, or staff received it. */
+export type ShareState = 'unpaid' | 'claimed' | 'received';
+
+/** A share as any guest may see it: nothing says whose it is. */
+export type GuestShare = { number: number; amountPaise: number; state: ShareState };
+
+export type ShareDish = {
+  id: string;
+  /** With its option and add-ons, in the phone's language. */
+  name: string;
+  quantity: number;
+  totalPaise: number;
+  /** Everyone pays a part of it. */
+  shared: boolean;
+  /** This phone ordered it, so it can share it or take it back. */
+  orderedHere: boolean;
+};
+
+/** This phone's bill in shares (docs/DECISIONS.md P11-23). */
+export type CustomerSplit = {
+  /** Null while the bill isn't split: a guest may start it. */
+  mode: 'dishes' | 'equal' | null;
+  /** Guests may still change it. */
+  canChange: boolean;
+  /** A guest started it, so a guest may stop it. */
+  canStop: boolean;
+  /** More than one phone ordered, so the dishes tell who pays what. */
+  byDishes: boolean;
+  /** How many shares there are. */
+  people: number;
+  mine:
+    | (GuestShare & {
+        /** What the phone showed when its guest pressed "I've paid". */
+        claimedPaise: number | null;
+        /** Its part of the dishes shared by all. */
+        sharedPaise: number;
+        /** What came from shares moved to the others. */
+        movedPaise: number;
+        /** Its dishes and the shared ones, by dishes only. */
+        dishes: ShareDish[];
+      })
+    | null;
+  /** Every share, for a phone without one of its own. */
+  shares: GuestShare[] | null;
+  /** Where to pay, when the restaurant prints its UPI QR on bills. */
+  upiId: string | null;
+};
+
 export type CustomerSessionView = {
   /** Server clock, so countdowns don't depend on the phone's clock. */
   now: string;
@@ -104,6 +152,8 @@ export type CustomerSessionView = {
    * (docs/DECISIONS.md P11-2); a poll that brings a different one refreshes the page.
    */
   bill: { invoiceNumber: string; paid: boolean } | null;
+  /** How that bill is split; null when it isn't and can't be. */
+  split: CustomerSplit | null;
   /** Rounds of the open session, or null while the table is free. */
   rounds: CustomerRound[] | null;
 };

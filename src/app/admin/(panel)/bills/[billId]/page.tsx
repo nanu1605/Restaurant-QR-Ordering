@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { ArrowLeft, Printer } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -13,11 +14,13 @@ import {
 } from '@/features/billing/components/bill-activity';
 import { BillDocument } from '@/features/billing/components/bill-document';
 import { BillHandOver } from '@/features/billing/components/bill-hand-over';
+import { BillShares } from '@/features/billing/components/bill-shares';
+import { BillWatch } from '@/features/billing/components/bill-watch';
 import { RecordPaymentDialog } from '@/features/billing/components/record-payment-dialog';
 import { VoidBillDialog } from '@/features/billing/components/void-bill-dialog';
 import { WhatsAppBillDialog } from '@/features/billing/components/whatsapp-bill-dialog';
 import { getBill } from '@/features/billing/queries';
-import { billUpiQr } from '@/features/billing/upi-qr';
+import { billUpiQr, shareUpiQrs } from '@/features/billing/upi-qr';
 import { publicImageUrl } from '@/features/menu/images';
 import { formatBillDate, tableHeading } from '@/features/ordering/format';
 import { requireMember } from '@/lib/auth/guards';
@@ -31,8 +34,8 @@ export const metadata: Metadata = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Bill detail (spec §13.3): the bill, its status, payments, history, print, WhatsApp, Handed over
- * (takeaway) and void.
+ * Bill detail (spec §13.3): the bill, its status, shares, payments, history, print, WhatsApp, Handed
+ * over (takeaway) and void.
  */
 export default async function BillDetailPage({ params }: PageProps<'/admin/bills/[billId]'>) {
   const { support } = await requireMember(ADMIN_PANEL_ROLES);
@@ -41,13 +44,23 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
   const detail = await getBill(billId);
   if (!detail) notFound();
 
-  const { bill, print, reopen, session } = detail;
+  const { bill, print, reopen, session, split, receivedPaise } = detail;
   const env = getPublicEnv();
-  const upi = await billUpiQr(bill, print);
+  const upi = await billUpiQr(bill, print, receivedPaise);
   const logoUrl = bill.restaurant.logoPath
     ? publicImageUrl(env.NEXT_PUBLIC_SUPABASE_URL, 'logos', bill.restaurant.logoPath)
     : null;
   const active = bill.status === 'active';
+  const unpaid = active && bill.paymentStatus === 'unpaid';
+  // A split stays on a paid bill only if it was paid by shares. Without one, a table's bill offers
+  // it, on plans with split payments (docs/DECISIONS.md P11-23).
+  const sharesShown = split
+    ? unpaid || (active && split.shares.some((share) => share.payment))
+    : unpaid &&
+      !support &&
+      detail.splitPayments &&
+      bill.orderType === 'dine_in' &&
+      bill.grandTotalPaise > 0;
   // Sending a bill copy is the restaurant's own (docs/DECISIONS.md SA-49): a link would also
   // outlast the support session.
   const share = support ? null : staffBillMessage(detail, env.NEXT_PUBLIC_APP_URL);
@@ -75,11 +88,12 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
               <Printer aria-hidden /> Print
             </Link>
             {share && <WhatsAppBillDialog {...share} />}
-            {active && bill.paymentStatus === 'unpaid' && (
+            {unpaid && (
               <RecordPaymentDialog
                 billId={billId}
                 invoiceNumber={bill.invoiceNumber}
                 grandTotalPaise={bill.grandTotalPaise}
+                duePaise={bill.grandTotalPaise - receivedPaise}
                 splitPayments={detail.splitPayments}
               />
             )}
@@ -98,6 +112,7 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
                 tableLabel={bill.tableLabel}
                 orderType={bill.orderType}
                 reopenUntil={reopen.allowed ? reopen.until : null}
+                receivedPaise={receivedPaise}
                 timezone={print.timezone}
               />
             )}
@@ -110,7 +125,11 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
         tabIndex={-1}
         className="flex flex-wrap items-center gap-3 rounded-md text-base text-ink focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <BillStatusBadge status={bill.status} paymentStatus={bill.paymentStatus} />
+        <BillStatusBadge
+          status={bill.status}
+          paymentStatus={bill.paymentStatus}
+          receivedPaise={receivedPaise}
+        />
         {bill.status === 'void' && (
           <span>
             Voided{bill.voidedByName && ` by ${bill.voidedByName}`}
@@ -123,8 +142,29 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
         </span>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section aria-label="Bill preview" className="overflow-x-auto rounded-lg bg-muted p-4">
+      <BillWatch billId={billId} updatedAt={detail.updatedAt} />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
+        {/* Above the preview on a small screen, first in the right column on a large one. */}
+        {sharesShown && (
+          <div className="lg:col-start-2 lg:row-start-1">
+            <BillShares
+              billId={billId}
+              invoiceNumber={bill.invoiceNumber}
+              grandTotalPaise={bill.grandTotalPaise}
+              receivedPaise={receivedPaise}
+              paid={!unpaid}
+              split={split}
+              qrs={await shareUpiQrs(bill, print, split)}
+              payeeName={print.upi?.payeeName ?? null}
+              timezone={print.timezone}
+              readOnly={Boolean(support)}
+            />
+          </div>
+        )}
+        <section
+          aria-label="Bill preview"
+          className="overflow-x-auto rounded-lg bg-muted p-4 lg:col-start-1 lg:row-span-2 lg:row-start-1"
+        >
           <BillDocument
             bill={bill}
             print={print}
@@ -134,7 +174,12 @@ export default async function BillDetailPage({ params }: PageProps<'/admin/bills
             className="mx-auto w-full max-w-sm rounded-md p-4 text-sm shadow-sm"
           />
         </section>
-        <div className="flex flex-col gap-4">
+        <div
+          className={cn(
+            'flex flex-col gap-4 lg:col-start-2',
+            sharesShown ? 'lg:row-start-2' : 'lg:row-span-2 lg:row-start-1',
+          )}
+        >
           <BillPayments detail={detail} />
           <BillAuditTrail detail={detail} />
         </div>

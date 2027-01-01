@@ -7,8 +7,12 @@ import { rupeesToPaise, type Paise } from '@/lib/money';
 import { Constants } from '@/types/database';
 
 import type { DiscountType, OrderType, PaymentMode, PaymentStatus } from './bill';
+import { MAX_PEOPLE, MAX_SHARES, MIN_PEOPLE } from './split-limits';
 
-/** Validation for billing actions and forms (spec §10.5, §13.3; docs/DECISIONS.md P5-8, P5-17). */
+/**
+ * Validation for billing actions and forms (spec §10.5, §13.3; docs/DECISIONS.md P5-8, P5-17,
+ * P11-23).
+ */
 
 export const MAX_PAYMENT_ROWS = 10;
 export const MAX_REFERENCE = 100;
@@ -102,6 +106,47 @@ export const recordPaymentSchema = z.object({
 
 export type RecordPaymentInput = z.input<typeof recordPaymentSchema>;
 
+// ─── Shares (docs/DECISIONS.md P11-23) ────────────────────────────────────────
+
+const shareNumberSchema = z.number().int().min(1).max(MAX_SHARES);
+
+export const splitBillSchema = z.object({
+  billId: z.uuid(),
+  mode: z.enum(['dishes', 'equal', 'none']),
+  /** For 'equal' only. */
+  people: z.number().int().min(MIN_PEOPLE).max(MAX_PEOPLE).nullable().default(null),
+});
+
+export type SplitBillInput = z.input<typeof splitBillSchema>;
+
+export const moveDishesSchema = z.object({
+  billId: z.uuid(),
+  /** The dishes that change hands: to a share, a new one, or shared by all (null). */
+  dishes: z
+    .array(z.object({ id: z.uuid(), shareNumber: shareNumberSchema.nullable() }))
+    .min(1)
+    .max(500),
+});
+
+export type MoveDishesInput = z.input<typeof moveDishesSchema>;
+
+export const moveShareSchema = z.object({ billId: z.uuid(), shareNumber: shareNumberSchema });
+
+export type MoveShareInput = z.input<typeof moveShareSchema>;
+
+export const receiveShareSchema = paymentRowSchema.extend({
+  billId: z.uuid(),
+  shareNumber: shareNumberSchema,
+  /** The amount the screen showed: refused once the share is another one. */
+  amountPaise: z.number().int().min(1),
+});
+
+export type ReceiveShareInput = z.input<typeof receiveShareSchema>;
+
+export const undoPaymentSchema = z.object({ billId: z.uuid(), paymentId: z.uuid() });
+
+export type UndoPaymentInput = z.input<typeof undoPaymentSchema>;
+
 /** A payment row as typed in the dialog: the amount in rupees. */
 export type PaymentFormRow = { mode: PaymentMode; amount: string; reference: string };
 
@@ -112,25 +157,27 @@ export function rupeesInput(text: string): Paise | null {
 }
 
 /**
- * Checks typed payment rows against the bill total (the database checks the
- * same): every amount valid, positive unless the bill is ₹0, adding up.
+ * Checks typed payment rows against what is due, the bill total or the rest of
+ * it (the database checks the same): every amount valid, positive unless the
+ * bill is ₹0, adding up. `dueName` is what the message calls it.
  */
 export function checkPayments(
   rows: PaymentFormRow[],
-  grandTotalPaise: Paise,
+  duePaise: Paise,
+  dueName = 'the total',
 ): { ok: true; paidPaise: Paise } | { ok: false; error: string; paidPaise: Paise } {
   let paid = 0;
   for (const row of rows) {
     const amount = rupeesInput(row.amount);
     if (amount === null)
       return { ok: false, error: 'Enter each amount in rupees.', paidPaise: paid };
-    if (amount === 0 && (grandTotalPaise > 0 || rows.length > 1)) {
+    if (amount === 0 && (duePaise > 0 || rows.length > 1)) {
       return { ok: false, error: 'Each payment needs an amount.', paidPaise: paid };
     }
     paid += amount;
   }
-  if (paid !== grandTotalPaise)
-    return { ok: false, error: 'Payments must add up to the total.', paidPaise: paid };
+  if (paid !== duePaise)
+    return { ok: false, error: `Payments must add up to ${dueName}.`, paidPaise: paid };
   return { ok: true, paidPaise: paid };
 }
 

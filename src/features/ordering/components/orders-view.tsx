@@ -2,6 +2,7 @@
 
 import { cn } from 'cn';
 import { CircleCheck, Clock3, Plus, ReceiptText } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useState, useTransition } from 'react';
@@ -31,6 +32,12 @@ import type { CustomerOrderItem, CustomerRound, CustomerSessionView } from '../t
 import { useStrings } from './lang-provider';
 import { ServiceRequestButton } from './service-request-button';
 import { useNow } from '@/hooks/use-now';
+
+// Only a phone with a bill it can split loads the card and its words (docs/DECISIONS.md P11-23).
+// With a fallback of its own, so the page stays while they come.
+const SplitCard = dynamic(() => import('./split-card').then((m) => m.SplitCard), {
+  loading: () => null,
+});
 
 type OrdersViewProps = {
   qrToken: string;
@@ -82,7 +89,8 @@ export function OrdersView({ qrToken, initial, bill }: OrdersViewProps) {
       const next = (await response.json()) as CustomerSessionView;
       // A new or voided bill: the page draws the bill again.
       if ((next.bill?.invoiceNumber ?? null) !== drawnInvoice) router.refresh();
-      setSession(next);
+      // An answer may come after a later one, and would put an old share's amount back.
+      setSession((shown) => (Date.parse(next.now) < Date.parse(shown.now) ? shown : next));
       setClockSync({ server: Date.parse(next.now), client: Date.now() });
       setStale(false);
     } catch {
@@ -172,6 +180,15 @@ export function OrdersView({ qrToken, initial, bill }: OrdersViewProps) {
               </Link>
             )}
           </div>
+          {session.bill && session.split && (
+            <SplitCard
+              qrToken={qrToken}
+              invoiceNumber={session.bill.invoiceNumber}
+              split={session.split}
+              paid={session.bill.paid}
+              onChange={refresh}
+            />
+          )}
           {/* Only the bill this render drew; a new one appears once the refresh lands. */}
           {drawnInvoice !== null && session.bill?.invoiceNumber === drawnInvoice && bill && (
             <section aria-labelledby="your-bill" className="flex flex-col gap-2">

@@ -17,9 +17,12 @@ import { getCustomerTable } from './queries';
 import {
   placeOrderSchema,
   qrTokenSchema,
+  splitChoiceSchema,
   toOrderItemsPayload,
   type PlaceOrderInput,
+  type SplitChoice,
 } from './schemas';
+import { SPLIT_STRINGS } from './split-strings';
 import { LANG_COOKIE, refusalMessage, STRINGS, type Strings } from './strings';
 import type { OrderStatus } from './types';
 
@@ -125,6 +128,72 @@ export async function requestService(
     return own ? actionError(own) : customerError(t, error, 'customer_create_service_request');
   }
   return actionOk();
+}
+
+/**
+ * The three things a guest can do with their bill's shares (docs/DECISIONS.md P11-23). The database
+ * finds this phone's bill by the cookie's device id, as it does for the page, and owns the rules. A
+ * phone without the cookie has no bill here.
+ */
+async function changeSplit(
+  qrToken: string,
+  context: string,
+  call: (ids: { p_qr_token: string; p_device_id: string }) => PromiseLike<{
+    error: DbErrorLike | null;
+  }>,
+): Promise<ActionResult> {
+  const lang = await getLang();
+  const t = STRINGS[lang];
+  const words = SPLIT_STRINGS[lang].errors;
+  if (!qrTokenSchema.safeParse(qrToken).success) return actionError(t.errors.TABLE_NOT_FOUND);
+  const deviceId = await readDeviceId();
+  if (!deviceId) return actionError(words.NOT_FOUND);
+  const { error } = await call({ p_qr_token: qrToken, p_device_id: deviceId });
+  if (!error) return actionOk();
+  const own = refusalMessage(words, dbErrorCode(error));
+  return own ? actionError(own) : customerError(t, error, context);
+}
+
+/** By dishes, equally between some people, or not split after all. */
+export async function splitMyBill(qrToken: string, choice: SplitChoice): Promise<ActionResult> {
+  const parsed = splitChoiceSchema.safeParse(choice);
+  if (!parsed.success) return actionError(SPLIT_STRINGS[await getLang()].errors.INVALID_INPUT);
+  const wanted = parsed.data;
+  return changeSplit(qrToken, 'customer_split_bill', (ids) =>
+    createAdminClient().rpc('customer_split_bill', {
+      ...ids,
+      p_mode: wanted.mode,
+      p_people: wanted.mode === 'equal' ? wanted.people : undefined,
+    }),
+  );
+}
+
+/** A dish this phone ordered: paid by everyone, or by this phone again. */
+export async function shareMyDish(
+  qrToken: string,
+  orderItemId: string,
+  shared: boolean,
+): Promise<ActionResult> {
+  if (!z.uuid().safeParse(orderItemId).success || typeof shared !== 'boolean') {
+    return actionError(SPLIT_STRINGS[await getLang()].errors.INVALID_INPUT);
+  }
+  return changeSplit(qrToken, 'customer_share_dish', (ids) =>
+    createAdminClient().rpc('customer_share_dish', {
+      ...ids,
+      p_order_item_id: orderItemId,
+      p_shared: shared,
+    }),
+  );
+}
+
+/** "I've paid", with the amount the phone showed: a note for staff, who check and receive it. */
+export async function sayIPaid(qrToken: string, amountPaise: number): Promise<ActionResult> {
+  if (!z.number().int().min(1).safeParse(amountPaise).success) {
+    return actionError(SPLIT_STRINGS[await getLang()].errors.INVALID_INPUT);
+  }
+  return changeSplit(qrToken, 'customer_claim_share', (ids) =>
+    createAdminClient().rpc('customer_claim_share', { ...ids, p_amount_paise: amountPaise }),
+  );
 }
 
 /**

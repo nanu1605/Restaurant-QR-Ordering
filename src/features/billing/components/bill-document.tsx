@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 import { Money } from '@/components/shared/money';
 import { formatBillDate } from '@/features/ordering/format';
@@ -16,7 +16,10 @@ type BillDocumentProps = {
   print: PrintSettings;
   copy?: BillCopy;
   logoUrl?: string | null;
-  upi?: { svg: string; payeeName: string } | null;
+  /** For the grand total, or for what is still due on a part-paid bill. */
+  upi?: { svg: string; payeeName: string; amountPaise: number } | null;
+  /** The bill's shares, each with a code of its own, in place of that QR (printed-shares.tsx). */
+  shares?: ReactNode;
   className?: string;
   style?: CSSProperties;
 };
@@ -33,6 +36,7 @@ export function BillDocument({
   copy = 'customer',
   logoUrl,
   upi,
+  shares,
   className,
   style,
 }: BillDocumentProps) {
@@ -148,8 +152,10 @@ export function BillDocument({
         </p>
       )}
 
-      {(upi || r.footer || office || print.showBranding) && <Rule />}
-      {upi && (
+      {!shares && (upi || r.footer || office || print.showBranding) && <Rule />}
+      {shares}
+      {shares && (r.footer || office || print.showBranding) && <Rule />}
+      {upi && !shares && (
         <figure className="flex flex-col items-center gap-1">
           <div
             aria-hidden
@@ -157,7 +163,8 @@ export function BillDocument({
             dangerouslySetInnerHTML={{ __html: upi.svg }}
           />
           <figcaption className="text-center">
-            Scan to pay {formatINR(bill.grandTotalPaise, { fraction: 'auto' })} to {upi.payeeName}
+            Scan to pay {upi.amountPaise < bill.grandTotalPaise && 'the remaining '}
+            {formatINR(upi.amountPaise, { fraction: 'auto' })} to {upi.payeeName}
           </figcaption>
         </figure>
       )}

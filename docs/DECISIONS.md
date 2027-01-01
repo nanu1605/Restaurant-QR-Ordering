@@ -3720,6 +3720,73 @@ sliding in like paper.
   - **Another exception to §16.1's "no decorative motion"** (P11-4, P11-20), at the owner's request:
     the token grows in once after ordering, and a new card slides in once. CSS only, and neither under
     reduced motion.
+  - **In production** since v1.6.0, live 2027-01-01 11:32:12Z.
+
+### Fair split (2027-01-01)
+
+- **P11-23 · A split bill is one invoice, paid in shares:**
+  - **Not a bill for each guest.** The table keeps its one tax invoice: once an invoice is out, splitting
+    it takes a credit note. A share is a number and an amount on that bill, and receiving it is one
+    payment. Two ways: by dishes (each phone its own, and an equal part of what is shared), or equally
+    between 2 to 20 people.
+  - **"Part paid" is worked out, never stored.** `payment_status` stays `unpaid` until everything is in.
+    A third value would have broken every list in the version before this one, which is the way back.
+  - **Whose share is whose.** A phone's number is its place by its first round on the bill, worked out
+    from the orders each time, so no device id is stored with a share. Guests see numbers, amounts and
+    how far each share is, never whose it is.
+  - **By itself when it helps.** A table's bill with dishes from 2 to 50 phones is split by dishes as it
+    is made. That step can't stop a bill from being made: should it fail, the bill has no split and the
+    database logs a warning. Otherwise nothing changes until staff or a guest start a split. With one
+    phone there is nothing to tell apart by dishes, so guests aren't offered that.
+  - **The amounts** come from one helper: whole rupees in proportion, the rupees left over to the largest
+    remainders, ties to the first share. It shares out the grand total only, so discount, charges, tax
+    and round-off follow by themselves and the shares add up to the bill exactly. Writing shares that
+    don't add up fails.
+  - **The guest's card adds up too:** own dishes, part of the shared ones, and one line for the rest,
+    which a discount can take below zero. `bill_shares` keeps the part of the shared dishes, and what
+    came from a share moved to the others, or that line would hide them.
+  - **Who changes what.** Guests and staff both, until the first share is received. For guests it ends
+    earlier: once one of them says they paid, or the shares are printed, money or paper carries the
+    amounts. Guests can stop only a split a guest started (`split_by_guest`). Staff are asked first when
+    they change amounts a guest may have paid. Equal parts go to the shares still to pay, in their own
+    numbers, before a new number is used, so moving the share of a guest who left and then dividing
+    equally doesn't give that guest's phone a share. By dishes after that does: it makes one for every
+    phone that ordered, and staff move it again.
+  - **After the first receipt** the dishes stay. What is due can be divided equally, one share's amount
+    can go to the others that still have something to pay, or the rest is taken in one payment.
+    Receiving a share never changes another one. The bill's own QR, on its page and on the ordinary
+    print, asks for what is still due then, and the line under it says so.
+  - **Receiving** sends the amount on the screen, and is refused once the share is another one, so nobody
+    takes an old amount. A unique index allows one payment a share. Every function locks the bill first;
+    the tests run two connections against each other.
+  - **Undo** is for a wrong tap, or a UPI payment that failed after all. The payment stays, marked void.
+    Once the whole bill is paid, only voiding it corrects a payment, as before. The void box says how
+    much was received, because that money has to go back or onto the new bill. A void bill still tells a
+    payment undone earlier from money that came in, as the history names the one undone.
+  - **"I've paid" is a note.** The money goes straight to the restaurant's UPI ID and the app never sees
+    it, so staff check their UPI app and press Received. No QR on the guest's own phone, which can't scan
+    itself, and no button that opens a UPI app, which UPI apps refuse (docs/NEXT_FEATURES_PLAN.md): the
+    guest copies the UPI ID and the amount. The button carries the amount, and the phone remembers what
+    was copied: if someone changes the split while the guest is in their UPI app, the button gives way to
+    a line with both amounts until the guest copies the new one or asks the staff. Otherwise staff would
+    read that the new amount is paid.
+  - **The plan** (`split_payments`, Growth and Pro) is asked for when a split is started or changed, not
+    when a share is received, so a change of plan never leaves money that can't be recorded. Takeaway
+    has no split.
+  - **Numbers.** Collected plus unpaid is the total of the active bills, so "unpaid" in the reports is
+    what is still due. Part-paid bills count as unpaid. A payment that was undone is no payment mode of
+    an active bill and doesn't match that filter; on a void bill the modes show as before. The sales CSV
+    has the unpaid amount in a last column. Total orders has no CSV, so "part paid", received and due are
+    in the data export, with the shares and whose each dish was.
+  - **Screens follow each other.** Shares and payments aren't on the live channel, but bills are, so every
+    change to them writes the bill. An open bill page asks when its bill last changed and is drawn again
+    when that isn't the time it shows: different, not later, because a change that waited for another
+    one carries the earlier time.
+  - **Motion,** chosen by the owner: an amount fades over when the split changes, and a tick draws itself
+    when a share is received. CSS only, and neither under reduced motion.
+  - **Left out on purpose:** one person paying two shares (staff receive both), a dish shared by only some
+    of the guests, splitting the quantity of one line, separate tax invoices, and payments that confirm
+    themselves.
 
 ## Super-admin redesign (Phases 12 to 14)
 
@@ -5110,6 +5177,7 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   - An event stored as failed before the release is cleared with **Reprocess**, as in SA-114.
   - Tests: pgTAP 709, with 360 and 390, whose unknown subscriptions now name a restaurant that isn't
     there, and `tests/e2e/razorpay-admin.spec.ts`.
+  - **In production** since v1.6.0, live 2027-01-01 11:32:12Z.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -7064,8 +7132,12 @@ review's fixes, and a second's, are listed after Tests.
     costs about 6 µs a call). While a new announcement to everyone goes out, each check and each
     round of 50 takes 60 to 65 ms, as it tests and looks up the addresses of every restaurant not
     yet emailed. None of it writes a temporary file at the default `work_mem` of 4 MB: the steps
-    hold ids and the order's keys, never the texts (review finding S1). A "scanned at" marker, or
-    the audience written out in the query, is the answer past a few thousand restaurants. The second
+    hold ids and the order's keys, never the texts (review finding S1). A join between them can: on
+    tables no vacuum has seen yet, the planner may hash the announcement's row once for each
+    restaurant, as in CI on 2027-01-01 (92 blocks for 150 restaurants, at the test's 64 kB). The
+    default settings give a hash 8 MB, so there it stays in memory. pgTAP 692 measures the steps
+    with nested loops only, whatever the planner would choose. A "scanned at" marker, or the
+    audience written out in the query, is the answer past a few thousand restaurants. The second
     needs care: tried for review finding D2, its estimates led the planner to a 1-second plan for an
     announcement to everyone. On Vercel, which has no minute job,
     the daily run's email step now starts no send after 150 s and leaves the rest to the next daily
@@ -15808,6 +15880,21 @@ entries below.
   - **In production** since 2026-12-23, about 04:38Z, when the owner applied the file. From outside
     the address answered with the two lines, with and without a query, and the rest as before.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-172.
+- **VPS-173 · The server keeps its logs a year, and public images need no token (2027-01-01):**
+  - **Logs.** As agreed with us in December, the server team set the journal to a year that day:
+    `MaxRetentionSec=373day`, `MaxFileSec=7day`, `SystemMaxUse=48G`, `SystemMaxFiles=2000`. A line
+    stays 366 to 373 days, where it was 180 to 187. The three log budgets stay, as 48G over 373 days
+    is the same room a day as 24G over 187. The oldest line was of 11 November 2026, so none is older
+    than 187 days before mid-May 2027, and the privacy page's 180 to 187 days, one year from May 2027,
+    stays true. Its sentence can get shorter in a later release. Entries before this one give the
+    numbers of their day.
+  - **Images.** The registry gives out the app's images without a login (checked that day; VPS-23 had
+    them private), and `v1.6.0`'s were pulled so: `app-deploy`, run on a terminal with nothing piped
+    to it, needs no token then (RUNBOOK, Deploys on the VPS, Production, step 1). They hold the built
+    app, the migrations and the backup's scripts, and no secret. GitHub doesn't let a public package
+    be made private again, so they stay public if the repository goes private; private ones would
+    need a package under another name.
+  - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-173.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

@@ -325,6 +325,10 @@ export const hi: SiteContent = {
           { text: 'बिल का निजी लिंक ग्राहक को WhatsApp पर भेजें' },
           { text: 'टोकन नंबर वाले पार्सल ऑर्डर, भुगतान पहले या लेते समय' },
           { text: 'डिस्काउंट और बँटा हुआ भुगतान', plan: 'growth' },
+          {
+            text: 'बिल का सही बँटवारा: हर ग्राहक के फ़ोन पर उसका अपना हिस्सा, डिश के हिसाब से या बराबर-बराबर',
+            plan: 'growth',
+          },
           { text: 'आपका UPI QR कोड बिल पर प्रिंट', plan: 'growth' },
         ],
       },
@@ -674,7 +678,7 @@ export const hi: SiteContent = {
     features: {
       kds: 'किचन स्क्रीन',
       discounts: 'डिस्काउंट',
-      split_payments: 'बँटा हुआ भुगतान',
+      split_payments: 'बँटा हुआ भुगतान, हर ग्राहक के अपने हिस्से के साथ',
       upi_qr_on_bill: 'बिल पर UPI QR',
       advanced_reports: 'एडवांस रिपोर्ट',
       waiter_reports: 'वेटर रिपोर्ट',

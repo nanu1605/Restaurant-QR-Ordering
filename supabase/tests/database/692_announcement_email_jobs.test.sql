@@ -214,12 +214,18 @@ select ok(private.announcement_emails_waiting(), 'which waits for it');
 
 -- No temporary file, even at the smallest work_mem: between its steps the check holds the ids of
 -- the pairs not sent and the order's keys, not an announcement's texts once for each restaurant
--- (review finding S1). Long texts, in Hindi too, for one restaurant among 150 more.
+-- (review finding S1). Long texts, in Hindi too, for one restaurant among 150 more. Nested loops
+-- only, which hold nothing of their own: on tables no vacuum has seen yet, as in CI on 2027-01-01,
+-- the planner can choose a hash join that holds the announcement's row once for each restaurant,
+-- and this would measure that choice instead of the steps.
 update public.announcements set ended_at = now() where ended_at is null;
 create function pg_temp.temp_blocks(p_query text)
 returns bigint
 language plpgsql
 set work_mem = '64kB'
+set enable_hashjoin = off
+set enable_mergejoin = off
+set enable_material = off
 as $$
 declare
   v_plan json;

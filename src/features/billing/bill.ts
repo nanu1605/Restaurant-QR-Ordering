@@ -12,7 +12,8 @@ import { Constants, type Database } from '@/types/database';
  * sample bill, same shape), open tables to bill and Total orders. Parsed with
  * zod so schema drift fails loudly; money stays integer paise. Where nothing
  * says otherwise, a bill is a table's, without a packing charge
- * (docs/DECISIONS.md P11-22).
+ * (docs/DECISIONS.md P11-22), not split and with nothing received on it
+ * (P11-23).
  */
 
 type Enums = Database['public']['Enums'];
@@ -403,8 +404,45 @@ export type BillPayment = {
   amountPaise: number;
   reference: string | null;
   isVoid: boolean;
+  /** The share it was for; null for the whole bill, the rest of it, or a share that is gone. */
+  shareNumber: number | null;
   createdAt: string;
   recordedByName: string | null;
+};
+
+export type SplitMode = 'dishes' | 'equal';
+
+/** One share of a split bill (docs/DECISIONS.md P11-23). */
+export type BillShare = {
+  number: number;
+  amountPaise: number;
+  /** Part of the amount that came from shares moved to the others. */
+  movedPaise: number;
+  /** When the guest pressed "I've paid", and the amount their phone showed. */
+  claimedAt: string | null;
+  claimedPaise: number | null;
+  /** Once received. */
+  payment: { id: string; mode: PaymentMode; createdAt: string } | null;
+};
+
+export type SplitDish = {
+  id: string;
+  name: string;
+  variant: string | null;
+  addons: string[];
+  quantity: number;
+  totalPaise: number;
+  /** Null: shared by all. */
+  shareNumber: number | null;
+};
+
+export type BillSplit = {
+  mode: SplitMode;
+  /** Since when guests may no longer change it. */
+  closedAt: string | null;
+  shares: BillShare[];
+  /** Only while it is split by dishes. */
+  dishes: SplitDish[];
 };
 
 export type AuditEntry = {
@@ -412,6 +450,7 @@ export type AuditEntry = {
   action: string;
   actorLabel: string;
   reason: string | null;
+  before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   createdAt: string;
 };
@@ -427,17 +466,82 @@ export type BillDetail = PrintableBill & {
     /** When a takeaway order was given to the guest. */
     handedOverAt: string | null;
   };
+  /** When the bill, its shares or its payments last changed. */
+  updatedAt: string;
+  receivedPaise: number;
+  split: BillSplit | null;
   payments: BillPayment[];
   audit: AuditEntry[];
   reopen: { allowed: boolean; blocker: ReopenBlocker | null; until: string | null };
   splitPayments: boolean;
 };
 
+const splitJson = z
+  .object({
+    mode: z.enum(['dishes', 'equal']),
+    closed_at: z.string().nullable(),
+    shares: z.array(
+      z.object({
+        number: z.number().int(),
+        amount_paise: paise,
+        moved_paise: paise,
+        claimed_at: z.string().nullable(),
+        claimed_paise: paise.nullable(),
+        payment: z
+          .object({
+            id: z.string(),
+            mode: z.enum(Constants.public.Enums.payment_mode),
+            created_at: z.string(),
+          })
+          .nullable(),
+      }),
+    ),
+    dishes: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        variant: z.string().nullable(),
+        addons: z.array(z.string()),
+        quantity: z.number().int(),
+        total_paise: paise,
+        share_number: z.number().int().nullable(),
+      }),
+    ),
+  })
+  .transform((s): BillSplit => ({
+    mode: s.mode,
+    closedAt: s.closed_at,
+    shares: s.shares.map((share) => ({
+      number: share.number,
+      amountPaise: share.amount_paise,
+      movedPaise: share.moved_paise,
+      claimedAt: share.claimed_at,
+      claimedPaise: share.claimed_paise,
+      payment: share.payment && {
+        id: share.payment.id,
+        mode: share.payment.mode,
+        createdAt: share.payment.created_at,
+      },
+    })),
+    dishes: s.dishes.map((dish) => ({
+      id: dish.id,
+      name: dish.name,
+      variant: dish.variant,
+      addons: dish.addons,
+      quantity: dish.quantity,
+      totalPaise: dish.total_paise,
+      shareNumber: dish.share_number,
+    })),
+  }));
+
 const detailJson = z
   .object({
     now: z.string(),
     bill: documentJson,
     print: printJson,
+    updated_at: z.string().default(''),
+    received_paise: paise.default(0),
+    split: splitJson.nullable().default(null),
     session: z.object({
       id: z.string(),
       status: z.enum(Constants.public.Enums.session_status),
@@ -451,6 +555,7 @@ const detailJson = z
         amount_paise: paise,
         reference: z.string().nullable(),
         is_void: z.boolean(),
+        share_number: z.number().int().nullable().default(null),
         created_at: z.string(),
         recorded_by_name: z.string().nullable(),
       }),
@@ -461,6 +566,7 @@ const detailJson = z
         action: z.string(),
         actor_label: z.string(),
         reason: z.string().nullable(),
+        before: z.record(z.string(), z.unknown()).nullable().default(null),
         after: z.record(z.string(), z.unknown()).nullable(),
         created_at: z.string(),
       }),
@@ -476,6 +582,9 @@ const detailJson = z
     now: d.now,
     bill: d.bill,
     print: d.print,
+    updatedAt: d.updated_at,
+    receivedPaise: d.received_paise,
+    split: d.split,
     session: {
       id: d.session.id,
       status: d.session.status,
@@ -488,6 +597,7 @@ const detailJson = z
       amountPaise: p.amount_paise,
       reference: p.reference,
       isVoid: p.is_void,
+      shareNumber: p.share_number,
       createdAt: p.created_at,
       recordedByName: p.recorded_by_name,
     })),
@@ -496,6 +606,7 @@ const detailJson = z
       action: a.action,
       actorLabel: a.actor_label,
       reason: a.reason,
+      before: a.before,
       after: a.after,
       createdAt: a.created_at,
     })),
@@ -521,10 +632,60 @@ export type BillingSession = {
   waiting: number;
 };
 
-export type BillingSessions = { now: string; fetchedAt: number; sessions: BillingSession[] };
+/** One of today's bills that still has money to come (docs/DECISIONS.md P11-23). */
+export type UnpaidBill = {
+  id: string;
+  invoiceNumber: string;
+  tableLabel: string;
+  generatedAt: string;
+  grandTotalPaise: number;
+  receivedPaise: number;
+  /** Shares with something to pay, and how many of them are in; none when it isn't split. */
+  shares: number;
+  sharesReceived: number;
+  /** The shares whose guests say they paid, and staff haven't received yet. */
+  claimed: number[];
+};
+
+export type BillingSessions = {
+  now: string;
+  fetchedAt: number;
+  sessions: BillingSession[];
+  /** At most 30, those with a guest who says they paid first, then the newest. */
+  unpaid: UnpaidBill[];
+  unpaidTotal: number;
+};
 
 const billingSessionsJson = z.object({
   now: z.string(),
+  unpaid: z
+    .array(
+      z
+        .object({
+          id: z.string(),
+          invoice_number: z.string(),
+          table_label: z.string(),
+          generated_at: z.string(),
+          grand_total_paise: paise,
+          received_paise: paise,
+          shares: z.number().int(),
+          shares_received: z.number().int(),
+          claimed: z.array(z.number().int()),
+        })
+        .transform((b): UnpaidBill => ({
+          id: b.id,
+          invoiceNumber: b.invoice_number,
+          tableLabel: b.table_label,
+          generatedAt: b.generated_at,
+          grandTotalPaise: b.grand_total_paise,
+          receivedPaise: b.received_paise,
+          shares: b.shares,
+          sharesReceived: b.shares_received,
+          claimed: b.claimed,
+        })),
+    )
+    .default([]),
+  unpaid_total: z.number().int().default(0),
   sessions: z.array(
     z
       .object({
@@ -553,7 +714,8 @@ const billingSessionsJson = z.object({
 });
 
 export function parseBillingSessions(json: unknown, fetchedAt = Date.now()): BillingSessions {
-  return { ...billingSessionsJson.parse(json), fetchedAt };
+  const { now, sessions, unpaid, unpaid_total: unpaidTotal } = billingSessionsJson.parse(json);
+  return { now, sessions, unpaid, unpaidTotal, fetchedAt };
 }
 
 export async function fetchBillingSessions(
@@ -578,6 +740,8 @@ export type TotalOrdersBill = {
   minutes: number;
   items: number;
   grandTotalPaise: number;
+  /** What is in so far; a bill with some of it still to come is part paid. */
+  receivedPaise: number;
   modes: PaymentMode[];
   generatedByName: string | null;
 };
@@ -652,6 +816,7 @@ const billRowJson = z.object({
   minutes: z.number().int(),
   items: z.number().int(),
   grand_total_paise: paise,
+  received_paise: paise.default(0),
   modes: z.array(z.enum(Constants.public.Enums.payment_mode)),
   generated_by_name: z.string().nullable(),
 });
@@ -744,6 +909,7 @@ export function parseTotalOrders(json: unknown): TotalOrders {
         minutes: r.minutes,
         items: r.items,
         grandTotalPaise: r.grand_total_paise,
+        receivedPaise: r.received_paise,
         modes: r.modes,
         generatedByName: r.generated_by_name,
       })),

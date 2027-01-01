@@ -188,6 +188,13 @@ select set_eq(
       ('public.member_set_ui_lang'),
       ('public.staff_place_takeaway'),
       ('public.staff_hand_over'),
+      -- Phase 11: one bill paid in shares
+      ('public.admin_split_bill'),
+      ('public.admin_move_split_dishes'),
+      ('public.admin_move_split_share'),
+      ('public.admin_close_split'),
+      ('public.admin_receive_share'),
+      ('public.admin_undo_share_payment'),
       -- Phase 12: platform settings, payments and tracking
       ('public.platform_update_settings'),
       ('public.platform_record_setup_fee'),
@@ -386,7 +393,8 @@ select set_eq(
   $$,
   $$
     values ('customer_get_table'), ('customer_place_order'), ('customer_get_session'),
-           ('customer_cancel_item'), ('customer_create_service_request'), ('customer_get_bill')
+           ('customer_cancel_item'), ('customer_create_service_request'), ('customer_get_bill'),
+           ('customer_split_bill'), ('customer_share_dish'), ('customer_claim_share')
   $$,
   'the customer functions are executable by the server (service role)'
 );
@@ -437,7 +445,7 @@ select col_not_null('public', t, 'restaurant_id', t || '.restaurant_id is not nu
 from unnest(array[
   'restaurant_members', 'waiters', 'dining_tables', 'menu_categories', 'menu_items',
   'menu_item_variants', 'table_sessions', 'session_waiter_assignments', 'orders',
-  'order_items', 'invoice_counters', 'bills', 'bill_payments',
+  'order_items', 'invoice_counters', 'bills', 'bill_payments', 'bill_shares', 'bill_share_items',
   'restaurant_subscriptions', 'subscription_payments', 'menu_imports', 'subscription_reminders',
   'service_requests', 'menu_addon_groups', 'menu_addons', 'menu_item_addon_groups',
   'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
@@ -453,7 +461,8 @@ select is_empty(
     from unnest(array[
       'restaurant_members', 'waiters', 'dining_tables', 'menu_categories', 'menu_items',
       'menu_item_variants', 'table_sessions', 'session_waiter_assignments', 'orders',
-      'order_items', 'invoice_counters', 'bills', 'bill_payments', 'audit_logs',
+      'order_items', 'invoice_counters', 'bills', 'bill_payments', 'bill_shares',
+      'bill_share_items', 'audit_logs',
       'restaurant_subscriptions', 'subscription_payments', 'menu_imports', 'subscription_reminders',
       'service_requests', 'menu_addon_groups', 'menu_addons', 'menu_item_addon_groups',
       'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',

@@ -325,6 +325,15 @@ const MESSAGES: Record<string, Message> = {
     /^\d+$/.test(total)
       ? `Payments must add up to ${formatINR(Number(total))}.`
       : 'Payments must add up to the bill total.',
+  // A bill paid in shares (docs/DECISIONS.md P11-23)
+  SPLIT_LOCKED:
+    'A share was received, so the dishes stay as they are. Divide the rest equally, or undo that payment first.',
+  SPLIT_CLOSED: 'Guests can no longer change how this bill is split.',
+  SPLIT_CHANGED: 'The shares changed just now. Check the new amounts and try again.',
+  SHARE_RECEIVED: 'This share was already received.',
+  NO_OTHER_SHARE: 'No other share is left to take it. Receive it, or divide what is due.',
+  PAYMENT_UNDONE: 'This payment was already undone.',
+  SPLIT_PAID: 'The whole bill is paid now. To correct a payment, void the bill.',
   REOPEN_NOT_ALLOWED: (why) =>
     why === 'table_busy'
       ? "New guests have opened this table, so it can't be reopened. Void the bill without reopening."

@@ -95,6 +95,8 @@ Payment for food is collected **directly by the restaurant** (cash, their own UP
 | Order (round) | One submission from the customer or staff within a session. A session has many orders, numbered 1, 2, 3… ("Round 1"). |
 | Order item | One line in an order (item + variant + quantity) with its own status. |
 | Bill | The invoice generated for a session. Has a sequential invoice number per restaurant per financial year. |
+| Share | One person's part of a split bill: a number and an amount, received as one payment. The bill stays one invoice (docs/DECISIONS.md P11-23). |
+| Part paid | What screens call a bill with something received and some still due. It is worked out, never stored: `payment_status` stays `unpaid`. |
 | Business day | The day used for reports. Starts at a configurable hour (default 04:00) so late-night orders count toward the previous day. |
 | Waiter profile | A waiter's details (name, phone, etc.) kept by the manager in the Waiters section. A waiter profile does not need a login. |
 | Waiter assignment | The waiter responsible for a table session. One waiter per session; a waiter can hold up to `max_tables_per_waiter` open sessions (default 1). |
@@ -636,15 +638,22 @@ Every new restaurant is created with a set of **default categories** so the menu
 | taxable_paise, cgst_paise, sgst_paise, total_tax_paise | bigint | |
 | round_off_paise | bigint | may be negative (signed) |
 | grand_total_paise | bigint | |
-| payment_status | enum `unpaid` \| `paid` | |
+| payment_status | enum `unpaid` \| `paid` | `paid` once everything is in; a part-paid bill is still `unpaid` (docs/DECISIONS.md P11-23) |
 | status | enum `active` \| `void` | |
 | generated_by, generated_at | | |
 | paid_at | | |
 | void_reason, voided_by, voided_at | | |
 | print_count | int | incremented on each print |
 | share_code | text | unique, 16 random base62 characters like `qr_token`; default `private.random_base62(16)`. The code in the bill's own link, `/t/<share_code>/bill` (docs/DECISIONS.md P11-20) |
+| split_mode | text null | `dishes` or `equal`; null while the bill isn't split. Only for a table's bill (docs/DECISIONS.md P11-23) |
+| split_closed_at | timestamptz null | since when guests may no longer change the split: one said they paid, or staff printed the shares |
+| split_by_guest | bool | default false; a guest started the split, so guests may also stop it |
 
-**`bill_payments`**: `bill_id`, `mode` enum `cash` \| `upi` \| `card` \| `other`, `amount_paise`, `reference` (optional text), `recorded_by`, `is_void bool default false`. Multiple rows = split payment.
+**`bill_payments`**: `bill_id`, `share_id` (uuid null → bill_shares: the share it was for; null for the whole bill or all that was left), `mode` enum `cash` \| `upi` \| `card` \| `other`, `amount_paise`, `reference` (optional text), `recorded_by`, `is_void bool default false`. Multiple rows = split payment, or a bill paid in shares. At most one payment a share that isn't void.
+
+**`bill_shares`** (docs/DECISIONS.md P11-23): `bill_id`, `share_number` (1 to 50, unique in the bill), `amount_paise`, `shared_paise` and `moved_paise` (what of it is its part of the shared dishes, and what came from a share moved to the others), `claimed_at` and `claimed_paise` (both or neither: when the guest pressed "I've paid", and the amount their phone showed). The amounts of a bill's shares always add up to its grand total. No phone or name is stored with a share.
+
+**`bill_share_items`**: `bill_id`, `order_item_id` (unique in the bill), `share_number` null = shared by all. One row for each dish on the bill, written the first time it is split by dishes, and kept while it is divided equally instead.
 
 ### 8.7 Service requests (Phase 9)
 
@@ -741,11 +750,12 @@ Must log at least: dish removal (who, role, reason), whole-order deletion, waite
 - `table_sessions (restaurant_id, token_date, token_number)` unique for takeaway, and takeaway orders billed but not handed over by restaurant
 - `bills (restaurant_id, waiter_id, generated_at)`
 - `bills (restaurant_id, generated_at)`, `bills (restaurant_id, invoice_number)` unique
+- `bill_payments (share_id)` unique where it isn't void, `bill_share_items (restaurant_id, bill_id)`
 - `audit_logs (restaurant_id, created_at desc)`
 
 ### 8.11 Realtime publication
 
-Add `orders`, `order_items`, `table_sessions`, `bills`, `service_requests`, `menu_items`, `waiters` to the `supabase_realtime` publication.
+Add `orders`, `order_items`, `table_sessions`, `bills`, `service_requests`, `menu_items`, `waiters` to the `supabase_realtime` publication. Payments and shares aren't in it: every change to them also writes the bill (§12).
 
 ### 8.12 Seed data (local only — `supabase/seed.sql` or a seed script)
 
@@ -779,7 +789,7 @@ Policies (authenticated role):
 | restaurant_members | members of same restaurant | only via functions |
 | dining_tables, menu_* | members | manager/owner (direct CRUD allowed for menu/tables via RLS; these are not state machines) |
 | waiters | members | functions only (manager/owner) |
-| table_sessions, session_waiter_assignments, orders, order_items, bills, bill_payments | members | **no direct writes** — functions only |
+| table_sessions, session_waiter_assignments, orders, order_items, bills, bill_payments, bill_shares, bill_share_items | members | **no direct writes** — functions only |
 | audit_logs | owner/manager of that restaurant; platform admins | functions only |
 | plans | everyone authenticated (read) | platform admins |
 | restaurant_subscriptions, subscription_payments | owner of that restaurant; platform admins | functions / server only |
@@ -797,6 +807,7 @@ Storage: bucket `menu-images` (public read), bucket `logos` (public read). Write
 - Customers never see other tables, staff names, or bill history.
 - The one bill a guest sees on the orders page is their own: the customer copy of the session they ordered in, on a phone with a dish on that bill, for up to an hour after it was generated (§13.1; docs/DECISIONS.md P11-1). It leaves out who generated it, the discount reason, print counts and the UPI QR. The "Served by" line follows the printed copy (`print_waiter_on_bill`).
 - Every bill also has a private web link, `/t/<share_code>/bill` (§13.1; docs/DECISIONS.md P11-20). Possession of the link = ability to see that one bill, the same customer copy, for 30 days after it was made. Staff send it from the restaurant's own WhatsApp, and the phone that sees the bill on its orders page can save it. Once the bill is voided the link only says so; after 30 days, or once the restaurant's account is closed, it doesn't work.
+- Of a split bill, a phone sees its own share, or the list of shares when it has none; the bill's link shows the list. Numbers, amounts and how far each is, never whose a share is or a device id (docs/DECISIONS.md P11-23).
 
 ### 9.3 Database functions (RPC) — the business API
 
@@ -808,10 +819,13 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 |---|---|
 | `customer_get_table(p_qr_token)` | Returns restaurant public info, table label, access state, menu (active categories/items/variants with availability), and open session summary |
 | `customer_place_order(p_qr_token, p_device_id, p_idempotency_key, p_items jsonb, p_note, p_lang)` | Records the menu's language (`en`/`hi`, else null) on the order. Validates table active, access state `full`, items/variants belong to restaurant, active and available, qty 1–20, ≤ 30 lines. Locks the dining table row. Opens a session if none is open. Snapshots names/prices from DB. Sets order status `pending_approval` if approval required and session not approved, else `accepted`. Enforces rate limits. Returns order + session summary. Duplicate idempotency key → returns existing order. |
-| `customer_get_session(p_qr_token)` | Current open session's orders and items with statuses (for polling). If the device's last session was billed in the last 60 min, include `last_session_billed: true` so UI can show a "bill generated" message, and `bill`: that session's bill unless voided, as the customer copy (§9.2) |
-| `customer_get_bill(p_code)` | The bill behind a link (`bills.share_code`): the restaurant's name and logo as on the bill, its accent colour, the timezone, `valid_until` (made + 30 days), `cancelled`, and `bill` and `print` as `customer_get_session` gives them, both null once voided. Null, never an error, for an unknown or malformed code, a bill made more than 30 days ago or a closed restaurant |
+| `customer_get_session(p_qr_token)` | Current open session's orders and items with statuses (for polling). If the device's last session was billed in the last 60 min, include `last_session_billed: true` so UI can show a "bill generated" message, and `bill`: that session's bill unless voided, as the customer copy (§9.2), with `split`: how it is split as this phone sees it (§10.5), null when it isn't and can't be |
+| `customer_get_bill(p_code)` | The bill behind a link (`bills.share_code`): the restaurant's name and logo as on the bill, its accent colour, the timezone, `valid_until` (made + 30 days), `cancelled`, and `bill` and `print` as `customer_get_session` gives them, both null once voided; `split`: the shares and the restaurant's UPI ID, only while the bill is split and waits for money. Null, never an error, for an unknown or malformed code, a bill made more than 30 days ago or a closed restaurant |
 | `customer_cancel_item(p_qr_token, p_device_id, p_order_item_id)` | Allowed only if the item's order was placed by this device, item status `placed`, and `now() - order.created_at <= customer_cancel_window_seconds`. Sets `cancelled` |
 | `customer_create_service_request(...)` | Phase 9 |
+| `customer_split_bill(p_qr_token, p_device_id, p_mode, p_people)` | This phone's bill by `dishes` (needs two phones with a dish on it), `equal` between 2 to 20 people, or `none` (only a split a guest started). Like the two below, it finds the bill as `customer_get_session` does and locks it. Refused with `SPLIT_CLOSED` once a guest said they paid, the shares were printed or one was received (docs/DECISIONS.md P11-23) |
+| `customer_share_dish(p_qr_token, p_device_id, p_order_item_id, p_shared)` | A dish this phone ordered becomes everyone's, or this phone's again. Same limits |
+| `customer_claim_share(p_qr_token, p_device_id, p_amount_paise)` | "I've paid": notes the time and the amount on this phone's share, closes the split for guests, and is audit logged. Never a payment. Refused (`SPLIT_CHANGED`) when the share isn't that amount any more |
 
 **Staff functions** (authenticated; role checked inside):
 
@@ -839,8 +853,14 @@ All are `SECURITY DEFINER`, `set search_path = public`, validate inputs, check p
 | `admin_unassign_waiter(p_session_id)` | Session back to Unassigned (reason `manual`) |
 | `admin_upsert_waiter(p_waiter jsonb)`, `admin_set_waiter_on_duty(p_waiter_id, p_on_duty)`, `admin_delete_waiter(p_waiter_id)` | Waiter profile management. Deleting a waiter with open tables fails with `WAITER_HAS_OPEN_TABLES` (reassign first). Linking requires a member with role `waiter` not linked elsewhere |
 | `admin_preview_bill(p_session_id, p_discount_type, p_discount_value, p_apply_service_charge, p_packing_charge_paise)` | Returns computed totals without saving (uses the same pure calc function). For takeaway, a null packing charge means the restaurant's usual amount |
-| `admin_generate_bill(p_session_id, p_discount_type, p_discount_value, p_discount_reason, p_apply_service_charge, p_expected_grand_total_paise, p_packing_charge_paise)` | Locks session. Fails if any order is `pending_approval`, there are no billable items, or no waiter is assigned while the restaurant has at least one active waiter profile (`WAITER_REQUIRED`; never for takeaway). Computes totals (§11), assigns invoice number (locks counter row), inserts bill with snapshots, snapshots the waiter, session → `billed`, table becomes free, waiter assignment ends (`billed`) so the waiter is available again. Returns bill id |
-| `admin_record_payment(p_bill_id, p_payments jsonb)` | Payments array of {mode, amount_paise, reference}. Sum must equal grand total (MVP) → `payment_status = paid`. Split payments allowed only if plan feature `split_payments` |
+| `admin_generate_bill(p_session_id, p_discount_type, p_discount_value, p_discount_reason, p_apply_service_charge, p_expected_grand_total_paise, p_packing_charge_paise)` | Locks session. Fails if any order is `pending_approval`, there are no billable items, or no waiter is assigned while the restaurant has at least one active waiter profile (`WAITER_REQUIRED`; never for takeaway). Computes totals (§11), assigns invoice number (locks counter row), inserts bill with snapshots, snapshots the waiter, session → `billed`, table becomes free, waiter assignment ends (`billed`) so the waiter is available again. Last, a table's bill with dishes from 2 to 50 phones is split by dishes, on plans with `split_payments`; should that fail, the bill is made without it. Returns bill id |
+| `admin_record_payment(p_bill_id, p_payments jsonb)` | Payments array of {mode, amount_paise, reference}. Sum must equal what is still due: the grand total, less any shares received (`PAYMENT_MISMATCH`, DETAIL = what is due) → `payment_status = paid`. Split payments allowed only if plan feature `split_payments` |
+| `admin_split_bill(p_bill_id, p_mode, p_people)` | Splits an unpaid bill by `dishes` or `equal` between 2 to 20 people, or `none` to stop. Once a share is received only `equal` is left, and it divides what is still due (`SPLIT_LOCKED`). Needs plan feature `split_payments`. Like the five below it locks the bill first, isn't for a support session and, all but `admin_close_split`, is audit logged (docs/DECISIONS.md P11-23) |
+| `admin_move_split_dishes(p_bill_id, p_dishes jsonb)` | [{order_item_id, share_number}]: each dish to a share, to a new one (a number not in use) or, with null, shared by all. Before the first share is received |
+| `admin_move_split_share(p_bill_id, p_share_number)` | For a guest who left. Before the first receipt the share's dishes become shared by all (or the bill is divided equally again); after it, its amount goes in equal parts to the shares that still have something to pay |
+| `admin_close_split(p_bill_id)` | Guests may no longer change the split. Before the shares are printed |
+| `admin_receive_share(p_bill_id, p_share_number, p_amount_paise, p_mode, p_reference)` | One payment for the share's full amount, which has to be the one the screen showed (`SPLIT_CHANGED`). A second press is refused (`SHARE_RECEIVED`). The last one turns the bill `paid` |
+| `admin_undo_share_payment(p_bill_id, p_payment_id)` | The payment of a share becomes `is_void` while the bill is part paid. Once it is paid, only voiding the bill corrects a payment (`SPLIT_PAID`) |
 | `admin_void_bill(p_bill_id, p_reason, p_reopen boolean)` | Bill → `void`, its payments `is_void = true`. If `p_reopen` and within `reopen_window_minutes` of `generated_at` and the table has no open session: session → `open` again and the previous waiter is re-assigned if still available (otherwise Unassigned). A takeaway order has no table to wait for and is back on the board, handed over or not. Invoice number is never reused |
 | `admin_increment_print_count(p_bill_id)` | |
 | `admin_create_staff(...)`, `admin_update_staff(...)`, `admin_deactivate_staff(...)` | Called from server actions that also use the Supabase Admin API to create/update auth users (§9.5). Owner manages managers; manager manages waiter/kitchen only. Enforces `max_staff`. `admin_update_staff` also sets `ui_lang` (audited) |
@@ -958,6 +978,18 @@ Colour is never the only signal: every status also has a text label and an icon 
 - Service charge is applied only if enabled in settings and ticked on the bill. The box starts unticked, with "Tick it only if the guest agrees." under it: consumer-protection guidelines in India treat service charge as voluntary and don't allow adding it by default (docs/DECISIONS.md P11-21). When applied, the bill labels it "Service charge (optional)".
 - A takeaway bill needs no waiter, never adds a service charge and doesn't ask about dishes not served yet. It can add a **packing charge**: one amount for the order, filled in from Settings, which whoever makes the bill can change or clear (docs/DECISIONS.md P11-22).
 - A voided bill keeps its invoice number (marked VOID in Total Orders); a regenerated bill gets a new number.
+
+**Splitting a bill** (plan feature `split_payments`, a table's bill only; docs/DECISIONS.md P11-23). The bill stays one invoice, paid in shares (amounts: §11.4):
+
+- **Two ways:** by dishes, where each phone pays for what it ordered and an equal part of what is shared (a dish staff added is shared by all); or equally, between 2 to 20 people.
+- **When:** a bill with dishes from 2 to 50 phones is split by dishes as it is made. Any other waits for staff, or for a guest's **Split the bill**, which starts equally between 2. With one phone, guests aren't offered By dishes.
+- **Guests** change between the two ways and the number of people, share a dish they ordered with everyone or take it back, and stop a split a guest started. That ends when a guest presses **I've paid**, when staff print the shares, and when a share is received.
+- **Staff** (owner, manager) do all of that, move any dish to another share, a new one or to everyone, and move a whole share to the others when its guest left. They are asked first when a guest says they paid or the shares were printed.
+- **Once a share is received** no dish moves. Staff divide what is still due equally, move an unpaid share's amount to the others still to pay, receive the shares one by one, or take all that is left in one payment.
+- **Received** records one payment for a share's full amount, and never changes another share. When everything is in, the bill is Paid. A share of ₹0 has nothing to receive.
+- **Undo** takes a share's payment back while the bill is part paid; it stays in the list, marked undone. A paid bill is corrected only by voiding it.
+- **I've paid** is a note for staff, who check the money themselves. It is never a payment.
+- Collected plus unpaid is the total of the active bills: a part-paid bill counts for what is still due, and stays in the unpaid count and filter.
 
 ### 10.6 Restaurant access state
 
@@ -1077,7 +1109,19 @@ Footer: UPI QR (if enabled) with caption "Scan to pay ₹662 to <payee name>", f
 
 The guest's on-screen copy (§13.1 Orders page) is the customer copy without the UPI QR: a phone can't scan its own screen.
 
-UPI QR payload: `upi://pay?pa=<vpa>&pn=<url-encoded payee>&am=<rupees with 2 decimals>&cu=INR&tn=<url-encoded invoice number>`. Money goes directly to the restaurant; the app never confirms it — staff record payment manually.
+UPI QR payload: `upi://pay?pa=<vpa>&pn=<url-encoded payee>&am=<rupees with 2 decimals>&cu=INR&tn=<url-encoded invoice number>`. Money goes directly to the restaurant; the app never confirms it — staff record payment manually. A share's QR asks for that share's amount, and its note adds the share to the invoice number ("INV/2026-27/00042 Share 2"), so staff can tell the payments apart.
+
+### 11.4 Shares of a split bill
+
+One helper, `private.allocate_paise(total, weights)`, works out every amount: whole rupees in proportion to the weights, the rupees left over to the largest remainders, ties to the lowest share number, so the shares always add up to the total exactly. (In paise should a total ever have any.)
+
+```
+by dishes, K shares:  weight = K × own dishes + all shared dishes
+equally:              weight = 1
+share = grand_total × weight / Σ weights
+```
+
+Discount, service charge, tax and round-off follow in proportion, because only the grand total is shared out. What a guest sees adds up too: own dishes + part of the shared dishes + what came from a share moved to the others + one line, "Tax, discount and charges", for the rest. That line may be below zero, and is left out when it is nothing.
 
 ---
 
@@ -1089,6 +1133,7 @@ UPI QR payload: `upi://pay?pa=<vpa>&pn=<url-encoded payee>&am=<rupees with 2 dec
 - Show a connection indicator (Live / Reconnecting… / Offline) in the staff/admin header.
 - New order alert: on INSERT into `orders` → toast, highlight table, play a short chime. Browsers block autoplay, so show an "Enable sound" button once per device; remember the choice in `localStorage`.
 - Customers do **not** use Realtime: the orders page polls `customer_get_session` every 10 s while the tab is visible.
+- Shares and payments have no events of their own. Every change to them writes the bill, and an open bill page is drawn again once `bills.updated_at` is no longer the one it shows (docs/DECISIONS.md P11-23).
 - If Postgres Changes becomes a scaling bottleneck later, switch to Realtime Broadcast from DB triggers (log as future work).
 
 Target: a customer order appears on staff screens within 2 seconds under normal conditions.
@@ -1128,13 +1173,15 @@ Performance budget: server-rendered, minimal client JS, images lazy-loaded, firs
 - Cancel button only on this device's items that are still cancellable, with a live countdown.
 - "Order more" button → menu.
 - Session billed state: "Your bill has been generated. Please pay at the counter or to your server. Thank you!", then "Your bill": the customer copy of the bill (§11.3), as printed and in English. Once a payment is recorded the message becomes "Your bill is paid. Thank you for visiting!". Only a phone with a dish on that bill sees it, for up to an hour or until that phone orders again, which starts a new session; "Start a new order" opens the menu. A phone with no bill to show (it was voided, or none of the phone's dishes were billed) reads "Thank you for visiting! For any questions about your bill, please ask our staff." (docs/DECISIONS.md P11-1…P11-3).
+- **Your share**, a card above that bill while it is split (§10.5; docs/DECISIONS.md P11-23), in English and Hindi: the share's number and amount, **By dishes** and **Equally** (with the number of people) while guests may change them, the phone's dishes, each with **Share?** or **Take back**, its part of the shared ones and one line for the rest. Then the UPI ID and the amount, each with **Copy**, when the restaurant prints its UPI QR on bills, else "Pay your share at the counter or to your server."; and **I've paid ₹420**, with the share's amount in it. If the split changes after the guest pressed Copy, a line with the old and the new amount takes that button's place until the new one is copied, also after the page was loaded again. After that it says the staff will confirm it, then that they received it, then that the whole bill is paid. A phone without a share of its own sees the list of shares instead. A bill that isn't split has one quiet button, **Split the bill**, on plans with split payments. No QR, and no button that opens a UPI app.
 - Under the bill, "Save on WhatsApp" opens WhatsApp on the guest's phone with the bill's own link in the message.
 - Polls every 10 s while visible.
 
 **Bill page (`/t/<share_code>/bill`)**: a bill opened by its own link, on any phone (docs/DECISIONS.md P11-20)
 - Header: restaurant logo + name, as on the menu, without the table, the language switch and Call waiter.
+- While the bill is split and waits for money, "How the bill is split" above it: each share's number, amount and state, and the UPI ID with Copy (docs/DECISIONS.md P11-23). Nothing to change, and no "I've paid".
 - "Your bill", "Your bill is paid. Thank you for visiting!" once it is, the customer copy as on the orders page (it slides up once, like paper leaving a printer), and "This link works until 21 Jan 2027.", the last whole day it does.
-- English or Hindi as the phone chose on a menu; the bill itself in English. No cookie, no client code of its own, not for search engines. WhatsApp's preview shows "Your bill from <restaurant>", the invoice number and the total.
+- English or Hindi as the phone chose on a menu; the bill itself in English. No cookie, no client code of its own but that Copy button, not for search engines. WhatsApp's preview shows "Your bill from <restaurant>", the invoice number and the total.
 - Voided: "The restaurant cancelled this bill. Please ask them for the new one." and nothing of the bill.
 - A link that doesn't work gets a not-found page of its own: "This bill link doesn't work".
 
@@ -1181,15 +1228,18 @@ Navigation: Dashboard · Live orders · Billing · Total orders · Reports · Me
 - List of open sessions, tables and takeaway orders (table or token, opened at, items, running subtotal, unserved count, pending approvals).
 - Select a session → bill builder: assigned waiter (with Assign button if Unassigned — required before generating), line items (read-only here; removals happen via Remove dish / Delete order), discount control (none / flat ₹ / percent) with reason, service charge checkbox (if enabled in settings; it starts unticked, §10.5), live preview from `admin_preview_bill`. For takeaway: no waiter and no service charge, and a packing charge box filled with the usual amount.
 - "Generate bill" → confirmation → bill created → navigates to bill detail with **Print** and **Record payment**.
-- Record payment dialog: payment mode buttons (Cash, UPI, Card, Other), amount prefilled with grand total, optional reference; "Split payment" adds rows (plan feature). Cash mode shows a change calculator (amount received → change to return; not stored).
+- Under the open sessions, **Waiting for payment**: today's unpaid bills, those where a guest says they paid first, then the newest. Each has its table or token, number, what is due of the total, how many shares are in and which say paid, and a link to the bill. At most 30, then a link to Total orders filtered to unpaid. On every plan.
+- Record payment dialog: payment mode buttons (Cash, UPI, Card, Other), amount prefilled with the grand total, or what is still due on a part-paid bill, optional reference; "Split payment" adds rows (plan feature). Cash mode shows a change calculator (amount received → change to return; not stored).
 
-**Bill detail** (`/admin/bills/[billId]`): bill preview, status (Unpaid/Paid/Void), payments, audit trail, buttons: Print, WhatsApp (while the bill's link works; not in a support session), Record payment, Void bill (reason; option "Reopen table to add items" shown only when allowed), and Handed over for a takeaway order the guest hasn't got yet. WhatsApp opens a small dialog: the guest's mobile (optional), the message with the bill's link, Copy link, and Open WhatsApp, which opens the restaurant's own WhatsApp with the message filled in. The number stays in the browser (docs/DECISIONS.md P11-20).
+**Bill detail** (`/admin/bills/[billId]`): bill preview, status (Unpaid/Part paid/Paid/Void), shares, payments, audit trail, buttons: Print, WhatsApp (while the bill's link works; not in a support session), Record payment, Void bill (reason; option "Reopen table to add items" shown only when allowed), and Handed over for a takeaway order the guest hasn't got yet. WhatsApp opens a small dialog: the guest's mobile (optional), the message with the bill's link, Copy link, and Open WhatsApp, which opens the restaurant's own WhatsApp with the message filled in. The number stays in the browser (docs/DECISIONS.md P11-20). The void dialog says how much was received, when something was, and to give it back or record it again on the new bill.
+
+**Shares** on the bill detail (docs/DECISIONS.md P11-23), first in the right column and above the preview on small screens: what is due of the total, By dishes and Equally, then one row a share with its dishes, amount and state (Not paid, Says paid 8:42 pm, Received · UPI). **QR** opens the share's own code large, **Received** a small box (mode with UPI chosen, reference, the change for cash), **Undo** takes a payment back, and a menu moves the share to the others. Below: **Move dishes**, **Print shares**, **Don't split**. After the first receipt By dishes, Move dishes and Don't split are gone, and **Divide the rest equally** is there instead. An unpaid table bill without a split has a small "Split the bill" box there instead. The page follows guests and other screens by itself; the payments and the history name the share. Support sessions only read it, and Starter has none of it.
 
 **Print** (`/admin/bills/[billId]/print`): see §15.
 
 **Total orders** (the user's "Total Orders" section)
 - Summary strip for the selected range: bills count, orders (rounds) count, items served, gross sales, discounts, tax, net collected, unpaid bills count.
-- Table of billed sessions: invoice number, table, waiter, opened → billed time, duration, items, grand total, payment status & mode, generated by. Void bills shown with a VOID tag (filter to hide/show).
+- Table of billed sessions: invoice number, table, waiter, opened → billed time, duration, items, grand total, payment status & mode (a part-paid bill says so, and what is due), generated by. Void bills shown with a VOID tag (filter to hide/show).
 - Takeaway bills and their total have a line of their own when there are any.
 - Filters: date range (Today default, business-day aware), type (dine-in or takeaway), table, waiter, payment status, payment mode, search by invoice number.
 - Row → bill detail (reprint, record payment, void).
@@ -1350,6 +1400,7 @@ Plan prices and the setup fee are before GST, in whole rupees; every payment to 
 
 - **Bill print page** `/admin/bills/[billId]/print`: standalone layout (no app chrome), print CSS with `@page { size: 80mm auto; margin: 0 }` (or 58mm per settings), body width 72 mm / 48 mm printable area, system fonts, 11–12 px body, bold large grand total, dashed separators, black only. Auto-open the print dialog on load (`window.print()`), then call `admin_increment_print_count`.
 - "Customer copy" by default; optional "Office copy" toggle shows discount reason and generated-by.
+- **Print shares** (`?shares=1`, from the bill's Shares section, which first closes the split for guests): the customer copy with the shares in place of its one QR, each with its number, dishes, amount and its own QR; one already received says so. Only while the bill waits for money, otherwise it goes back to the bill. The ordinary print stays as it is, but on a part-paid bill its QR, like the one on the bill's page, asks for "the remaining ₹820" (docs/DECISIONS.md P11-23).
 - Must render correctly on common 80 mm and 58 mm thermal printers installed as system printers on Windows (user sets paper size in driver). Add a "Test print" button in Bill settings that prints a sample bill.
 - Also printable on A4 (fallback layout via `@media print` when paper setting is A4 — optional, log if skipped).
 - **Kitchen order tickets (KOT)**: out of scope for the web MVP; planned with the Capacitor staff app and Bluetooth ESC/POS printing (§22).
@@ -1394,7 +1445,7 @@ Typography: **Noto Sans** (with Noto Sans Devanagari for Hindi in Phase 9) via `
 
 Layout: customer — single column, max width 560 px, left-aligned text; staff board — responsive grid of table cards (min 160 px wide); kitchen view — three columns from 768 px, one swipeable column at a time on phones; admin and platform — left sidebar navigation from 1024 px (a menu sheet below) + content area, tables for data that scroll sideways in a focusable region on narrow screens (docs/DECISIONS.md B-6). Touch targets in the panel headers, the worker panel and the customer menu are at least 44 px. In the admin forms what is typed starts at the left, numbers too; a box for a short value (an amount, a rate, a licence number) is short, and the Settings forms are at most 768 px wide, so no box crosses a wide screen.
 
-Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), the bill sliding up once on its own link (P11-20), and for takeaway the token popping in once after ordering and a new card sliding in (P11-22). Respect `prefers-reduced-motion`.
+Motion: only in response to actions (drawer open, status change pulse ~300 ms) plus a single subtle pulse on "Needs approval" badges, the installed app's launch-screen zoom once the page has loaded (docs/DECISIONS.md P11-4), the bill sliding up once on its own link (P11-20), for takeaway the token popping in once after ordering and a new card sliding in (P11-22), and on a split bill an amount fading over when the split changes and a tick drawing itself when a share is received (P11-23). Respect `prefers-reduced-motion`.
 
 ### 16.3 Quality floor
 
@@ -1661,7 +1712,7 @@ Acceptance:
 
 | Item | Choice |
 |---|---|
-| App hosting | A Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-172); Vercel until the move of December 2026, retired after it (VPS-166) |
+| App hosting | A Node server (the Docker image) on a shared VPS in Mumbai behind Cloudflare, chosen and logged as docs/DECISIONS.md VPS-1 (the compose kit: VPS-31 to VPS-173); Vercel until the move of December 2026, retired after it (VPS-166) |
 | Database | Production on self-hosted Supabase (release v0.8.4) on that VPS, with nightly encrypted backups, each sealed with a signature only the backup's key can make, the write-ahead log shipped to the bucket every minute so the database can be rewound to any minute of the last 14 days (a point-in-time recovery), and a monthly restore test and recovery drill (docs/DECISIONS.md VPS-1, VPS-34, VPS-40, VPS-43); staging on its hosted Supabase project. Hosted production, the database until the move, is retired (VPS-166) |
 | Region | Mumbai for both the VPS and the hosted staging project, and the encrypted backups in Cloudflare R2's Asia-Pacific location, outside India (docs/DECISIONS.md VPS-156) |
 | Domains | `menumesh.in` for the app (not `app.<domain>`), `api.menumesh.in` for production's Supabase, and `staging.menumesh.in` for staging; QR codes use `NEXT_PUBLIC_APP_URL` — print QR codes for real restaurants **only once production is live on `menumesh.in`** |
@@ -1788,7 +1839,7 @@ Clean, printed, flat menus photographed straight on read well; the usual failure
 | Trial | 14 days on Growth plan |
 | Grace period | 7 days, restriction at next business-day start |
 | GST default for new restaurants | `none` until the owner configures it |
-| Payment for split bills | Split by payment mode (one bill, several payments); splitting one table into separate bills is future work |
+| Payment for split bills | One bill, paid by several payment modes or in shares, by dishes or equally (§10.5); splitting one table into separate bills is future work |
 | Staff login | Restaurant code + username + password |
 | Languages | English first; Hindi customer UI in Phase 9 |
 | "Add or delete dishes" (worker panel) | Means dishes within a table's orders; editing the menu stays with manager/owner |

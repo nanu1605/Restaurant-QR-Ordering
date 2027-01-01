@@ -332,7 +332,12 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
-  One exception when going back to `v1.5.0` or older: it has no takeaway (docs/DECISIONS.md P11-22).
+  One exception when going back to `v1.6.0` or older: it doesn't know shares (docs/DECISIONS.md
+  P11-23). A bill with only some of its shares received says Unpaid there, and its payment box asks for
+  the whole total, which the database refuses: only the rest is due. Receive the rest before going
+  back, or void that bill, reopen the table and bill it again, or wait for a newer build. Bills with
+  nothing received, and paid ones, work as before.
+  Another when going back to `v1.5.0` or older: it has no takeaway (docs/DECISIONS.md P11-22).
   Orders with a token stay in the database, but that build lists them only under Billing, as
   "Takeaway 23"; the boards and the kitchen don't show them. Their bills have the right total, with
   the packing charge in it but no line that says so. Restaurants that use takeaway have to finish
@@ -933,7 +938,7 @@ shared server (VPS), The server rehearsal and the cut-over, part 6; docs/DECISIO
 
 Both web apps and production's Supabase run on one shared server, a Hostinger KVM 4 in Mumbai, as
 the compose project `menumesh` in `/srv/menumesh`, behind the server's one Caddy and Cloudflare
-(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-172 for the kit). The server team's host
+(docs/DECISIONS.md VPS-1, VPS-24, and VPS-31 to VPS-173 for the kit). The server team's host
 scripts check and run everything: `app-apply` checks a file and installs it, `app-compose` runs
 Compose for the project, `app-deploy` deploys one image, and `hostwatch` watches and alerts.
 `deploy/vps/` holds every file MenuMesh brings, and its README says what goes where. The server
@@ -2154,7 +2159,7 @@ Then, in order:
    staging's heartbeat monitors quiet. Then hostwatch's daily digest line
    `lines (24 h, against budget): … menumesh <n>/45000 …` goes to the server team's chat. The three
    budgets, the server team's 30,000, the edge's 10,000 (the host's lines included) and MenuMesh's
-   45,000 (Caddy's lines for its hosts included), fill the journal's 24G for its 187 days exactly,
+   45,000 (Caddy's lines for its hosts included), fill the journal's 48G for its 373 days exactly,
    with no margin, so they are set again from real counts: these, and production's after its first
    week (part 4, step 9), as staging's alone understate production.
 
@@ -2341,7 +2346,10 @@ The owner's cleanup, once the retirement is on `main` (from 15 Dec 2026; done 16
      prints the two references, `prod-vX.Y.Z@sha256:<digest>` and `migrate-<sha>@sha256:<digest>`,
      then a `sudo app-deploy menumesh production …` line that gives no token: run as it is, it fails
      at the pull of images not yet on the server and writes a `FAILED` line in `deploys.log`
-     (521411e:docker/host/app-deploy:89-94, 218-226, 256-263). The line to run is step 2's.
+     (521411e:docker/host/app-deploy:89-94, 218-226, 256-263). The line to run is step 2's. While
+     the images are public, as they were for `v1.6.0` (docs/DECISIONS.md VPS-173), the summary's
+     line works as it is, after `sudo -v`, and needs no token; if a pull is refused, nothing is
+     switched, and step 2's lines are the way.
   2. On the server, with a new GitHub token as in First install, step 18 (a classic token with
      `read:packages` alone and a short expiry, 7 days at most, deleted on GitHub once the deploy is
      done, and after a failed one too), pasted at the prompt and never on the command line. The
@@ -3772,8 +3780,10 @@ restore lists nothing.
 
 ### Logs and alerts (VPS)
 
-Every container logs to journald, the server's default, and the journal keeps a line 180 to 187
-days, which the privacy text must say.
+Every container logs to journald, the server's default, and since 1 January 2027 the journal keeps
+a line 366 to 373 days (docs/DECISIONS.md VPS-173; 180 to 187 before). The privacy text must say
+how long: its 180 to 187 days, one year from May 2027, holds until then, as the oldest line, of 11
+November 2026, passes 187 days only in mid-May.
 
 ```sh
 sudo journalctl COM_DOCKER_COMPOSE_PROJECT=menumesh --since -1h -o cat --no-pager
@@ -4199,7 +4209,7 @@ sudo app-compose menumesh exec -T db psql -U supabase_admin -d postgres -c "dele
 
 It prints `DELETE 1` when the lost answer had made the login, and `DELETE 0` when it had not, or
 once anyone has joined. Unlike step 2's commands, its command line, with the email in it, stays in
-sudo's journal for up to 187 days, and it is needed only after a lost answer.
+sudo's journal for up to 373 days, and it is needed only after a lost answer.
 
 **On hosted Supabase**, which only staging still uses (hosted production went with the Vercel
 parts: The shared server (VPS), The server rehearsal and the cut-over, part 6), a login added in

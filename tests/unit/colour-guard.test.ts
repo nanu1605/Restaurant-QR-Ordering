@@ -13,12 +13,14 @@ const FIXED =
   /\b(?:bg|text|border|ring|fill|stroke|outline|divide|from|to|via|shadow|decoration|accent|caret|placeholder)-(?:white|black|(?:stone|gray|zinc|slate|neutral|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})(?:\/\d+)?\b|-\[#[0-9a-f]{3,8}\]/gi;
 
 const ALLOWED: Record<string, string[]> = {
-  // Paper: bills (printed and the guest's copy), QR sheets, the authenticator QR, the logo preview
-  // and the signature image's (drawn on an invoice's white page).
+  // Paper: bills (printed and the guest's copy), a share's UPI QR, QR sheets, the authenticator QR,
+  // the logo preview and the signature image's (drawn on an invoice's white page).
   'app/admin/(panel)/tables/print/page.tsx': ['bg-white'],
   'app/admin/(print)/layout.tsx': ['bg-white'],
   'features/billing/components/bill-document.tsx': ['bg-white', 'text-black', 'border-black'],
+  'features/billing/components/bill-shares.tsx': ['bg-white'],
   'features/billing/components/printable-bill.tsx': ['bg-white'],
+  'features/billing/components/printed-shares.tsx': ['border-black'],
   'features/invoices/components/signature-image-field.tsx': ['bg-white'],
   'features/ordering/components/customer-bill.tsx': ['bg-white'],
   'features/platform/components/mfa-forms.tsx': ['bg-white'],

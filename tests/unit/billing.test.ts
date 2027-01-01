@@ -577,6 +577,8 @@ describe('bill parsers', () => {
           waiting: 0,
         },
       ],
+      unpaid: [],
+      unpaidTotal: 0,
     });
 
     const common = {

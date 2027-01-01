@@ -1,17 +1,18 @@
 # Build plan: WhatsApp bill, takeaway, kitchen tickets, fair split
 
 Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is in
-production since v1.5.0, that morning. Build 2 was built that day too (P11-22) and waits for its
-release. Nothing else gets built until the owner says so.
+production since v1.5.0, that morning. Build 2 was built that day too (P11-22) and is in production
+since v1.6.0, 1 January 2027. Build 4 was built on 1 January 2027 (P11-23), before build 3, and waits
+for its release. Nothing else gets built until the owner says so.
 
 ## Order of work
 
 | #   | Build           | What restaurants get first                                                                | My build time                      | Plans (suggested) | Outside cost                                                                             |
 | --- | --------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- |
 | 1   | WhatsApp bill   | The bill as a private link, sent from the restaurant's own WhatsApp or saved by the guest | done in about 1¼ hours             | All               | None                                                                                     |
-| 2   | Takeaway        | Counter orders with token numbers, through kitchen and billing                            | 4 to 6 hours                       | All               | None                                                                                     |
+| 2   | Takeaway        | Counter orders with token numbers, through kitchen and billing                            | built                              | All               | None                                                                                     |
 | 3   | Kitchen tickets | Tickets (KOT) print by themselves, by kitchen station                                     | 3 to 4 hours, after a printer test | Growth, Pro       | None with the two test printers already used for bills; new ones about ₹6,000 to ₹11,500 |
-| 4   | Fair split      | Each phone sees its own share; staff tick off each payment                                | 3 to 4 hours                       | Growth, Pro       | None                                                                                     |
+| 4   | Fair split      | Each phone sees its own share; staff tick off each payment                                | built                              | Growth, Pro       | None                                                                                     |
 
 The times include tests and one review, and are judged by build 1. They leave out waiting for
 answers, GitHub's checks and releases.
@@ -150,6 +151,8 @@ take up to 28 days.
 
 ## 4. Fair split
 
+Built on 1 January 2027 (docs/DECISIONS.md P11-23).
+
 **First version**
 
 - After billing, every phone that ordered sees **Your share**: its own dishes plus an equal part of
@@ -164,6 +167,7 @@ take up to 28 days.
   and press **Received**. The bill turns Paid when every share is in.
 - If someone leaves, the bill shows what is still due. Staff move that share to the others or take
   cash.
+- Billing lists today's bills still waiting for payment, those where a guest says they paid first.
 
 **Why there is no button that opens the UPI app:** in a test published on 17 December 2026, Google
 Pay, PhonePe, Paytm, BHIM and Amazon Pay on Android refused payments started from a web page to a
@@ -174,20 +178,28 @@ is out, splitting it takes a credit note.
 
 **What changes inside**
 
-- A new table for shares: the bill, share number, phone, dishes, amount, state. A payment can belong
-  to a share.
-- Today a payment must cover the full bill in one go. A "part paid" state is added, and every total
-  that reads payments is checked: Total orders, reports, the platform's numbers.
+- Two new tables: the shares (the bill, share number, amount, what the guest said) and whose each dish
+  is. No phone is stored with a share, only its number. A payment can belong to a share.
+- A payment used to cover the full bill in one go. "Part paid" is now worked out from what was
+  received, not stored, and every total that reads payments was checked: Total orders, reports, the
+  platform's numbers.
 - Once one share is received the split is locked; only the rest can be divided again.
 - It uses the plan feature "Split payments", which Growth and Pro already have.
 - One review, since it is all about money.
+
+**Chosen by the owner on 1 January 2027:** the guest's share as a card above the bill, guests and staff
+may both change the split until the first share is received, a list on the bill page with each share's
+QR on tap, and today's look with a little motion.
+
+**Left out on purpose:** one person paying two shares (staff receive both); sharing a dish between only
+some of the guests; splitting the quantity of one line.
 
 **Later:** payments that confirm themselves through the restaurant's own gateway account (Cashfree
 publishes 1.95%); separate GST bills for one table.
 
 ## Questions for the owner
 
-1. Is the order of 2 to 4 right?
+1. Is the order of 2 to 4 right? Takeaway and fair split came first; kitchen tickets are left.
 2. Who makes the bill at a takeaway counter? Built as suggested: owner and manager logins only, with a
    cashier login when a restaurant asks.
 3. Packing charge: answered on 23 December 2026, one amount per order that staff can change.

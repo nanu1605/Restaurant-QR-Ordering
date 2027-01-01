@@ -12,11 +12,18 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { Constants } from '@/types/database';
 
 import { canChoose } from './addons';
+import { dishName } from './format';
 import { getLang } from './lang';
 import { QR_TOKEN_PATTERN } from './limits';
 import { localName } from './localize';
 import type { Lang } from './strings';
-import type { CustomerAddonGroup, CustomerSessionView, CustomerTable } from './types';
+import type {
+  CustomerAddonGroup,
+  CustomerSessionView,
+  CustomerSplit,
+  CustomerTable,
+  GuestShare,
+} from './types';
 
 /**
  * Customer reads (spec §9.2): the server calls the customer_* functions with the
@@ -83,6 +90,42 @@ const tableJson = z.object({
   session: z.object({ order_count: z.number().int() }).nullable(),
 });
 
+const shareJson = z.object({
+  number: z.number().int(),
+  amount_paise: z.number().int(),
+  state: z.enum(['unpaid', 'claimed', 'received']),
+});
+
+const splitJson = z.object({
+  mode: z.enum(['dishes', 'equal']).nullable(),
+  can_change: z.boolean(),
+  can_stop: z.boolean(),
+  by_dishes: z.boolean(),
+  people: z.number().int(),
+  mine: shareJson
+    .extend({
+      claimed_paise: z.number().int().nullable(),
+      shared_paise: z.number().int(),
+      moved_paise: z.number().int(),
+      dishes: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          name_hi: z.string().nullish(),
+          variant: z.string().nullable(),
+          addons: z.array(z.string()),
+          quantity: z.number().int(),
+          total_paise: z.number().int(),
+          shared: z.boolean(),
+          ordered_here: z.boolean(),
+        }),
+      ),
+    })
+    .nullable(),
+  shares: z.array(shareJson).nullable(),
+  upi_id: z.string().nullable(),
+});
+
 const sessionJson = z.object({
   now: z.string(),
   timezone: z.string(),
@@ -90,6 +133,7 @@ const sessionJson = z.object({
   access_state: z.enum(['full', 'read_only']),
   last_session_billed: z.boolean(),
   bill: z.unknown().nullable(),
+  split: splitJson.nullish(),
   session: z
     .object({
       opened_at: z.string(),
@@ -136,7 +180,41 @@ const billLinkJson = z.object({
   cancelled: z.boolean(),
   bill: z.unknown(),
   print: z.unknown(),
+  split: z.object({ shares: z.array(shareJson), upi_id: z.string().nullable() }).nullish(),
 });
+
+const toShare = (share: z.infer<typeof shareJson>): GuestShare => ({
+  number: share.number,
+  amountPaise: share.amount_paise,
+  state: share.state,
+});
+
+function toSplit(split: z.infer<typeof splitJson>, lang: Lang): CustomerSplit {
+  const { mine } = split;
+  return {
+    mode: split.mode,
+    canChange: split.can_change,
+    canStop: split.can_stop,
+    byDishes: split.by_dishes,
+    people: split.people,
+    mine: mine && {
+      ...toShare(mine),
+      claimedPaise: mine.claimed_paise,
+      sharedPaise: mine.shared_paise,
+      movedPaise: mine.moved_paise,
+      dishes: mine.dishes.map((dish) => ({
+        id: dish.id,
+        name: dishName({ ...dish, name: localName(dish.name, dish.name_hi, lang).name }),
+        quantity: dish.quantity,
+        totalPaise: dish.total_paise,
+        shared: dish.shared,
+        orderedHere: dish.ordered_here,
+      })),
+    },
+    shares: split.shares && split.shares.map(toShare),
+    upiId: split.upi_id,
+  };
+}
 
 export function toCustomerTable(json: unknown, lang: Lang = 'en'): CustomerTable {
   const data = tableJson.parse(json);
@@ -220,6 +298,7 @@ export function toCustomerSession(json: unknown, lang: Lang = 'en'): CustomerSes
       invoiceNumber: bill.bill.invoiceNumber,
       paid: bill.bill.paymentStatus === 'paid',
     },
+    split: data.split ? toSplit(data.split, lang) : null,
     rounds:
       data.session?.rounds.map((round) => ({
         id: round.id,
@@ -257,6 +336,8 @@ export type BillLink = {
   validUntil: string;
   /** The customer copy, or null once the restaurant has voided the bill. */
   bill: PrintableBill | null;
+  /** Its shares, while it is split and waits for money (docs/DECISIONS.md P11-23). */
+  split: { shares: GuestShare[]; upiId: string | null } | null;
 };
 
 export function toBillLink(json: unknown): BillLink {
@@ -272,6 +353,7 @@ export function toBillLink(json: unknown): BillLink {
     timezone: data.timezone,
     validUntil: data.valid_until,
     bill: data.cancelled ? null : parsePrintableBill(data),
+    split: data.split ? { shares: data.split.shares.map(toShare), upiId: data.split.upi_id } : null,
   };
 }
 

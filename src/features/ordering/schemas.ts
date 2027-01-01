@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { MAX_PEOPLE, MIN_PEOPLE } from '@/features/billing/split-limits';
+
 import {
   IDEMPOTENCY_KEY_PATTERN,
   MAX_LINE_NOTE,
@@ -37,6 +39,18 @@ export const placeOrderSchema = z.object({
 });
 
 export type PlaceOrderInput = z.input<typeof placeOrderSchema>;
+
+/** How a guest wants the bill split (docs/DECISIONS.md P11-23). */
+export const splitChoiceSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('dishes') }),
+  z.object({
+    mode: z.literal('equal'),
+    people: z.number().int().min(MIN_PEOPLE).max(MAX_PEOPLE),
+  }),
+  z.object({ mode: z.literal('none') }),
+]);
+
+export type SplitChoice = z.input<typeof splitChoiceSchema>;
 
 /** The payload customer_place_order expects. */
 export function toOrderItemsPayload(lines: z.output<typeof orderLineSchema>[]) {

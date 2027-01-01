@@ -244,6 +244,7 @@ export type Database = {
           recorded_by: string | null
           reference: string | null
           restaurant_id: string
+          share_id: string | null
           updated_at: string
         }
         Insert: {
@@ -256,6 +257,7 @@ export type Database = {
           recorded_by?: string | null
           reference?: string | null
           restaurant_id: string
+          share_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -268,6 +270,7 @@ export type Database = {
           recorded_by?: string | null
           reference?: string | null
           restaurant_id?: string
+          share_id?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -280,6 +283,122 @@ export type Database = {
           },
           {
             foreignKeyName: "bill_payments_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bill_payments_share_fkey"
+            columns: ["restaurant_id", "bill_id", "share_id"]
+            isOneToOne: false
+            referencedRelation: "bill_shares"
+            referencedColumns: ["restaurant_id", "bill_id", "id"]
+          },
+        ]
+      }
+      bill_share_items: {
+        Row: {
+          bill_id: string
+          created_at: string
+          id: string
+          order_item_id: string
+          restaurant_id: string
+          share_number: number | null
+          updated_at: string
+        }
+        Insert: {
+          bill_id: string
+          created_at?: string
+          id?: string
+          order_item_id: string
+          restaurant_id: string
+          share_number?: number | null
+          updated_at?: string
+        }
+        Update: {
+          bill_id?: string
+          created_at?: string
+          id?: string
+          order_item_id?: string
+          restaurant_id?: string
+          share_number?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bill_share_items_restaurant_id_bill_id_fkey"
+            columns: ["restaurant_id", "bill_id"]
+            isOneToOne: false
+            referencedRelation: "bills"
+            referencedColumns: ["restaurant_id", "id"]
+          },
+          {
+            foreignKeyName: "bill_share_items_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bill_share_items_restaurant_id_order_item_id_fkey"
+            columns: ["restaurant_id", "order_item_id"]
+            isOneToOne: false
+            referencedRelation: "order_items"
+            referencedColumns: ["restaurant_id", "id"]
+          },
+        ]
+      }
+      bill_shares: {
+        Row: {
+          amount_paise: number
+          bill_id: string
+          claimed_at: string | null
+          claimed_paise: number | null
+          created_at: string
+          id: string
+          moved_paise: number
+          restaurant_id: string
+          share_number: number
+          shared_paise: number
+          updated_at: string
+        }
+        Insert: {
+          amount_paise: number
+          bill_id: string
+          claimed_at?: string | null
+          claimed_paise?: number | null
+          created_at?: string
+          id?: string
+          moved_paise?: number
+          restaurant_id: string
+          share_number: number
+          shared_paise?: number
+          updated_at?: string
+        }
+        Update: {
+          amount_paise?: number
+          bill_id?: string
+          claimed_at?: string | null
+          claimed_paise?: number | null
+          created_at?: string
+          id?: string
+          moved_paise?: number
+          restaurant_id?: string
+          share_number?: number
+          shared_paise?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bill_shares_restaurant_id_bill_id_fkey"
+            columns: ["restaurant_id", "bill_id"]
+            isOneToOne: false
+            referencedRelation: "bills"
+            referencedColumns: ["restaurant_id", "id"]
+          },
+          {
+            foreignKeyName: "bill_shares_restaurant_id_fkey"
             columns: ["restaurant_id"]
             isOneToOne: false
             referencedRelation: "restaurants"
@@ -320,6 +439,9 @@ export type Database = {
           session_id: string
           sgst_paise: number
           share_code: string
+          split_by_guest: boolean
+          split_closed_at: string | null
+          split_mode: string | null
           status: Database["public"]["Enums"]["bill_status"]
           subtotal_paise: number
           table_label_snapshot: string
@@ -365,6 +487,9 @@ export type Database = {
           session_id: string
           sgst_paise?: number
           share_code?: string
+          split_by_guest?: boolean
+          split_closed_at?: string | null
+          split_mode?: string | null
           status?: Database["public"]["Enums"]["bill_status"]
           subtotal_paise: number
           table_label_snapshot: string
@@ -410,6 +535,9 @@ export type Database = {
           session_id?: string
           sgst_paise?: number
           share_code?: string
+          split_by_guest?: boolean
+          split_closed_at?: string | null
+          split_mode?: string | null
           status?: Database["public"]["Enums"]["bill_status"]
           subtotal_paise?: number
           table_label_snapshot?: string
@@ -4458,6 +4586,7 @@ export type Database = {
         Returns: Json
       }
       admin_billing_sessions: { Args: never; Returns: Json }
+      admin_close_split: { Args: { p_bill_id: string }; Returns: Json }
       admin_create_category: { Args: { p_name: string }; Returns: string }
       admin_create_staff: {
         Args: { p_actor_user_id: string; p_payload: Json }
@@ -4516,6 +4645,14 @@ export type Database = {
         }[]
       }
       admin_list_support_requests: { Args: never; Returns: Json }
+      admin_move_split_dishes: {
+        Args: { p_bill_id: string; p_dishes: Json }
+        Returns: Json
+      }
+      admin_move_split_share: {
+        Args: { p_bill_id: string; p_share_number: number }
+        Returns: Json
+      }
       admin_onboarding: { Args: never; Returns: Json }
       admin_preview_bill: {
         Args: {
@@ -4530,6 +4667,16 @@ export type Database = {
       admin_reactivate_staff: {
         Args: { p_member_id: string }
         Returns: undefined
+      }
+      admin_receive_share: {
+        Args: {
+          p_amount_paise: number
+          p_bill_id: string
+          p_mode: string
+          p_reference?: string
+          p_share_number: number
+        }
+        Returns: Json
       }
       admin_record_cancel_reason: {
         Args: { p_detail?: string; p_reason: string }
@@ -4570,12 +4717,20 @@ export type Database = {
         Args: { p_on_duty: boolean; p_waiter_id: string }
         Returns: undefined
       }
+      admin_split_bill: {
+        Args: { p_bill_id: string; p_mode: string; p_people?: number }
+        Returns: Json
+      }
       admin_start_screenshot_upload: {
         Args: { p_extension: string }
         Returns: string
       }
       admin_total_orders: { Args: { p_filters: Json }; Returns: Json }
       admin_unassign_waiter: { Args: { p_session_id: string }; Returns: Json }
+      admin_undo_share_payment: {
+        Args: { p_bill_id: string; p_payment_id: string }
+        Returns: Json
+      }
       admin_update_category: {
         Args: { p_category_id: string; p_patch: Json }
         Returns: undefined
@@ -4663,6 +4818,14 @@ export type Database = {
         }
         Returns: Json
       }
+      customer_claim_share: {
+        Args: {
+          p_amount_paise: number
+          p_device_id: string
+          p_qr_token: string
+        }
+        Returns: Json
+      }
       customer_create_service_request: {
         Args: { p_device_id: string; p_qr_token: string; p_type: string }
         Returns: Json
@@ -4680,6 +4843,24 @@ export type Database = {
           p_items: Json
           p_lang?: string
           p_note?: string
+          p_qr_token: string
+        }
+        Returns: Json
+      }
+      customer_share_dish: {
+        Args: {
+          p_device_id: string
+          p_order_item_id: string
+          p_qr_token: string
+          p_shared: boolean
+        }
+        Returns: Json
+      }
+      customer_split_bill: {
+        Args: {
+          p_device_id: string
+          p_mode: string
+          p_people?: number
           p_qr_token: string
         }
         Returns: Json

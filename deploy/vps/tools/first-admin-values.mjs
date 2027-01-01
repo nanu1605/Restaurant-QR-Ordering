@@ -2,7 +2,7 @@
  * The values file of the first platform admin's tool (first-admin.mjs, beside this one): two lines
  * that set its FIRST_ADMIN_EMAIL and FIRST_ADMIN_NAME, put in front of the tool on its stdin on the
  * server, so that the email and the name are on no command line there (sudo's journal keeps one up
- * to 187 days), in no shell's history and in no process list. The owner runs it on their own
+ * to 373 days), in no shell's history and in no process list. The owner runs it on their own
  * machine with Node 24 (Windows with Git Bash or PowerShell, or any other system), its output piped
  * straight to the server by an ssh that asks nothing (its key in the agent, BatchMode on), as this
  * file reads the terminal:
