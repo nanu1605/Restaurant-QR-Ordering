@@ -5,11 +5,13 @@ import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { recordPayment } from '@/features/billing/actions';
 import type { BillShare, BillSplit, SplitDish, TotalOrders } from '@/features/billing/bill';
 import { BillAuditTrail, BillStatusBadge } from '@/features/billing/components/bill-activity';
 import { BillShares } from '@/features/billing/components/bill-shares';
 import { BillWatch } from '@/features/billing/components/bill-watch';
 import { PrintedShares } from '@/features/billing/components/printed-shares';
+import { RecordPaymentDialog } from '@/features/billing/components/record-payment-dialog';
 import { TotalOrdersResults } from '@/features/billing/components/total-orders-view';
 import { UnpaidBills } from '@/features/billing/components/unpaid-bills';
 import { VoidBillDialog } from '@/features/billing/components/void-bill-dialog';
@@ -490,6 +492,38 @@ describe('the bill page', () => {
     expect(screen.getByText('Paid')).toBeInTheDocument();
     rerender(<BillStatusBadge status="void" paymentStatus="unpaid" receivedPaise={100} />);
     expect(screen.getByText('Void')).toBeInTheDocument();
+  });
+
+  it('takes the rest of a part-paid bill in one payment', async () => {
+    vi.mocked(recordPayment).mockReset().mockResolvedValue(OK);
+    render(
+      <RecordPaymentDialog
+        billId={BILL}
+        invoiceNumber="INV/1"
+        grandTotalPaise={124000}
+        duePaise={82000}
+        splitPayments
+      />,
+    );
+    press('Record payment');
+    const box = await screen.findByRole('dialog', { name: 'Record payment' });
+    expect(box).toHaveTextContent('INV/1 · ₹820.00 due of ₹1,240.00');
+    const amount = within(box).getByLabelText('Amount (₹)');
+    expect(amount).toHaveValue('820.00');
+    fireEvent.change(amount, { target: { value: '1240' } });
+    press('Record payment', box);
+    expect(within(box).getByRole('alert')).toHaveTextContent(
+      'Payments must add up to what is due.',
+    );
+    expect(recordPayment).not.toHaveBeenCalled();
+    fireEvent.change(amount, { target: { value: '820' } });
+    press('Record payment', box);
+    await waitFor(() =>
+      expect(recordPayment).toHaveBeenCalledWith({
+        billId: BILL,
+        payments: [{ mode: 'cash', amountPaise: 82000, reference: '' }],
+      }),
+    );
   });
 
   it('names the share in the history', () => {

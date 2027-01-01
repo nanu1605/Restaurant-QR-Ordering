@@ -229,6 +229,13 @@ describe('a split bill as guests read it', () => {
         expect(words.errors[code]).toMatch(/[.।]$/);
       }
     }
+    const { en, hi } = SPLIT_STRINGS;
+    expect([en.people(1), en.people(3), hi.people(1), hi.people(3)]).toEqual([
+      '1 person',
+      '3 people',
+      '1 व्यक्ति',
+      '3 लोग',
+    ]);
     // Hindi in Devanagari throughout, but for the names it shares with English.
     const { upiId, errors, state, ...words } = SPLIT_STRINGS.hi;
     expect(upiId).toBe('UPI ID');
@@ -508,7 +515,7 @@ describe('the list behind a bill’s link', () => {
       />,
     );
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'हिस्सा 1भुगतान बाकी₹1,240',
+      'हिस्सा 1भुगतान बाक़ी₹1,240',
       'हिस्सा 2₹0',
     ]);
   });

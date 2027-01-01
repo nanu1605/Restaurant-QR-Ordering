@@ -157,25 +157,27 @@ export function rupeesInput(text: string): Paise | null {
 }
 
 /**
- * Checks typed payment rows against the bill total (the database checks the
- * same): every amount valid, positive unless the bill is ₹0, adding up.
+ * Checks typed payment rows against what is due, the bill total or the rest of
+ * it (the database checks the same): every amount valid, positive unless the
+ * bill is ₹0, adding up. `dueName` is what the message calls it.
  */
 export function checkPayments(
   rows: PaymentFormRow[],
-  grandTotalPaise: Paise,
+  duePaise: Paise,
+  dueName = 'the total',
 ): { ok: true; paidPaise: Paise } | { ok: false; error: string; paidPaise: Paise } {
   let paid = 0;
   for (const row of rows) {
     const amount = rupeesInput(row.amount);
     if (amount === null)
       return { ok: false, error: 'Enter each amount in rupees.', paidPaise: paid };
-    if (amount === 0 && (grandTotalPaise > 0 || rows.length > 1)) {
+    if (amount === 0 && (duePaise > 0 || rows.length > 1)) {
       return { ok: false, error: 'Each payment needs an amount.', paidPaise: paid };
     }
     paid += amount;
   }
-  if (paid !== grandTotalPaise)
-    return { ok: false, error: 'Payments must add up to the total.', paidPaise: paid };
+  if (paid !== duePaise)
+    return { ok: false, error: `Payments must add up to ${dueName}.`, paidPaise: paid };
   return { ok: true, paidPaise: paid };
 }
 

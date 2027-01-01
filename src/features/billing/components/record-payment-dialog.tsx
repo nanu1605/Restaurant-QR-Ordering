@@ -92,6 +92,7 @@ export function RecordPaymentDialog({
                 )
               }
               duePaise={duePaise}
+              dueName={duePaise === grandTotalPaise ? 'the total' : 'what is due'}
               splitPayments={splitPayments}
               confirmLabel="Record payment"
               onSubmit={(payments) => recordPayment({ billId, payments })}
@@ -115,8 +116,9 @@ type PaymentFormProps = {
   title: string;
   /** Under the title: what is being paid, and how much. */
   about: ReactNode;
-  /** What the payments have to come to. */
+  /** What the payments have to come to, and what the messages call it. */
   duePaise: number;
+  dueName?: string;
   /** One share of the bill: a single payment of the full amount, usually by UPI. */
   share?: boolean;
   splitPayments?: boolean;
@@ -133,6 +135,7 @@ export function PaymentForm({
   title,
   about,
   duePaise,
+  dueName = 'the total',
   share = false,
   splitPayments = false,
   confirmLabel,
@@ -149,7 +152,7 @@ export function PaymentForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const check = checkPayments(rows, duePaise);
+  const check = checkPayments(rows, duePaise, dueName);
   const remaining = duePaise - check.paidPaise;
   const cashRow = rows.length === 1 && rows[0]!.mode === 'cash' ? rows[0]! : null;
   const cashDue = cashRow ? rupeesInput(cashRow.amount) : null;
@@ -284,14 +287,14 @@ export function PaymentForm({
       {rows.length > 1 && (
         <p aria-live="polite" className="text-base text-ink">
           {remaining === 0 ? (
-            'Payments add up to the total.'
+            `Payments add up to ${dueName}.`
           ) : remaining > 0 ? (
             <>
               Still to pay: <Money paise={remaining} className="font-semibold" />
             </>
           ) : (
             <>
-              Over the total by <Money paise={-remaining} className="font-semibold" />
+              Over {dueName} by <Money paise={-remaining} className="font-semibold" />
             </>
           )}
         </p>
