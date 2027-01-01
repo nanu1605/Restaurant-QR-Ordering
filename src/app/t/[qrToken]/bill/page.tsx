@@ -4,10 +4,13 @@ import { notFound } from 'next/navigation';
 
 import { accentColors } from '@/features/ordering/accent';
 import { BILL_LINK_STRINGS } from '@/features/ordering/bill-link-strings';
+import { CopyRow, UpiId } from '@/features/ordering/components/copy-row';
 import { CustomerBill } from '@/features/ordering/components/customer-bill';
 import { RestaurantFrame } from '@/features/ordering/components/restaurant-frame';
+import { ShareList } from '@/features/ordering/components/share-list';
 import { getLang } from '@/features/ordering/lang';
 import { getBillLink } from '@/features/ordering/queries';
+import { SPLIT_STRINGS } from '@/features/ordering/split-strings';
 import { STRINGS } from '@/features/ordering/strings';
 import { lastDay } from '@/features/subscriptions/summary';
 import { formatINR } from '@/lib/money';
@@ -39,6 +42,8 @@ export async function generateViewport(props: Params): Promise<Viewport> {
 /**
  * A bill opened by its own link (spec §13.1; docs/DECISIONS.md P11-20): the customer copy, for
  * whoever has the link, for 30 days. Drawn on the server, and it sets no cookie (src/proxy.ts).
+ * While the bill is split and waits for money, its shares stand above it, for someone without a phone
+ * of their own in the order (P11-23).
  */
 export default async function BillLinkPage(props: PageProps<'/t/[qrToken]/bill'>) {
   const link = await readLink(props);
@@ -46,6 +51,7 @@ export default async function BillLinkPage(props: PageProps<'/t/[qrToken]/bill'>
   const lang = await getLang();
   const t = STRINGS[lang].orders;
   const words = BILL_LINK_STRINGS[lang];
+  const splitWords = SPLIT_STRINGS[lang];
 
   return (
     <RestaurantFrame restaurant={link.restaurant}>
@@ -58,6 +64,32 @@ export default async function BillLinkPage(props: PageProps<'/t/[qrToken]/bill'>
                 <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-status-served" />
                 {t.billPaid}
               </p>
+            )}
+            {link.split && (
+              <section
+                aria-labelledby="shares"
+                className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4"
+              >
+                <h2 id="shares" className="text-base font-semibold text-ink">
+                  {splitWords.allShares}
+                </h2>
+                <ShareList shares={link.split.shares} words={splitWords} />
+                {link.split.upiId ? (
+                  <CopyRow
+                    label={splitWords.upiId}
+                    text={link.split.upiId}
+                    words={{
+                      copy: splitWords.copy,
+                      copied: splitWords.copied,
+                      copyFailed: splitWords.copyFailed,
+                    }}
+                  >
+                    <UpiId id={link.split.upiId} />
+                  </CopyRow>
+                ) : (
+                  <p className="text-base text-ink">{splitWords.payAtCounter}</p>
+                )}
+              </section>
             )}
             <div className="paper-slide-in">
               <CustomerBill {...link.bill} />

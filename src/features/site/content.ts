@@ -343,6 +343,10 @@ const en = {
           { text: 'Send the bill to the guest on WhatsApp, as a private link' },
           { text: 'Takeaway orders with token numbers, paid first or at pickup' },
           { text: 'Discounts and split payments', plan: 'growth' },
+          {
+            text: 'Fair split: each guest’s phone shows their own share, by dishes or equally',
+            plan: 'growth',
+          },
           { text: 'Your UPI QR code printed on the bill', plan: 'growth' },
         ],
       },
@@ -717,7 +721,7 @@ const en = {
     features: {
       kds: 'Kitchen view',
       discounts: 'Discounts',
-      split_payments: 'Split payments',
+      split_payments: 'Split payments, with each guest’s own share',
       upi_qr_on_bill: 'UPI QR on bills',
       advanced_reports: 'Advanced reports',
       waiter_reports: 'Waiter report',
