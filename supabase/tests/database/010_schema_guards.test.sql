@@ -195,6 +195,12 @@ select set_eq(
       ('public.admin_close_split'),
       ('public.admin_receive_share'),
       ('public.admin_undo_share_payment'),
+      -- Phase 11: kitchen tickets, for the printer page and the Settings tab
+      ('public.staff_get_kitchen_tickets'),
+      ('public.staff_next_kitchen_ticket'),
+      ('public.staff_finish_kitchen_ticket'),
+      ('public.staff_set_kitchen_tickets'),
+      ('public.admin_save_kitchen_tickets'),
       -- Phase 12: platform settings, payments and tracking
       ('public.platform_update_settings'),
       ('public.platform_record_setup_fee'),
@@ -382,6 +388,14 @@ select set_eq(
   'the ad lead intake''s functions are executable by the server only'
 );
 
+-- Old kitchen tickets are deleted by the daily cron alone (docs/DECISIONS.md P11-24).
+select is(
+  (select array_agg(has_function_privilege(r, 'public.kitchen_tickets_cleanup()', 'execute') order by r)
+   from unnest(array['anon', 'authenticated', 'service_role']) as r),
+  array[false, false, true],
+  'the kitchen tickets'' clean-up is executable by the server only'
+);
+
 -- Customers never call the database themselves: the server does, as service_role.
 select set_eq(
   $$
@@ -446,6 +460,7 @@ from unnest(array[
   'restaurant_members', 'waiters', 'dining_tables', 'menu_categories', 'menu_items',
   'menu_item_variants', 'table_sessions', 'session_waiter_assignments', 'orders',
   'order_items', 'invoice_counters', 'bills', 'bill_payments', 'bill_shares', 'bill_share_items',
+  'kitchen_stations', 'kitchen_tickets', 'kitchen_ticket_items', 'kitchen_ticket_counters',
   'restaurant_subscriptions', 'subscription_payments', 'menu_imports', 'subscription_reminders',
   'service_requests', 'menu_addon_groups', 'menu_addons', 'menu_item_addon_groups',
   'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
@@ -462,7 +477,8 @@ select is_empty(
       'restaurant_members', 'waiters', 'dining_tables', 'menu_categories', 'menu_items',
       'menu_item_variants', 'table_sessions', 'session_waiter_assignments', 'orders',
       'order_items', 'invoice_counters', 'bills', 'bill_payments', 'bill_shares',
-      'bill_share_items', 'audit_logs',
+      'bill_share_items', 'audit_logs', 'kitchen_stations', 'kitchen_tickets',
+      'kitchen_ticket_items', 'kitchen_ticket_counters',
       'restaurant_subscriptions', 'subscription_payments', 'menu_imports', 'subscription_reminders',
       'service_requests', 'menu_addon_groups', 'menu_addons', 'menu_item_addon_groups',
       'restaurant_tags', 'restaurant_notes', 'restaurant_account_managers', 'support_requests',
@@ -489,9 +505,43 @@ select set_eq(
   $$,
   $$
     values ('orders'), ('order_items'), ('table_sessions'), ('bills'), ('menu_items'), ('waiters'),
-           ('service_requests')
+           ('service_requests'), ('kitchen_tickets')
   $$,
-  'realtime publishes exactly the live-board tables (spec §8.11)'
+  'realtime publishes exactly the live-board tables and the printer page''s (spec §8.11)'
+);
+
+-- A ticket is made while others may hold its table, order and dish: a key to one of those would make
+-- them wait for each other (docs/DECISIONS.md P11-24).
+select set_eq(
+  $$
+    select c.conrelid::regclass::text, c.confrelid::regclass::text
+    from pg_constraint c
+    where c.contype = 'f' and c.conrelid in (
+      'public.kitchen_tickets'::regclass, 'public.kitchen_ticket_items'::regclass,
+      'public.kitchen_ticket_counters'::regclass
+    )
+  $$,
+  $$
+    values ('kitchen_tickets', 'restaurants'), ('kitchen_tickets', 'kitchen_stations'),
+           ('kitchen_ticket_items', 'restaurants'), ('kitchen_ticket_items', 'kitchen_tickets'),
+           ('kitchen_ticket_counters', 'restaurants')
+  $$,
+  'kitchen tickets have no key to sessions, orders or dishes'
+);
+select set_eq(
+  $$
+    select t.tgrelid::regclass::text, t.tgname::text, t.tgdeferrable and t.tginitdeferred, p.prosecdef
+    from pg_trigger t
+    join pg_proc p on p.oid = t.tgfoid
+    where p.proname = 'make_tickets'
+  $$,
+  $$
+    values ('orders', 'tickets_for_new_order', true, true),
+           ('orders', 'tickets_for_approved_order', true, true),
+           ('order_items', 'tickets_for_dish_taken_off', true, true),
+           ('table_sessions', 'tickets_for_table_change', true, true)
+  $$,
+  'and are made at commit, by their owner'
 );
 
 -- ─── Integrity constraints ──────────────────────────────────────────────────

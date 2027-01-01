@@ -23,6 +23,20 @@ insert into public.bill_share_items (restaurant_id, bill_id, order_item_id, shar
 select b.restaurant_id, b.id, i.id, 1
 from public.bills b join public.order_items i on i.session_id = b.session_id
 where b.restaurant_id in (:'rest_a', :'rest_b');
+-- A kitchen station at each one, with a ticket for its order (docs/DECISIONS.md P11-24).
+insert into public.kitchen_stations (restaurant_id, name)
+values (:'rest_a', 'Main kitchen'), (:'rest_b', 'Main kitchen');
+insert into public.kitchen_tickets
+  (restaurant_id, session_id, order_id, station_id, station_name, kind, ticket_date, ticket_number)
+select o.restaurant_id, o.session_id, o.id, s.id, s.name, 'order', current_date, 1
+from public.orders o join public.kitchen_stations s on s.restaurant_id = o.restaurant_id
+where o.restaurant_id in (:'rest_a', :'rest_b');
+insert into public.kitchen_ticket_items (restaurant_id, ticket_id, order_item_id, quantity)
+select i.restaurant_id, t.id, i.id, i.quantity
+from public.order_items i join public.kitchen_tickets t on t.order_id = i.order_id
+where i.restaurant_id in (:'rest_a', :'rest_b');
+insert into public.kitchen_ticket_counters (restaurant_id, ticket_date, last_number)
+values (:'rest_a', current_date, 1), (:'rest_b', current_date, 1);
 -- An email waiting for each one's tax invoice (docs/DECISIONS.md SA-109).
 insert into public.tax_document_emails (restaurant_id, invoice_id, next_attempt_at)
 select i.restaurant_id, i.id, now()
@@ -49,7 +63,8 @@ from unnest(array[
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.session_waiter_assignments', 'public.orders',
   'public.order_items', 'public.invoice_counters', 'public.bills', 'public.bill_payments',
-  'public.bill_shares', 'public.bill_share_items',
+  'public.bill_shares', 'public.bill_share_items', 'public.kitchen_stations',
+  'public.kitchen_tickets', 'public.kitchen_ticket_items', 'public.kitchen_ticket_counters',
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
   'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
@@ -64,7 +79,8 @@ from unnest(array[
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.session_waiter_assignments', 'public.orders',
   'public.order_items', 'public.invoice_counters', 'public.bills', 'public.bill_payments',
-  'public.bill_shares', 'public.bill_share_items',
+  'public.bill_shares', 'public.bill_share_items', 'public.kitchen_stations',
+  'public.kitchen_tickets', 'public.kitchen_ticket_items', 'public.kitchen_ticket_counters',
   'public.audit_logs', 'public.restaurant_subscriptions', 'public.subscription_payments',
   'public.menu_imports', 'public.subscription_reminders', 'public.service_requests',
   'public.menu_addon_groups', 'public.menu_addons', 'public.menu_item_addon_groups',
@@ -78,7 +94,8 @@ from unnest(array[
   'public.restaurants', 'public.restaurant_members', 'public.waiters', 'public.dining_tables',
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.orders', 'public.order_items', 'public.bills',
-  'public.bill_shares', 'public.bill_share_items',
+  'public.bill_shares', 'public.bill_share_items', 'public.kitchen_stations',
+  'public.kitchen_tickets', 'public.kitchen_ticket_items', 'public.kitchen_ticket_counters',
   'public.service_requests', 'public.menu_addon_groups', 'public.menu_addons',
   'public.menu_item_addon_groups'
 ]) as t;
@@ -92,6 +109,15 @@ select is((select count(*) from public.bills), 1::bigint, 'manager reads their b
 select is(
   (select array[(select count(*) from public.bill_shares), count(*)] from public.bill_share_items),
   array[1, 1]::bigint[], 'and how theirs is split'
+);
+select is(
+  (select array[(select count(*) from public.kitchen_stations), (select count(*) from public.kitchen_tickets), count(*)]
+   from public.kitchen_ticket_items),
+  array[1, 1, 1]::bigint[], 'and their kitchen stations, tickets and what is on them'
+);
+select throws_ok(
+  'select count(*) from public.kitchen_ticket_counters', '42501', null,
+  'nobody reads the ticket numbers'' counters'
 );
 select is((select count(*) from public.audit_logs), 1::bigint, 'manager reads their audit log');
 select is(
@@ -282,7 +308,8 @@ from unnest(array[
   'public.menu_categories', 'public.menu_items', 'public.menu_item_variants',
   'public.table_sessions', 'public.orders', 'public.order_items', 'public.bills',
   'public.bill_payments', 'public.bill_shares', 'public.bill_share_items',
-  'public.audit_logs', 'public.plans', 'public.restaurant_subscriptions',
+  'public.kitchen_stations', 'public.kitchen_tickets', 'public.kitchen_ticket_items',
+  'public.kitchen_ticket_counters', 'public.audit_logs', 'public.plans', 'public.restaurant_subscriptions',
   'public.platform_admins', 'public.webhook_events', 'public.menu_imports',
   'public.subscription_reminders', 'public.service_requests', 'public.menu_addon_groups',
   'public.menu_addons', 'public.menu_item_addon_groups'

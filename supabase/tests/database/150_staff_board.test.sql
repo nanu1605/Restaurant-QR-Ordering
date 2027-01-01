@@ -293,8 +293,8 @@ select tests.clear_auth();
 -- ─── Shape ──────────────────────────────────────────────────────────────────
 select is(
   pg_temp.keys_of(pg_temp.board('waiter')),
-  'access_state,my_waiter_id,now,requests,role,settings,tables,takeaway,timezone,waiters',
-  'the board has now, timezone, role, my_waiter_id, access_state, settings, tables, takeaway, waiters and requests'
+  'access_state,kitchen_tickets,my_waiter_id,now,requests,role,settings,tables,takeaway,timezone,waiters',
+  'the board has now, timezone, role, my_waiter_id, access_state, settings, tables, takeaway, waiters, requests and kitchen tickets'
 );
 select is(
   (pg_temp.board('waiter') ->> 'now')::timestamptz, now(),
