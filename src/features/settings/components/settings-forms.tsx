@@ -416,7 +416,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
                     onValueChange={(value) => field.onChange(Number(value))}
                     disabled={readOnly}
                   >
-                    <SelectTrigger id={`${ids}-rate`} className="h-9 w-full">
+                    <SelectTrigger id={`${ids}-rate`} className="h-9 w-full max-w-40">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -453,7 +453,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
             <FieldLabel htmlFor={`${ids}-gstin`}>GSTIN</FieldLabel>
             <Input
               id={`${ids}-gstin`}
-              className="h-9 w-64 font-mono uppercase"
+              className="h-9 max-w-64 font-mono uppercase"
               maxLength={15}
               disabled={readOnly}
               {...register('gstin')}
@@ -483,7 +483,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
               <Input
                 id={`${ids}-service-rate`}
                 inputMode="decimal"
-                className="h-9 w-28 text-right tabular-nums"
+                className="h-9 max-w-28 tabular-nums"
                 disabled={readOnly}
                 {...register('serviceChargePercent')}
               />
@@ -497,7 +497,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
           <Input
             id={`${ids}-packing`}
             inputMode="decimal"
-            className="h-9 w-28 text-right tabular-nums"
+            className="h-9 max-w-28 tabular-nums"
             disabled={readOnly}
             {...register('packingCharge')}
           />
@@ -514,7 +514,7 @@ export function TaxForm({ settings, readOnly }: FormProps) {
             id={`${ids}-fssai`}
             inputMode="numeric"
             maxLength={14}
-            className="h-9 w-64 font-mono"
+            className="h-9 max-w-64 font-mono"
             disabled={readOnly}
             {...register('fssaiLicense')}
           />
@@ -569,7 +569,7 @@ export function BillForm({
             <FieldLabel htmlFor={`${ids}-prefix`}>Invoice prefix</FieldLabel>
             <Input
               id={`${ids}-prefix`}
-              className="h-9 w-40 font-mono"
+              className="h-9 max-w-40 font-mono"
               maxLength={10}
               disabled={readOnly}
               {...register('invoicePrefix')}
@@ -783,7 +783,7 @@ export function OrderingForm({ settings, readOnly }: FormProps) {
           id={`${ids}-${name}`}
           type="number"
           inputMode="numeric"
-          className="h-9 w-24 text-right tabular-nums"
+          className="h-9 w-24 tabular-nums"
           disabled={readOnly}
           {...register(name, { valueAsNumber: true })}
         />
@@ -836,7 +836,7 @@ export function OrderingForm({ settings, readOnly }: FormProps) {
                   onValueChange={(value) => field.onChange(Number(value))}
                   disabled={readOnly}
                 >
-                  <SelectTrigger id={`${ids}-day-start`} className="h-9 w-40">
+                  <SelectTrigger id={`${ids}-day-start`} className="h-9 w-full max-w-40">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

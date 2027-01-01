@@ -350,7 +350,12 @@ function WaiterFormBody({
         </div>
         <Field data-invalid={errors.joinedOn ? true : undefined}>
           <FieldLabel htmlFor={`${ids}-joined`}>Joined on (optional)</FieldLabel>
-          <Input id={`${ids}-joined`} type="date" className="h-9 w-48" {...register('joinedOn')} />
+          <Input
+            id={`${ids}-joined`}
+            type="date"
+            className="h-9 max-w-48"
+            {...register('joinedOn')}
+          />
           <FieldError errors={[errors.joinedOn]} />
         </Field>
         <Field data-invalid={errors.notes ? true : undefined}>

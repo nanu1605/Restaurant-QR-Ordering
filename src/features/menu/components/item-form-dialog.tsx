@@ -376,7 +376,7 @@ function ItemForm({
                       aria-label={`Option ${index + 1} price in rupees`}
                       inputMode="decimal"
                       aria-invalid={errors.variants?.[index]?.price ? true : undefined}
-                      className="h-9 pl-6 text-right tabular-nums"
+                      className="h-9 pl-6 tabular-nums"
                       {...register(`variants.${index}.price`)}
                     />
                   </div>
@@ -430,7 +430,7 @@ function ItemForm({
         ) : (
           <Field data-invalid={errors.price ? true : undefined}>
             <FieldLabel htmlFor={`${ids}-price`}>Price</FieldLabel>
-            <div className="relative w-40">
+            <div className="relative max-w-40">
               <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-ink-muted">
                 ₹
               </span>
@@ -439,7 +439,7 @@ function ItemForm({
                 inputMode="decimal"
                 placeholder="0"
                 aria-invalid={errors.price ? true : undefined}
-                className="h-9 pl-6 text-right tabular-nums"
+                className="h-9 pl-6 tabular-nums"
                 {...register('price')}
               />
             </div>
@@ -498,12 +498,12 @@ function ItemForm({
                 <ImagePlus aria-hidden className="size-6 text-ink-muted" />
               )}
             </div>
-            <div className="flex flex-col items-start gap-1.5">
+            <div className="flex min-w-0 flex-col items-start gap-1.5">
               <input
                 id={`${ids}-image`}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                className="text-sm file:mr-3 file:rounded-md file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink hover:file:bg-muted"
+                className="max-w-full text-sm file:mr-3 file:rounded-md file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink hover:file:bg-muted"
                 disabled={preparingImage || isSubmitting}
                 onChange={(event) => {
                   void pickImage(event.target.files?.[0]);

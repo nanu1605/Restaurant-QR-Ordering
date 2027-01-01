@@ -219,7 +219,7 @@ function AddonGroupForm({ group, onDone }: { group: AdminAddonGroup | null; onDo
               min={0}
               max={20}
               aria-invalid={errors.minSelect ? true : undefined}
-              className="h-9 w-24"
+              className="h-9 max-w-24"
               {...register('minSelect', { valueAsNumber: true })}
             />
             <FieldDescription>0 makes the group optional.</FieldDescription>
@@ -234,7 +234,7 @@ function AddonGroupForm({ group, onDone }: { group: AdminAddonGroup | null; onDo
               min={1}
               max={20}
               aria-invalid={errors.maxSelect ? true : undefined}
-              className="h-9 w-24"
+              className="h-9 max-w-24"
               {...register('maxSelect', { valueAsNumber: true })}
             />
             <FieldError errors={[errors.maxSelect]} />
@@ -263,7 +263,7 @@ function AddonGroupForm({ group, onDone }: { group: AdminAddonGroup | null; onDo
                     inputMode="decimal"
                     placeholder="0"
                     aria-invalid={errors.addons?.[index]?.price ? true : undefined}
-                    className="h-9 pl-6 text-right tabular-nums"
+                    className="h-9 pl-6 tabular-nums"
                     {...register(`addons.${index}.price`)}
                   />
                 </div>
