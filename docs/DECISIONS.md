@@ -3721,6 +3721,64 @@ sliding in like paper.
     the token grows in once after ordering, and a new card slides in once. CSS only, and neither under
     reduced motion.
 
+### Fair split (2027-01-01)
+
+- **P11-23 · A split bill is one invoice, paid in shares:**
+  - **Not a bill for each guest.** The table keeps its one tax invoice: once an invoice is out, splitting
+    it takes a credit note. A share is a number and an amount on that bill, and receiving it is one
+    payment. Two ways: by dishes (each phone its own, and an equal part of what is shared), or equally
+    between 2 to 20 people.
+  - **"Part paid" is worked out, never stored.** `payment_status` stays `unpaid` until everything is in.
+    A third value would have broken every list in the version before this one, which is the way back.
+  - **Whose share is whose.** A phone's number is its place by its first round on the bill, worked out
+    from the orders each time, so no device id is stored with a share. Guests see numbers, amounts and
+    how far each share is, never whose it is.
+  - **By itself when it helps.** A table's bill with dishes from 2 to 50 phones is split by dishes as it
+    is made. That step can't stop a bill from being made: should it fail, the bill has no split and the
+    database logs a warning. Otherwise nothing changes until staff or a guest start a split. With one
+    phone there is nothing to tell apart by dishes, so guests aren't offered that.
+  - **The amounts** come from one helper: whole rupees in proportion, the rupees left over to the largest
+    remainders, ties to the first share. It shares out the grand total only, so discount, charges, tax
+    and round-off follow by themselves and the shares add up to the bill exactly. Writing shares that
+    don't add up fails.
+  - **The guest's card adds up too:** own dishes, part of the shared ones, and one line for the rest,
+    which a discount can take below zero. `bill_shares` keeps the part of the shared dishes, and what
+    came from a share moved to the others, or that line would hide them.
+  - **Who changes what.** Guests and staff both, until the first share is received. For guests it ends
+    earlier: once one of them says they paid, or the shares are printed, money or paper carries the
+    amounts. Guests can stop only a split a guest started (`split_by_guest`). Staff are asked first when
+    they change amounts a guest may have paid.
+  - **After the first receipt** the dishes stay. What is due can be divided equally, one share's amount
+    can go to the others that still have something to pay, or the rest is taken in one payment.
+    Receiving a share never changes another one.
+  - **Receiving** sends the amount on the screen, and is refused once the share is another one, so nobody
+    takes an old amount. A unique index allows one payment a share. Every function locks the bill first;
+    the tests run two connections against each other.
+  - **Undo** is for a wrong tap, or a UPI payment that failed after all. The payment stays, marked void.
+    Once the whole bill is paid, only voiding it corrects a payment, as before. The void box says how
+    much was received, because that money has to go back or onto the new bill.
+  - **"I've paid" is a note.** The money goes straight to the restaurant's UPI ID and the app never sees
+    it, so staff check their UPI app and press Received. No QR on the guest's own phone, which can't scan
+    itself, and no button that opens a UPI app, which UPI apps refuse (docs/NEXT_FEATURES_PLAN.md): the
+    guest copies the UPI ID and the amount.
+  - **The plan** (`split_payments`, Growth and Pro) is asked for when a split is started or changed, not
+    when a share is received, so a change of plan never leaves money that can't be recorded. Takeaway
+    has no split.
+  - **Numbers.** Collected plus unpaid is the total of the active bills, so "unpaid" in the reports is
+    what is still due. Part-paid bills count as unpaid. A payment that was undone is no payment mode of
+    an active bill and doesn't match that filter; on a void bill the modes show as before. The sales CSV
+    has the unpaid amount in a last column. Total orders has no CSV, so "part paid", received and due are
+    in the data export, with the shares and whose each dish was.
+  - **Screens follow each other.** Shares and payments aren't on the live channel, but bills are, so every
+    change to them writes the bill. An open bill page asks when its bill last changed and is drawn again
+    when that isn't the time it shows: different, not later, because a change that waited for another
+    one carries the earlier time.
+  - **Motion,** chosen by the owner: an amount fades over when the split changes, and a tick draws itself
+    when a share is received. CSS only, and neither under reduced motion.
+  - **Left out on purpose:** one person paying two shares (staff receive both), a dish shared by only some
+    of the guests, splitting the quantity of one line, separate tax invoices, and payments that confirm
+    themselves.
+
 ## Super-admin redesign (Phases 12 to 14)
 
 The owner asked (2026-10-14) for a super-admin panel that answers the team's daily questions:

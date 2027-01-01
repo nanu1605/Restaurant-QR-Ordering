@@ -332,7 +332,12 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
-  One exception when going back to `v1.5.0` or older: it has no takeaway (docs/DECISIONS.md P11-22).
+  One exception when going back to `v1.6.0` or older: it doesn't know shares (docs/DECISIONS.md
+  P11-23). A bill with only some of its shares received says Unpaid there, and its payment box asks for
+  the whole total, which the database refuses: only the rest is due. Receive the rest before going
+  back, or void that bill, reopen the table and bill it again, or wait for a newer build. Bills with
+  nothing received, and paid ones, work as before.
+  Another when going back to `v1.5.0` or older: it has no takeaway (docs/DECISIONS.md P11-22).
   Orders with a token stay in the database, but that build lists them only under Billing, as
   "Takeaway 23"; the boards and the kitchen don't show them. Their bills have the right total, with
   the packing charge in it but no line that says so. Restaurants that use takeaway have to finish
