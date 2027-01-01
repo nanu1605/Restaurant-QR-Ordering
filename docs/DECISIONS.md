@@ -3720,6 +3720,7 @@ sliding in like paper.
   - **Another exception to §16.1's "no decorative motion"** (P11-4, P11-20), at the owner's request:
     the token grows in once after ordering, and a new card slides in once. CSS only, and neither under
     reduced motion.
+  - **In production** since v1.6.0, live 2027-01-01 11:32:12Z.
 
 ### Fair split (2027-01-01)
 
@@ -5168,6 +5169,7 @@ on Thu 17 Dec 2026 or later. The CA's answers are still open (docs/SUPER_ADMIN_P
   - An event stored as failed before the release is cleared with **Reprocess**, as in SA-114.
   - Tests: pgTAP 709, with 360 and 390, whose unknown subscriptions now name a restaurant that isn't
     there, and `tests/e2e/razorpay-admin.spec.ts`.
+  - **In production** since v1.6.0, live 2027-01-01 11:32:12Z.
 - **VPS-164 · The Live webhook, and the order payments open in (2026-12-05):** production has
   Razorpay's live keys and no Live webhook, and no payment of any kind may come before GST invoices
   are live (W-21.7). After the GST invoices release, in a deploy window, the owner registers it in
@@ -15866,6 +15868,21 @@ entries below.
   - **In production** since 2026-12-23, about 04:38Z, when the owner applied the file. From outside
     the address answered with the two lines, with and without a query, and the rest as before.
   - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-172.
+- **VPS-173 · The server keeps its logs a year, and public images need no token (2027-01-01):**
+  - **Logs.** As agreed with us in December, the server team set the journal to a year that day:
+    `MaxRetentionSec=373day`, `MaxFileSec=7day`, `SystemMaxUse=48G`, `SystemMaxFiles=2000`. A line
+    stays 366 to 373 days, where it was 180 to 187. The three log budgets stay, as 48G over 373 days
+    is the same room a day as 24G over 187. The oldest line was of 11 November 2026, so none is older
+    than 187 days before mid-May 2027, and the privacy page's 180 to 187 days, one year from May 2027,
+    stays true. Its sentence can get shorter in a later release. Entries before this one give the
+    numbers of their day.
+  - **Images.** The registry gives out the app's images without a login (checked that day; VPS-23 had
+    them private), and `v1.6.0`'s were pulled so: `app-deploy`, run on a terminal with nothing piped
+    to it, needs no token then (RUNBOOK, Deploys on the VPS, Production, step 1). They hold the built
+    app, the migrations and the backup's scripts, and no secret. GitHub doesn't let a public package
+    be made private again, so they stay public if the repository goes private; private ones would
+    need a package under another name.
+  - The range the RUNBOOK, `deploy/vps/README.md` and `docs/SPEC.md` cite is now VPS-31 to VPS-173.
 
 **What the review confirmed** (2026-11-21): `compose.yml` and the conf pass `app-apply`'s rules,
 which hostwatch and `app-deploy` read as we do, and our `oom_score_adj` and `cpu_shares` fit theirs;

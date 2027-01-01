@@ -3,7 +3,7 @@
 Everything MenuMesh needs on the shared server, and nothing the server team owns. The server runs
 their host scripts (`app-apply`, `app-compose`, `app-deploy`, `hostwatch`); this folder mirrors
 `/srv/menumesh/` and holds the files those scripts check and run. Why each piece is the way it is:
-`docs/DECISIONS.md` VPS-31 to VPS-172. Every step in detail: `docs/RUNBOOK.md`, "The shared server
+`docs/DECISIONS.md` VPS-31 to VPS-173. Every step in detail: `docs/RUNBOOK.md`, "The shared server
 (VPS)".
 
 ## What goes where
@@ -92,7 +92,7 @@ secret; the keys the server's tool needs come from the container it runs in.
 - **`tools/first-admin-values.mjs`** makes that values file on the owner's machine with Node 24:
   it asks for the email and the name, checks them as `first-admin.mjs` does, and writes two lines
   of plain ASCII, which `ssh` takes to `~/incoming/first-admin.values.mjs`. So neither value is on
-  a command line on the server, where sudo's journal keeps one for up to 187 days, and the values
+  a command line on the server, where sudo's journal keeps one for up to 373 days, and the values
   file is shredded after the run, whether it succeeded or not.
 
 ## What the backup image does

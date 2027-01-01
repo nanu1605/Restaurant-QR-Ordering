@@ -322,7 +322,7 @@ function valuesPath(runbook: string): string[] {
       ? []
       : ['step 2 doesn’t close the terminal that shows the link']),
     ...(flat.includes(
-      "its command line, with the email in it, stays in sudo's journal for up to 187 days",
+      "its command line, with the email in it, stays in sudo's journal for up to 373 days",
     )
       ? []
       : ['the lost answer’s removal doesn’t say its command line stays in sudo’s journal']),
@@ -752,7 +752,7 @@ describe('the first-admin tool (deploy/vps/tools/first-admin.mjs)', { timeout: 6
       valuesPath(RUNBOOK.replace('whether the tool succeeded or not', 'once the tool succeeded')),
     ).toEqual(['step 2 doesn’t shred the values file whether the tool succeeded or not']);
     expect(
-      valuesPath(RUNBOOK.replace(/stays in\s+sudo's journal for up to 187 days/, 'is kept')),
+      valuesPath(RUNBOOK.replace(/stays in\s+sudo's journal for up to 373 days/, 'is kept')),
     ).toEqual(['the lost answer’s removal doesn’t say its command line stays in sudo’s journal']);
     // The removal itself stays exactly as it was (lostLogin, above).
     expect(lostLogin(RUNBOOK)).toEqual([]);
