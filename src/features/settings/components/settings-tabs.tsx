@@ -30,7 +30,7 @@ export function SettingsTabs({
         <TabsTrigger value="bill">Bill</TabsTrigger>
         <TabsTrigger value="ordering">Ordering</TabsTrigger>
       </TabsList>
-      <div className="rounded-lg border border-line bg-surface p-4 md:p-6">
+      <div className="rounded-lg border border-line bg-surface p-4 *:max-w-3xl md:p-6">
         <TabsContent value="restaurant">
           <RestaurantForm settings={settings} readOnly={readOnly} supabaseUrl={supabaseUrl} />
         </TabsContent>

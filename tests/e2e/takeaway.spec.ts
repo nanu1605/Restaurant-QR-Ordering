@@ -66,8 +66,9 @@ test('a takeaway order is paid for, cooked and handed over by its token', async 
     name: 'Packing charge for takeaway (₹)',
   });
   await usualPacking.fill('20');
-  // At the left, near its label: the box is as wide as the form.
+  // At the left, near its label, in a box no wider than an amount needs.
   await expect(usualPacking).toHaveCSS('text-align', 'start');
+  expect((await usualPacking.boundingBox())!.width).toBeLessThan(150);
   await tax.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
 

@@ -51,6 +51,7 @@ function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
+// `*:w-full` beats a child's own `w-*`, so a box for a short value needs `max-w-*` to stay short.
 const fieldVariants = cva('group/field flex w-full gap-2 data-[invalid=true]:text-destructive', {
   variants: {
     orientation: {
