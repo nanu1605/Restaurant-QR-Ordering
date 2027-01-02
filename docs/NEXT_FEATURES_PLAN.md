@@ -2,17 +2,18 @@
 
 Written 23 December 2026. Build 1 was built the same day (docs/DECISIONS.md P11-20) and is in
 production since v1.5.0, that morning. Build 2 was built that day too (P11-22) and is in production
-since v1.6.0, 1 January 2027. Build 4 was built on 1 January 2027 (P11-23), before build 3, and waits
-for its release. Nothing else gets built until the owner says so.
+since v1.6.0, 1 January 2027. Build 4 was built on 1 January 2027 (P11-23), before build 3, and is in
+production since v1.7.0, 2 January 2027. Build 3 was built on 2 January 2027 (P11-24) and waits for a
+test on real printers and a release. Nothing else gets built until the owner says so.
 
 ## Order of work
 
-| #   | Build           | What restaurants get first                                                                | My build time                      | Plans (suggested) | Outside cost                                                                             |
-| --- | --------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- |
-| 1   | WhatsApp bill   | The bill as a private link, sent from the restaurant's own WhatsApp or saved by the guest | done in about 1¼ hours             | All               | None                                                                                     |
-| 2   | Takeaway        | Counter orders with token numbers, through kitchen and billing                            | built                              | All               | None                                                                                     |
-| 3   | Kitchen tickets | Tickets (KOT) print by themselves, by kitchen station                                     | 3 to 4 hours, after a printer test | Growth, Pro       | None with the two test printers already used for bills; new ones about ₹6,000 to ₹11,500 |
-| 4   | Fair split      | Each phone sees its own share; staff tick off each payment                                | built                              | Growth, Pro       | None                                                                                     |
+| #   | Build           | What restaurants get first                                                                | My build time          | Plans (suggested) | Outside cost                                                                             |
+| --- | --------------- | ----------------------------------------------------------------------------------------- | ---------------------- | ----------------- | ---------------------------------------------------------------------------------------- |
+| 1   | WhatsApp bill   | The bill as a private link, sent from the restaurant's own WhatsApp or saved by the guest | done in about 1¼ hours | All               | None                                                                                     |
+| 2   | Takeaway        | Counter orders with token numbers, through kitchen and billing                            | built                  | All               | None                                                                                     |
+| 3   | Kitchen tickets | Tickets (KOT) print by themselves, by kitchen station                                     | built                  | Growth, Pro       | None with the two test printers already used for bills; new ones about ₹6,000 to ₹11,500 |
+| 4   | Fair split      | Each phone sees its own share; staff tick off each payment                                | built                  | Growth, Pro       | None                                                                                     |
 
 The times include tests and one review, and are judged by build 1. They leave out waiting for
 answers, GitHub's checks and releases.
@@ -112,42 +113,52 @@ a TV; a cashier login.
 
 ## 3. Kitchen tickets (KOT)
 
+Built on 2 January 2027 (docs/DECISIONS.md P11-24).
+
 **First version**
 
-- The owner makes stations (Main kitchen, Tandoor, Juice counter) and picks one for each menu
-  category.
+- The owner makes stations (Main kitchen, Tandoor, Juice counter) in Settings and picks one for each
+  menu category.
 - Every accepted order prints one ticket per station: ticket number, table or token, round, time,
   dishes, notes. No prices.
-- A removed or cancelled dish prints a CANCELLED ticket. A table change prints a MOVED ticket.
+- A removed or cancelled dish prints a CANCELLED ticket. A table change prints a TABLE CHANGED ticket.
 - A new **Kitchen printer** page, opened with a kitchen login, runs on the device beside the printer:
   - **Windows PC:** any printer installed in Windows. It prints without a dialog once Chrome is
-    started with its silent-print setting; we supply the shortcut.
+    started with its silent-print setting; the page gives the line for the shortcut.
   - **Android phone or tablet:** Bluetooth printers, straight from Chrome, after pairing once.
-- A ticket not printed within a minute shows a warning on the staff and manager screens, with
-  **Print again**.
+- A ticket not printed within a minute shows a warning on the staff and manager screens, with **Print
+  here** and **Kitchen knows**. The printer page has **Print again**.
 
 **Limits to say openly**
 
 - The page has to stay open on that device.
-- One printer per device. Two kitchens need two devices.
+- One printer per device. Two kitchens need two devices, and a station only one: with two, a reprint
+  can show a wrong quantity.
 - A network printer works only through a Windows PC it is installed on.
+- Nobody can tell when the paper runs out, or that a printer installed in Windows is switched off.
 
-**What changes inside**
+**What changed inside**
 
 - New tables for stations and for tickets. The ticket table is also the print queue: waiting,
-  printing, printed, failed. Each menu category gets a station.
+  printing, printed, skipped. Each menu category has a station, or none on purpose.
 - The database makes the tickets itself the moment an order is accepted, whichever screen accepted
-  it, so the ordering code stays as it is.
+  it, so the ordering code stayed as it was.
 - A new plan feature, `kot_printing`.
 
-**First step: a half-day test with two real printers.** Chromium's notice says Chrome on Android can
-talk to Bluetooth serial devices since version 137, which should cover the usual cheap printers.
-Guides say the Windows setting still works. Neither has been tried with our app. If the test fails,
-the Android app below moves up.
+**Chosen by the owner on 2 January 2027:** big and clear tickets, a page with its status on top and the
+tickets below, stations in a Settings tab of their own, and today's look with a little motion.
+
+**Left out on purpose:** tickets in Hindi, a station for a single dish, several printers on one device,
+printing with the screen off, a report of tickets.
+
+**Still to do: a test with real printers,** as docs/PILOT.md has it: a USB printer on a Windows PC, a
+Bluetooth one on Android, and a network printer installed on a Windows PC. Silent printing was tried
+on a Windows PC without a receipt printer, and the Bluetooth way only against a stand-in. If a test
+fails, the Android app below moves up.
 
 **Later: a MenuMesh Android app** that prints to network, USB and several printers with the screen
-off. One to two days of my work (a guess: it would be the first Android app here), US$25 once to Google Play, and a D-U-N-S company number that can
-take up to 28 days.
+off. One to two days of my work (a guess: it would be the first Android app here), US$25 once to
+Google Play, and a D-U-N-S company number that can take up to 28 days.
 
 ## 4. Fair split
 
@@ -199,13 +210,13 @@ publishes 1.95%); separate GST bills for one table.
 
 ## Questions for the owner
 
-1. Is the order of 2 to 4 right? Takeaway and fair split came first; kitchen tickets are left.
+1. Is the order of 2 to 4 right? Takeaway and fair split came first, then kitchen tickets. All four
+   are built.
 2. Who makes the bill at a takeaway counter? Built as suggested: owner and manager logins only, with a
    cashier login when a restaurant asks.
 3. Packing charge: answered on 23 December 2026, one amount per order that staff can change.
-4. PILOT.md says an 80 mm and a 58 mm printer were used for a test bill. Are both still at hand, and do
-   they connect by USB, Bluetooth or network? And what do the restaurants you talk to have at the
-   counter: a Windows PC, or Android?
+4. Printers: answered on 2 January 2027, there are a USB, a Bluetooth and a network printer to test
+   with. Still open: what do the restaurants you talk to have at the counter, a Windows PC or Android?
 5. Are the plans in the table right?
 6. For the CA: is the packing charge taxed with the food at the same rate, and may a bill be given
    only as a link, without paper?

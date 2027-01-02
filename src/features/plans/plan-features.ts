@@ -6,6 +6,7 @@
 
 export const FEATURE_KEYS = [
   'kds',
+  'kot_printing',
   'discounts',
   'split_payments',
   'upi_qr_on_bill',
@@ -20,6 +21,7 @@ export type FeatureKey = (typeof FEATURE_KEYS)[number];
 /** Feature names as owners and platform admins read them. */
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   kds: 'Kitchen view',
+  kot_printing: 'Kitchen tickets',
   discounts: 'Discounts',
   split_payments: 'Split payments',
   upi_qr_on_bill: 'UPI QR on bills',
@@ -42,6 +44,7 @@ export type PlanFeatures = {
 /** Cheapest default plan that includes each feature, for upgrade hints. */
 export const FEATURE_PLAN: Record<FeatureKey, string> = {
   kds: 'Growth',
+  kot_printing: 'Growth',
   discounts: 'Growth',
   split_payments: 'Growth',
   upi_qr_on_bill: 'Growth',

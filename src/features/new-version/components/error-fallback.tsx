@@ -22,10 +22,15 @@ type ErrorFallbackProps = Pick<ErrorInfo, 'error' | 'retry'> & {
   surface: 'page' | 'customer' | 'panel';
 };
 
+/** When the kitchen printer's page tries again by itself: nobody is there to press Refresh. */
+const PRINTER_PAGE = '/staff/printer';
+const AGAIN_MS = 30_000;
+
 /**
  * What every error boundary shows (docs/DECISIONS.md VPS-9). A page from an older build
  * refreshes, or offers Refresh once it can't; anything else offers Try again and Refresh, with
- * a server error's code for support.
+ * a server error's code for support. The kitchen printer's page also refreshes by itself
+ * (docs/DECISIONS.md P11-24).
  */
 export function ErrorFallback({ error, retry, lang, surface }: ErrorFallbackProps) {
   const t = NEW_VERSION_STRINGS[lang];
@@ -49,6 +54,12 @@ export function ErrorFallback({ error, retry, lang, surface }: ErrorFallbackProp
 
   useEffect(() => {
     heading.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname !== PRINTER_PAGE) return;
+    const timer = setTimeout(refreshNow, AGAIN_MS);
+    return () => clearTimeout(timer);
   }, []);
 
   let icon: LucideIcon = TriangleAlert;

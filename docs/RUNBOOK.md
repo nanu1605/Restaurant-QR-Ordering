@@ -43,7 +43,9 @@ its migrations.
   refused its next server action and refreshes onto the new build; until then its polls and the
   live board's direct Supabase reads run the old browser code against the new build, so keep the
   JSON of `/t/<token>/session` and `/super/alerts`, and the tables the board reads, additive, like
-  migrations (VPS-11).
+  migrations (VPS-11). The kitchen printer's page calls its four ticket functions itself, so those
+  too: nobody taps it, and it finds the new build by itself, within 15 minutes, and prints on
+  (docs/DECISIONS.md P11-24).
 - **Once, after the release that brings takeaway** (docs/DECISIONS.md P11-22): every kitchen and staff
   screen opened before it has to be reloaded before the first takeaway order. Until someone taps a
   dish there, such a page runs the older code, which shows tables only: the order is stored and the
@@ -332,6 +334,10 @@ shows two `[site] plans not loaded for the home page` traces: the build has no
   so the bad build stops answering at once, and open pages meet the earlier build at their next
   tap, as after any deploy (the live screens refresh by themselves, other pages through a Refresh
   button: Deploying; docs/DECISIONS.md VPS-8).
+  When going back to `v1.7.0` or older, kitchen tickets stop printing (docs/DECISIONS.md P11-24): it
+  has no printer page, and no warning. The database goes on making tickets that nobody prints, which
+  is harmless: a newer build's daily job deletes them after 30 days. Tell the restaurants that use
+  them to cook from the kitchen view or the board until it is back.
   One exception when going back to `v1.6.0` or older: it doesn't know shares (docs/DECISIONS.md
   P11-23). A bill with only some of its shares received says Unpaid there, and its payment box asks for
   the whole total, which the database refuses: only the rest is due. Receive the rest before going

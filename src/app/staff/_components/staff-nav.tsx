@@ -1,22 +1,28 @@
 'use client';
 
 import { cn } from 'cn';
-import { ChefHat, LayoutGrid, PackageCheck, type LucideIcon } from 'lucide-react';
+import { ChefHat, LayoutGrid, PackageCheck, Printer, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { useStaffStrings } from '@/features/orders/staff-lang';
+import { useTicketsOn } from '@/features/orders/use-board';
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
-/** Worker panel sections (spec §13.2). The kitchen view needs the `kds` plan feature. */
+/**
+ * Worker panel sections (spec §13.2). The kitchen view needs the `kds` plan feature, and the
+ * kitchen printer shows while the restaurant has kitchen tickets (docs/DECISIONS.md P11-24).
+ */
 export function StaffNav({ kitchenView }: { kitchenView: boolean }) {
   const pathname = usePathname();
   const t = useStaffStrings();
+  const printer = useTicketsOn();
   const items: NavItem[] = [
     { href: '/staff', label: t.nav.board, icon: LayoutGrid },
     ...(kitchenView ? [{ href: '/staff/kitchen', label: t.nav.kitchen, icon: ChefHat }] : []),
     { href: '/staff/availability', label: t.nav.availability, icon: PackageCheck },
+    ...(printer ? [{ href: '/staff/printer', label: t.nav.printer, icon: Printer }] : []),
   ];
 
   return (
@@ -34,7 +40,8 @@ export function StaffNav({ kitchenView }: { kitchenView: boolean }) {
                   active && 'border-brand text-brand hover:text-brand',
                 )}
               >
-                <Icon aria-hidden className="size-5" />
+                {/* Four names just fit a small phone, without their icons. */}
+                <Icon aria-hidden className={cn('size-5', items.length > 3 && 'max-sm:hidden')} />
                 {label}
               </Link>
             </li>

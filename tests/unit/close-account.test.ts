@@ -59,7 +59,11 @@ const row = (overrides: object) => overrides as never;
 const data: ExportData = {
   restaurant: row({ name: 'Spice Cafe', slug: 'spice', timezone: 'Asia/Kolkata', phone: '98765' }),
   subscription: null,
-  categories: [row({ id: 'c1', name: 'Starters' })],
+  categories: [
+    row({ id: 'c1', name: 'Starters', kitchen_station_id: 'k2', prints_ticket: true }),
+    row({ id: 'c2', name: 'Water', kitchen_station_id: null, prints_ticket: false }),
+  ],
+  stations: [row({ id: 'k1', name: 'Main kitchen' }), row({ id: 'k2', name: 'Tandoor' })],
   items: [row({ id: 'i1', name: 'Paneer Tikka', price_paise: 28000 })],
   variants: [],
   addonGroups: [
@@ -197,9 +201,12 @@ describe('what an export holds (SA-93)', () => {
     expect(rest['orders.csv']).toContain('T1');
     expect(rest['bill_payments.csv']).toContain('INV/1,upi,588.00');
     expect(rest['waiters.csv']).toContain(`"'=HYPERLINK(""x"")"`);
-    expect(JSON.parse(rest['menu.json']!).addon_groups).toEqual([
-      { id: 'g1', name: 'Extras', dish_ids: ['i1'] },
-    ]);
+    const menu = JSON.parse(rest['menu.json']!);
+    expect(menu.addon_groups).toEqual([{ id: 'g1', name: 'Extras', dish_ids: ['i1'] }]);
+    // Each category's kitchen station (P11-24); the tickets themselves only repeat the orders.
+    expect(menu.kitchen_stations).toEqual(data.stations);
+    expect(menu.categories).toEqual(data.categories);
+    expect(rest['README.txt']).toContain('Kitchen tickets are not here');
     expect(rest['README.txt']).toContain('Spice Cafe');
   });
 

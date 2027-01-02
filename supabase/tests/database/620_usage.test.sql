@@ -313,16 +313,27 @@ select is(
   :'feb'::jsonb #> '{features,used}',
   '{"kitchen_view": 1, "waiter_assignment": 1, "upi_qr_on_bill": 1, "hindi_staff": 1,
     "hindi_menu": 1, "addons": 1, "service_requests": 1, "discounts": 1, "split_payments": 1,
-    "takeaway": 0, "menu_photo_import": 1}'::jsonb,
+    "takeaway": 0, "kitchen_tickets": 0, "menu_photo_import": 1}'::jsonb,
   'A uses each; B''s kitchen login left, Starter has no UPI QR, and the team ran its import'
 );
 select is(
   private.restaurant_features(:'rest_a', '2020-02-16', '2020-02-29', '{}'),
   '{"kitchen_view": true, "waiter_assignment": false, "upi_qr_on_bill": true,
     "hindi_staff": true, "hindi_menu": false, "addons": false, "service_requests": false,
-    "discounts": false, "split_payments": false, "takeaway": false, "menu_photo_import": false}'::jsonb,
+    "discounts": false, "split_payments": false, "takeaway": false, "kitchen_tickets": false,
+    "menu_photo_import": false}'::jsonb,
   'after the import: only what is set up now'
 );
+-- Kitchen tickets count while they are turned on, on a plan that has them (docs/DECISIONS.md P11-24).
+update public.restaurants set kitchen_tickets_enabled = true where id in (:'rest_a', :'rest_b');
+select is(
+  array[
+    private.restaurant_features(:'rest_a', '2020-02-16', '2020-02-29', '{}') -> 'kitchen_tickets',
+    private.restaurant_features(:'rest_b', '2020-02-16', '2020-02-29', '{}') -> 'kitchen_tickets'
+  ],
+  array['true', 'false']::jsonb[], 'kitchen tickets: turned on, and not on Starter'
+);
+update public.restaurants set kitchen_tickets_enabled = false where id in (:'rest_a', :'rest_b');
 update public.restaurant_subscriptions set status = 'past_due', source = 'razorpay'
 where restaurant_id = :'rest_b';
 select tests.authenticate_as_platform_admin(:'admin');

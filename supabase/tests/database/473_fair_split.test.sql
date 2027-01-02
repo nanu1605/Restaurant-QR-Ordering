@@ -14,8 +14,12 @@ select tests.create_restaurant('p11-473-alpha') as rest_a \gset
 select tests.create_restaurant('p11-473-bravo') as rest_b \gset
 select tests.create_restaurant('p11-473-charlie') as rest_c \gset
 select tests.set_plan(:'rest_c', 'starter');
+-- In their timezone it is now between 12:00 and 13:00, whenever this runs, so bills made up to 99
+-- minutes ago are of the same business day.
+select 'Etc/GMT' || to_char(extract(hour from now() at time zone 'UTC')::int - 12, 'FMSG90') as noon_tz \gset
 update public.restaurants
-set gst_mode = 'regular', gst_rate_bps = 500, prices_include_tax = false, reopen_window_minutes = 30,
+set timezone = :'noon_tz', business_day_start_hour = 4, gst_mode = 'regular', gst_rate_bps = 500,
+    prices_include_tax = false, reopen_window_minutes = 30,
     require_first_order_approval = false, show_upi_qr_on_bill = true, upi_vpa = 'p473@okicici'
 where id in (:'rest_a', :'rest_b', :'rest_c');
 select tests.create_ordering_fixture(:'rest_a', 'P11473A000TABLE5') as fx \gset

@@ -9,6 +9,13 @@ import { Constants } from '@/types/database';
  * database applies the same limits (column checks + admin_update_settings).
  */
 
+export const SETTINGS_TABS = ['restaurant', 'tax', 'bill', 'ordering', 'kitchen'] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+/** The tab an address asks for (/admin/settings?tab=kitchen), else the first one. */
+export const settingsTab = (asked: string | undefined): SettingsTab =>
+  SETTINGS_TABS.find((tab) => tab === asked) ?? 'restaurant';
+
 export const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const GST_MODES = Constants.public.Enums.gst_mode;
 export const PAPER_WIDTHS = Constants.public.Enums.paper_width;

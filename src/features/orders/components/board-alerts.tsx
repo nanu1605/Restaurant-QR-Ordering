@@ -28,7 +28,8 @@ type BoardAlertsProps = {
  * alive on every page it is mounted on, and compares each board refresh with
  * the last one (docs/DECISIONS.md P4-16). The first load stays quiet, and so
  * does a board the cache kept while this screen was away: orders that came in
- * meanwhile were someone else's to hear.
+ * meanwhile were someone else's to hear. A kitchen ticket that didn't print
+ * only chimes: its warning stays on the screen (docs/DECISIONS.md P11-24).
  */
 export function BoardAlerts({ newSessions = false }: BoardAlertsProps) {
   const queryClient = useQueryClient();
@@ -65,9 +66,10 @@ export function BoardAlerts({ newSessions = false }: BoardAlertsProps) {
       const alerts = diffBoard(previous, board, ownOrderIds());
       previous = snapshotOf(board);
       const sessions = newSessions ? alerts.sessions : [];
-      if (alerts.orders.length === 0 && sessions.length === 0 && alerts.requests.length === 0) {
-        return;
-      }
+      const silent = [alerts.orders, sessions, alerts.requests, alerts.tickets].every(
+        (news) => news.length === 0,
+      );
+      if (silent) return;
 
       for (const order of alerts.orders) {
         const table =

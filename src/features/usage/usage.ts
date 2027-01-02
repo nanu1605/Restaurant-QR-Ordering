@@ -16,6 +16,7 @@ import {
 // ─── Features in use ─────────────────────────────────────────────────────────
 export const USAGE_FEATURES = [
   'kitchen_view',
+  'kitchen_tickets',
   'waiter_assignment',
   'upi_qr_on_bill',
   'hindi_staff',
@@ -35,6 +36,7 @@ export const USAGE_FEATURE_RULES: Record<UsageFeature, { label: string; rule: st
     label: 'Kitchen view',
     rule: 'The plan has it and a kitchen login is active, now',
   },
+  kitchen_tickets: { label: 'Kitchen tickets', rule: 'Turned on and in the plan, now' },
   waiter_assignment: { label: 'Waiter assignment', rule: 'A bill for a table a waiter had' },
   upi_qr_on_bill: {
     label: 'UPI QR on bills',

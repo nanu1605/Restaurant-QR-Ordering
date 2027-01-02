@@ -17,6 +17,7 @@ import { ADMIN_PANEL_ROLES } from '@/lib/auth/roles';
 import { dbErrorCode, dbErrorMessage, GENERIC_ERROR } from '@/lib/db-errors';
 import { createClient } from '@/lib/supabase/server';
 
+import { kitchenTabSchema, type KitchenTab } from './kitchen';
 import {
   billTabSchema,
   orderingTabSchema,
@@ -95,6 +96,35 @@ export async function saveSettings(tab: SettingsTabName, values: unknown): Promi
     const code = dbErrorCode(error);
     const field = FIELD_FOR[error.details?.trim() || ''] ?? FIELD_FOR[code ?? ''];
     return field ? actionError(result.error, { [field]: result.error }) : result;
+  }
+  refresh();
+  return actionOk();
+}
+
+/** Settings → Kitchen tickets: the switch, the stations and each category's, in one save (P11-24). */
+export async function saveKitchenTickets(values: KitchenTab): Promise<ActionResult> {
+  await requireMember(ADMIN_PANEL_ROLES);
+  const parsed = kitchenTabSchema.safeParse(values);
+  if (!parsed.success) return fromZodError(parsed.error);
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('admin_save_kitchen_tickets', {
+    p_enabled: parsed.data.enabled,
+    p_stations: parsed.data.stations,
+    p_categories: parsed.data.categories.map(({ id, stationKey, prints }) => ({
+      id,
+      station_key: stationKey,
+      prints,
+    })),
+  });
+  if (error) {
+    await notePlanLimit(error);
+    if (dbErrorCode(error) !== 'NOT_FOUND') return fromDbError(error, 'admin_save_kitchen_tickets');
+    // Someone else removed one meanwhile: the form takes that in, and the next save goes through.
+    refresh();
+    return actionError(
+      'Someone else changed the stations or the menu just now. Check them, then save again.',
+    );
   }
   refresh();
   return actionOk();

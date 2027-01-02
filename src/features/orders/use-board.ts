@@ -46,6 +46,21 @@ export function useBoard({ watchOnly = false }: { watchOnly?: boolean } = {}) {
   });
 }
 
+/**
+ * Whether the restaurant has kitchen tickets now (docs/DECISIONS.md P11-24), as the last board said.
+ * It only listens: on the printer page nothing reads the board.
+ */
+export function useTicketsOn(): boolean {
+  const { memberId } = useLive();
+  const { data } = useQuery({
+    queryKey: boardKey(memberId),
+    queryFn: () => fetchBoard(createClient()),
+    enabled: false,
+    select: (board) => board.kitchenTickets !== null,
+  });
+  return data ?? false;
+}
+
 /** An action's refusal, carried through TanStack Query as an error. */
 export class ActionFailed extends Error {}
 

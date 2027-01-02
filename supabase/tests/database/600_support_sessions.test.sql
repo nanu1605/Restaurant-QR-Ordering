@@ -381,6 +381,8 @@ select is_empty(
         'admin_regenerate_qr', 'admin_record_qr_use', 'admin_upsert_waiter',
         'admin_delete_waiter', 'admin_set_waiter_on_duty', 'admin_create_staff',
         'admin_update_staff', 'admin_deactivate_staff', 'admin_reactivate_staff',
+        -- Like the ordering settings (P11-24)
+        'admin_save_kitchen_tickets',
         -- Allowed with a guard inside: money keys, no self reset, no limit row
         'admin_update_settings', 'admin_reset_staff_password', 'member_record_plan_limit',
         -- Updates the caller's own login row; a session has none

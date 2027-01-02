@@ -363,6 +363,8 @@ test('the daily cleanup deletes old import photos and refuses callers without th
       { step: 'support session cleanup', ok: true },
       // Email log rows past 30 days (14d).
       { step: 'email log cleanup', ok: true },
+      // Kitchen tickets past 30 days (P11-24).
+      { step: 'kitchen ticket cleanup', ok: true },
       // The ad form log's details past 30 days (SA-116).
       { step: 'lead intake tidy', ok: true },
     ]),

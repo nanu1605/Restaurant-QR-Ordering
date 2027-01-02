@@ -768,6 +768,193 @@ export type Database = {
         }
         Relationships: []
       }
+      kitchen_stations: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          restaurant_id: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          restaurant_id: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          restaurant_id?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kitchen_stations_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kitchen_ticket_counters: {
+        Row: {
+          created_at: string
+          last_number: number
+          restaurant_id: string
+          ticket_date: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          last_number?: number
+          restaurant_id: string
+          ticket_date: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          last_number?: number
+          restaurant_id?: string
+          ticket_date?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kitchen_ticket_counters_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kitchen_ticket_items: {
+        Row: {
+          at_copy: number | null
+          order_item_id: string
+          quantity: number
+          restaurant_id: string
+          ticket_id: string
+        }
+        Insert: {
+          at_copy?: number | null
+          order_item_id: string
+          quantity: number
+          restaurant_id: string
+          ticket_id: string
+        }
+        Update: {
+          at_copy?: number | null
+          order_item_id?: string
+          quantity?: number
+          restaurant_id?: string
+          ticket_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kitchen_ticket_items_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kitchen_ticket_items_restaurant_id_ticket_id_fkey"
+            columns: ["restaurant_id", "ticket_id"]
+            isOneToOne: false
+            referencedRelation: "kitchen_tickets"
+            referencedColumns: ["restaurant_id", "id"]
+          },
+        ]
+      }
+      kitchen_tickets: {
+        Row: {
+          attempts: number
+          created_at: string
+          device: string | null
+          id: string
+          kind: string
+          lease_until: string | null
+          moved_from: string | null
+          moved_to: string | null
+          order_id: string | null
+          printed_at: string | null
+          queued_at: string
+          restaurant_id: string
+          session_id: string
+          station_id: string | null
+          station_name: string
+          status: string
+          ticket_date: string
+          ticket_number: number
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          device?: string | null
+          id?: string
+          kind: string
+          lease_until?: string | null
+          moved_from?: string | null
+          moved_to?: string | null
+          order_id?: string | null
+          printed_at?: string | null
+          queued_at?: string
+          restaurant_id: string
+          session_id: string
+          station_id?: string | null
+          station_name: string
+          status?: string
+          ticket_date: string
+          ticket_number: number
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          device?: string | null
+          id?: string
+          kind?: string
+          lease_until?: string | null
+          moved_from?: string | null
+          moved_to?: string | null
+          order_id?: string | null
+          printed_at?: string | null
+          queued_at?: string
+          restaurant_id?: string
+          session_id?: string
+          station_id?: string | null
+          station_name?: string
+          status?: string
+          ticket_date?: string
+          ticket_number?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kitchen_tickets_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kitchen_tickets_restaurant_id_station_id_fkey"
+            columns: ["restaurant_id", "station_id"]
+            isOneToOne: false
+            referencedRelation: "kitchen_stations"
+            referencedColumns: ["restaurant_id", "id"]
+          },
+        ]
+      }
       lead_events: {
         Row: {
           actor_id: string | null
@@ -947,11 +1134,13 @@ export type Database = {
           created_at: string
           id: string
           is_active: boolean
+          kitchen_station_id: string | null
           name: string
           name_hi: string | null
           name_hi_auto: string | null
           name_hi_auto_lease_until: string | null
           name_hi_auto_tried_at: string | null
+          prints_ticket: boolean
           restaurant_id: string
           sort_order: number
           source: Database["public"]["Enums"]["category_source"]
@@ -961,11 +1150,13 @@ export type Database = {
           created_at?: string
           id?: string
           is_active?: boolean
+          kitchen_station_id?: string | null
           name: string
           name_hi?: string | null
           name_hi_auto?: string | null
           name_hi_auto_lease_until?: string | null
           name_hi_auto_tried_at?: string | null
+          prints_ticket?: boolean
           restaurant_id: string
           sort_order?: number
           source?: Database["public"]["Enums"]["category_source"]
@@ -975,17 +1166,26 @@ export type Database = {
           created_at?: string
           id?: string
           is_active?: boolean
+          kitchen_station_id?: string | null
           name?: string
           name_hi?: string | null
           name_hi_auto?: string | null
           name_hi_auto_lease_until?: string | null
           name_hi_auto_tried_at?: string | null
+          prints_ticket?: boolean
           restaurant_id?: string
           sort_order?: number
           source?: Database["public"]["Enums"]["category_source"]
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "menu_categories_kitchen_station_fkey"
+            columns: ["restaurant_id", "kitchen_station_id"]
+            isOneToOne: false
+            referencedRelation: "kitchen_stations"
+            referencedColumns: ["restaurant_id", "id"]
+          },
           {
             foreignKeyName: "menu_categories_restaurant_id_fkey"
             columns: ["restaurant_id"]
@@ -2673,6 +2873,7 @@ export type Database = {
           gstin: string | null
           id: string
           invoice_prefix: string
+          kitchen_tickets_enabled: boolean
           legal_name: string | null
           logo_path: string | null
           max_tables_per_waiter: number
@@ -2716,6 +2917,7 @@ export type Database = {
           gstin?: string | null
           id?: string
           invoice_prefix?: string
+          kitchen_tickets_enabled?: boolean
           legal_name?: string | null
           logo_path?: string | null
           max_tables_per_waiter?: number
@@ -2759,6 +2961,7 @@ export type Database = {
           gstin?: string | null
           id?: string
           invoice_prefix?: string
+          kitchen_tickets_enabled?: boolean
           legal_name?: string | null
           logo_path?: string | null
           max_tables_per_waiter?: number
@@ -4712,6 +4915,10 @@ export type Database = {
       admin_sample_bill: { Args: never; Returns: Json }
       admin_save_addon_group: { Args: { p_group: Json }; Returns: string }
       admin_save_billing_details: { Args: { p_details: Json }; Returns: Json }
+      admin_save_kitchen_tickets: {
+        Args: { p_categories: Json; p_enabled: boolean; p_stations: Json }
+        Returns: undefined
+      }
       admin_save_menu_item: { Args: { p_item: Json }; Returns: string }
       admin_set_waiter_on_duty: {
         Args: { p_on_duty: boolean; p_waiter_id: string }
@@ -4891,6 +5098,7 @@ export type Database = {
       invoice_signature_image: { Args: { p_id: string }; Returns: Json }
       is_platform_admin: { Args: never; Returns: boolean }
       jobs_waiting: { Args: never; Returns: Json }
+      kitchen_tickets_cleanup: { Args: never; Returns: number }
       member_announcements: {
         Args: { p_panel: string; p_restaurant_id: string }
         Returns: Json
@@ -5419,11 +5627,27 @@ export type Database = {
         Args: { p_reason: string; p_session_id: string }
         Returns: Json
       }
+      staff_finish_kitchen_ticket: {
+        Args: { p_device: string; p_result: string; p_ticket_id: string }
+        Returns: Json
+      }
       staff_get_board: { Args: never; Returns: Json }
+      staff_get_kitchen_tickets: {
+        Args: { p_station_ids?: string[] }
+        Returns: Json
+      }
       staff_hand_over: { Args: { p_session_id: string }; Returns: Json }
       staff_mark_order_served: { Args: { p_order_id: string }; Returns: Json }
       staff_move_session: {
         Args: { p_session_id: string; p_target_table_id: string }
+        Returns: Json
+      }
+      staff_next_kitchen_ticket: {
+        Args: {
+          p_device: string
+          p_station_ids?: string[]
+          p_ticket_id?: string
+        }
         Returns: Json
       }
       staff_place_order: {
@@ -5466,6 +5690,10 @@ export type Database = {
       staff_set_item_availability: {
         Args: { p_available: boolean; p_item_id: string }
         Returns: undefined
+      }
+      staff_set_kitchen_tickets: {
+        Args: { p_action: string; p_ticket_ids: string[] }
+        Returns: number
       }
       staff_update_item_status: {
         Args: {

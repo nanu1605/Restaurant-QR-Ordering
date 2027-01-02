@@ -78,7 +78,7 @@ function useSave<T extends FieldValues>(
   };
 }
 
-function SaveBar({
+export function SaveBar({
   pending,
   readOnly,
   error,
@@ -101,7 +101,7 @@ function SaveBar({
   );
 }
 
-function SwitchField({
+export function SwitchField({
   id,
   label,
   description,

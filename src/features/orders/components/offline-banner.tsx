@@ -16,9 +16,15 @@ import { useStatusChange } from '../use-board';
  * Offline banner for the live screens (spec §19 Phase 9, docs/DECISIONS.md
  * P9-5): how many dish moves wait on this device. On load, and when the
  * network comes back, it resends the ones a reload or another closed tab left
- * behind.
+ * behind. `onlyKept`: for a page that says itself that it is offline.
  */
-export function OfflineBanner({ className }: { className?: string }) {
+export function OfflineBanner({
+  className,
+  onlyKept = false,
+}: {
+  className?: string;
+  onlyKept?: boolean;
+}) {
   const { memberId, connection } = useLive();
   const t = useStaffStrings();
   const queryClient = useQueryClient();
@@ -50,7 +56,7 @@ export function OfflineBanner({ className }: { className?: string }) {
   const kept = count === 0 ? null : t.offline.kept(count);
   let message: string | null = null;
   if (connection === 'offline') {
-    message = kept ? t.offline.offlineKept(kept) : t.offline.offline;
+    message = kept ? t.offline.offlineKept(kept) : onlyKept ? null : t.offline.offline;
   } else if (kept && waiting.some((failures) => failures > 0)) {
     // Online, but the server doesn't answer: the changes keep retrying.
     message = t.offline.unreachable(kept);

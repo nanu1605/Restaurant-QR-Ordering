@@ -25,7 +25,7 @@ select is(
   :'updated'::jsonb -> 'features',
   '{"kds": false, "discounts": false, "split_payments": false, "upi_qr_on_bill": false,
     "advanced_reports": false, "waiter_reports": false, "csv_export": true,
-    "remove_branding": false}'::jsonb,
+    "remove_branding": false, "kot_printing": false}'::jsonb,
   'features merged: only csv_export changed'
 );
 select is(
@@ -40,11 +40,11 @@ select is(
       "razorpay_plan_id_monthly": null,
       "features": {"kds": false, "discounts": false, "split_payments": false,
         "upi_qr_on_bill": false, "advanced_reports": false, "waiter_reports": false,
-        "csv_export": false, "remove_branding": false}}'::jsonb,
+        "csv_export": false, "remove_branding": false, "kot_printing": false}}'::jsonb,
     '{"max_tables": 10, "price_monthly_paise": 44900, "razorpay_plan_id_monthly": "plan_Starter123",
       "features": {"kds": false, "discounts": false, "split_payments": false,
         "upi_qr_on_bill": false, "advanced_reports": false, "waiter_reports": false,
-        "csv_export": true, "remove_branding": false}}'::jsonb
+        "csv_export": true, "remove_branding": false, "kot_printing": false}}'::jsonb
   )::text,
   'the audit row holds only what changed'
 );
@@ -52,6 +52,15 @@ select is(
   (select restaurant_id from public.audit_logs
    where action = 'plan.updated' and created_at = now()), null::uuid,
   'a platform-level event (no restaurant)'
+);
+
+select is(
+  (select jsonb_object_agg(code, features -> 'kot_printing') from public.plans),
+  '{"starter": false, "growth": true, "pro": true}'::jsonb, 'kitchen tickets are in Growth and Pro'
+);
+select is(
+  public.platform_update_plan(:'starter', '{"features": {"kot_printing": true}}') -> 'features' -> 'kot_printing',
+  'true'::jsonb, 'and can be added to another plan (docs/DECISIONS.md P11-24)'
 );
 
 select is(

@@ -227,6 +227,7 @@ describe('planFormSchema', () => {
     maxStaff: '15',
     features: {
       kds: true,
+      kot_printing: true,
       discounts: true,
       split_payments: true,
       upi_qr_on_bill: true,

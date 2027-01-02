@@ -292,6 +292,8 @@ const MESSAGES: Record<string, Message> = {
   WAITER_HAS_OPEN_TABLES: (labels) => `Reassign ${tableList(labels)} first.`,
 
   // Settings
+  STATION_NAME_TAKEN: (name) =>
+    `Two kitchen stations are called “${name}”. Give each its own name.`,
   UPI_VPA_REQUIRED: 'Enter your UPI ID to show a UPI QR on bills.',
 
   // Live orders (worker panel and admin Live orders)
