@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   staffNameSchema,
+  SUPPORT_ACCESS_TEXT,
   supportChangeLine,
   supportHoursSchema,
   untilText,
@@ -18,6 +19,12 @@ describe('support access', () => {
     expect(supportHoursSchema.safeParse(4).success).toBe(true);
     expect(supportHoursSchema.safeParse(2).success).toBe(false);
     expect(supportHoursSchema.safeParse('4').success).toBe(false);
+  });
+
+  it('tells the owner everything a session can change', () => {
+    expect(SUPPORT_ACCESS_TEXT).toContain(
+      'they can change your menu, tables and QR codes, waiters, waiter and kitchen logins, restaurant details, ordering settings, kitchen tickets and bill layout, and',
+    );
   });
 
   it('needs a short name the restaurant sees', () => {
@@ -53,6 +60,7 @@ describe('changes made by MenuMesh support', () => {
     expect(line('tables.created', { labels: ['1', '2'] })).toBe('Added tables 1, 2');
     expect(line('menu_category.added', { count: 5 })).toBe('Added 5 suggested categories');
     expect(line('settings.logo_replaced')).toBe('Replaced the logo');
+    expect(line('kitchen_tickets.updated')).toBe('Changed the kitchen tickets settings');
   });
 
   it('names every login created or reset, so its password can be changed', () => {

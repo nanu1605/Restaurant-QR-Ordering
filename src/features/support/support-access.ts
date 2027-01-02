@@ -25,7 +25,7 @@ export const staffNameSchema = z
 
 /** The approved consent wording (docs/DECISIONS.md SA-52). */
 export const SUPPORT_ACCESS_TEXT =
-  "Let the MenuMesh team sign in to your restaurant to set it up or fix something, for example while you're on a call with us. During a session they can change your menu, tables and QR codes, waiters, waiter and kitchen logins, restaurant details, ordering settings and bill layout, and they can see what a manager sees, including orders, bills and reports. They can't create or void bills, record payments, change tax, invoice or UPI payment settings, change your subscription, or change your login or a manager's. Every change they make is listed here, including any login they create or reset, so you can change that password afterwards. You can end access at any time.";
+  "Let the MenuMesh team sign in to your restaurant to set it up or fix something, for example while you're on a call with us. During a session they can change your menu, tables and QR codes, waiters, waiter and kitchen logins, restaurant details, ordering settings, kitchen tickets and bill layout, and they can see what a manager sees, including orders, bills and reports. They can't create or void bills, record payments, change tax, invoice or UPI payment settings, change your subscription, or change your login or a manager's. Every change they make is listed here, including any login they create or reset, so you can change that password afterwards. You can end access at any time.";
 
 function dayIn(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone }).format(date);

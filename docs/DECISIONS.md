@@ -4364,8 +4364,9 @@ stay at 13g, since nobody else gets `/super` before then.
   analytics don't count it. A team member whose login is deleted loses the session too.
 - **SA-49 · What a session can and can't do:** allowed: the menu (categories, dishes, add-ons,
   availability, menu import), tables and QR codes, waiters, waiter and kitchen logins, the
-  restaurant's details and logo, ordering settings and the bill layout; it reads what a manager
-  reads. A manager can't manage the owner's or other managers' logins, so neither can a session
+  restaurant's details and logo, ordering settings, kitchen tickets' settings (P11-24) and the bill
+  layout; it reads what a manager reads. A manager can't manage the owner's or other managers'
+  logins, so neither can a session
   (narrower than the plan's "every login but the owner's"). Refused with `SUPPORT_REFUSED`
   through `private.refuse_in_support_session()`: generating, voiding and reprinting bills,
   recording payments, every live-service action (approving, placing, serving and removing
@@ -4400,11 +4401,12 @@ stay at 13g, since nobody else gets `/super` before then.
   older ones are left out). The approved text: "Let the MenuMesh team sign in to your restaurant
   to set it up or fix something, for example while you're on a call with us. During a session
   they can change your menu, tables and QR codes, waiters, waiter and kitchen logins, restaurant
-  details, ordering settings and bill layout, and they can see what a manager sees, including
-  orders, bills and reports. They can't create or void bills, record payments, change tax,
-  invoice or UPI payment settings, change your subscription, or change your login or a
+  details, ordering settings, kitchen tickets and bill layout, and they can see what a manager
+  sees, including orders, bills and reports. They can't create or void bills, record payments,
+  change tax, invoice or UPI payment settings, change your subscription, or change your login or a
   manager's. Every change they make is listed here, including any login they create or reset,
-  so you can change that password afterwards. You can end access at any time." Within
+  so you can change that password afterwards. You can end access at any time." (Kitchen tickets were
+  added with P11-24, approved on 2027-01-02.) Within
   "restaurant details" and "ordering settings", the few that move money are refused (SA-49). Logins created or reset are named so the
   owner can change those passwords. The owner has no other activity page, so this card is
   where they see the changes (the plan said "in their activity"). Outside sessions, two team
